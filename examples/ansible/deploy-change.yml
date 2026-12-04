@@ -1,0 +1,28 @@
+---
+# Sample Ansible playbook for deploying infrastructure changes
+# This playbook is called by VeriDiff via Receptor
+- name: Deploy Infrastructure Change
+  hosts: "{{ target_hosts | default('localhost') }}"
+  gather_facts: yes
+  become: yes
+
+  vars:
+    change_id: "{{ change_id | mandatory }}"
+    environment: "{{ environment | default('development') }}"
+    deployment_id: "{{ deployment_id | mandatory }}"
+
+  tasks:
+    - name: Log deployment start
+      debug:
+        msg: "Starting deployment {{ deployment_id }} for change {{ change_id }} in {{ environment }}"
+
+    - name: Include test deployment role
+      include_role:
+        name: test-deployment
+      vars:
+        deployment_change_id: "{{ change_id }}"
+        deployment_env: "{{ environment }}"
+
+    - name: Log deployment completion
+      debug:
+        msg: "Deployment {{ deployment_id }} completed successfully"

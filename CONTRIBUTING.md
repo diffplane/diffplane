@@ -1,0 +1,99 @@
+# Contributing to VeriDiff
+
+Thanks for taking the time. Bug reports, documentation fixes, new plugins and
+policy examples are all welcome.
+
+## Before you start
+
+* **Bugs:** open an issue with the [bug report template](.github/ISSUE_TEMPLATE/bug_report.yml).
+* **Features and new integrations:** open an issue first so we can agree on the
+  shape before you write the code. New integrations usually belong in a plugin;
+  see the [Plugin Development Guide](docs/PLUGIN_DEVELOPMENT_GUIDE.md).
+* **Security vulnerabilities:** do **not** open a public issue. Follow
+  [SECURITY.md](SECURITY.md).
+* **First contribution?** Look for issues labelled
+  [`good first issue`](https://github.com/petardenev/veridiff/labels/good%20first%20issue).
+
+## Development setup
+
+### With Docker (closest to production)
+
+```bash
+docker compose -f docker-compose.minimal.yml up -d --build   # app, Postgres, OPA
+docker compose up -d --build                                  # full stack
+```
+
+Python code is baked into the image, so rebuild the `app` service after changing it.
+`web/` and `policies/` are bind-mounted and take effect immediately.
+
+### Without Docker
+
+You need Python 3.11, 3.12 or 3.13 and a PostgreSQL 14+ database.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+
+export DATABASE_URL=postgresql://veridiff:veridiff@localhost:5432/veridiff
+export SESSION_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
+export COOKIE_SECURE=false
+python migrate.py
+uvicorn main:app --reload --port 8080
+```
+
+For login users, copy `BASIC_AUTH_USERS` from `docker-compose.minimal.yml`. For
+policy decisions, run OPA with `opa run --server --watch policies` and set
+`OPA_SERVER=http://localhost:8181`.
+
+## Tests
+
+Run these before opening a pull request. CI runs all of them.
+
+```bash
+pytest tests/unit                                   # unit tests, no services needed
+python scripts/verify_docs.py --no-runtime          # docs: links, snippets, stale strings
+opa test policies -v                                # Rego policy tests
+pip-audit -r requirements.txt -r requirements-dev.txt   # must report no known vulnerabilities
+```
+
+Against a running stack:
+
+```bash
+SMOKE_BASE_URL=http://localhost:8080 python scripts/smoke_test.py   # integration suite
+npx playwright test --project=chromium                              # browser tests
+```
+
+New behaviour needs a test. A bug fix should come with a test that fails without it.
+
+## Database changes
+
+Schema changes go through Alembic:
+
+```bash
+alembic revision --autogenerate -m "what changed"   # review the generated file
+alembic upgrade head
+```
+
+Run autogenerate against a database built from the baseline; see
+[migrations/legacy/README.md](migrations/legacy/README.md) for why.
+
+## Pull requests
+
+* Keep a pull request to one change. Small ones get reviewed faster.
+* Explain *why* in the description, not only what.
+* Update the docs that describe the behaviour you changed. `verify_docs.py` checks
+  links and snippets, but not whether the prose is still true.
+* Security-relevant defaults (fail-closed policy, signed webhooks, CORS allowlist,
+  author cannot approve) are deliberate. Changing one needs a clear reason in the PR.
+
+## Licence of contributions
+
+VeriDiff is licensed under GPL-3.0-or-later. By submitting a contribution you agree
+that it is licensed under the same terms.
+
+## Conduct
+
+Be respectful and assume good intent. Harassment or personal attacks are not
+tolerated; the maintainer may remove comments or block participants who cross that
+line. Report problems to the maintainer privately (see [SECURITY.md](SECURITY.md)
+for how to reach them).

@@ -1,0 +1,236 @@
+# VeriDiff Helm values.
+
+image:
+  repository: ghcr.io/petardenev/veridiff
+  tag: ""              # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# --- Replicas -----------------------------------------------------------------
+# Safe to scale. Deployments are a durable queue: a worker claims one with
+# SELECT ... FOR UPDATE SKIP LOCKED, holds a lease it refreshes by heartbeat, and any
+# worker may reclaim and *resume* work whose lease expired. Verified with 8 concurrent
+# workers over 5 deployments: 5 distinct claims, no double-claims.
+#
+# This previously had to stay at 1, because startup marked every in-flight deployment
+# as interrupted regardless of which instance owned it. That is gone.
+#
+# Each replica runs an embedded worker. To run workers as their own Deployment
+# instead, set worker.enabled=true and RUN_EMBEDDED_WORKER=false.
+replicaCount: 2
+
+# --- Standalone workers ---------------------------------------------------------
+# A separate Deployment running `python -m services.worker` against the same queue,
+# so the web tier and deployment execution scale independently.
+worker:
+  enabled: false
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+# RollingUpdate is now safe: a starting pod claims only unclaimed or expired work, so
+# it cannot disturb what another pod is running.
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+# A deployment in flight keeps its lease while the pod drains. Give the pod long
+# enough to finish rather than having the work reclaimed and resumed elsewhere.
+terminationGracePeriodSeconds: 90
+
+# Keep at least one replica serving during voluntary disruptions (node drains).
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# --- Secrets ------------------------------------------------------------------
+# Secrets are never rendered into the Deployment manifest, where anyone with
+# `kubectl get deploy -o yaml` could read them.
+#
+# Either point at a Secret you manage:
+#     existingSecret: veridiff-secrets
+# or let the chart create one from `secrets` below (convenient for evaluation; puts
+# the values in your values file and in Helm's release history, so prefer the former).
+existingSecret: ""
+secrets: {}
+  # DATABASE_URL: postgresql://veridiff:veridiff@postgres:5432/veridiff
+  # SESSION_SECRET: ""              # required; python -c "import secrets; print(secrets.token_urlsafe(48))"
+  # ENCRYPTION_KEY: ""              # integration tokens at rest
+  # LEDGER_HMAC_KEY: ""             # audit/attestation hash chains
+  # ATTESTATION_SIGNING_KEY: ""     # scripts/generate_signing_key.py
+  # GITLAB_WEBHOOK_SECRET: ""
+  # GITHUB_WEBHOOK_SECRET: ""
+  # FLUX_WEBHOOK_SECRET: ""
+  # RENOVATE_WEBHOOK_SECRET: ""
+  # BASIC_AUTH_USERS: ""            # scripts/hash_password.py; contains credentials
+  # SLACK_WEBHOOK_URL: ""
+  # TEAMS_WEBHOOK_URL: ""
+  # SMTP_PASSWORD: ""
+  # ARGOCD_ADMIN_PASSWORD: ""
+
+# --- Non-secret configuration --------------------------------------------------
+config:
+  LOG_LEVEL: "INFO"
+  AUTH_MODE: "basic"
+  COOKIE_SECURE: "true"
+  SESSION_MAX_AGE: "86400"
+  CORS_ALLOW_ORIGINS: ""            # exact origins; "*" is rejected at startup
+  WEBHOOK_REQUIRE_SIGNATURE: "true"
+  OPA_FAIL_OPEN: "false"            # policy decisions fail closed
+  OPA_SERVER: ""
+  KEYCLOAK_URL: ""
+  KEYCLOAK_REALM: "veridiff"
+  KEYCLOAK_CLIENT_ID: "veridiff-api"
+  KEYCLOAK_ISSUER: ""
+  KEYCLOAK_VERIFY_AUD: "true"
+  ARGOCD_SERVER: ""
+  RECEPTOR_ADDRESS: ""
+  RECEPTOR_NODE_ID: "vericontroller"
+  ANSIBLE_PLAYBOOK_DIR: "/app/examples/ansible"
+  ANSIBLE_INVENTORY_DIR: "/app/examples/ansible"
+  TERRAFORM_EXECUTOR_ADDRESS: ""
+  DEPLOYMENT_TIMEOUT_SECONDS: "1800"
+  DEPLOYMENT_POLL_INTERVAL_SECONDS: "2"
+  DEFAULT_PAGE_SIZE: "100"
+  MAX_PAGE_SIZE: "500"
+  PLUGINS_STRICT: "false"
+  # Comma-separated plugin names. Empty PLUGINS_ENABLED loads every plugin;
+  # PLUGINS_DISABLED skips the ones it names and wins over PLUGINS_ENABLED.
+  PLUGINS_ENABLED: ""
+  PLUGINS_DISABLED: ""
+  # Each replica runs a deployment worker in-process. Set "false" on web pods only
+  # together with worker.enabled=true.
+  RUN_EMBEDDED_WORKER: "true"
+  WORKER_CONCURRENCY: "2"
+  WORKER_POLL_INTERVAL_SECONDS: "3"
+  # A claimed deployment's lease, refreshed by heartbeat; expired work is reclaimed
+  # and resumed by another worker, up to DEPLOYMENT_MAX_ATTEMPTS times.
+  DEPLOYMENT_LEASE_SECONDS: "90"
+  DEPLOYMENT_MAX_ATTEMPTS: "3"
+  # readOnlyRootFilesystem is on, so Python cannot write __pycache__ into /app. It
+  # degrades gracefully but attempts the write on every import; this stops it trying.
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHONUNBUFFERED: "1"
+
+  # POST /api/notifications/config writes this file. The default is a relative path,
+  # which lands in /app -- read-only in this pod, so saving notification settings
+  # would fail. Point it at the writable volume.
+  NOTIFICATIONS_CONFIG_PATH: "/var/lib/veridiff/notifications_config.json"
+
+  # Notifications. Webhook URLs and the SMTP password are credentials and belong in
+  # the Secret, not here.
+  SLACK_ENABLED: "false"
+  SLACK_CHANNEL: ""
+  TEAMS_ENABLED: "false"
+  EMAIL_ENABLED: "false"
+  EMAIL_FROM: "veridiff@example.com"
+  EMAIL_TO: ""
+  SMTP_HOST: ""
+  SMTP_PORT: "587"
+  SMTP_USER: ""
+  SMTP_USE_TLS: "true"
+
+  # ArgoCD. ARGOCD_ADMIN_PASSWORD is a credential and belongs in the Secret.
+  ARGOCD_USERNAME: "admin"
+  ARGOCD_INSECURE: "true"
+
+  # Login rate limiting. Per-instance, not distributed.
+  LOGIN_RATE_LIMIT: "10"
+  LOGIN_RATE_WINDOW_SECONDS: "60"
+
+  OPA_TIMEOUT: "5.0"
+
+# Extra env not covered above.
+extraEnv: []
+  # - name: SLACK_WEBHOOK_URL
+  #   valueFrom:
+  #     secretKeyRef: { name: veridiff-slack, key: url }
+
+# --- Database migrations -------------------------------------------------------
+# Run as a pre-install/pre-upgrade hook rather than at container start, so schema
+# changes are applied exactly once instead of racing between pods.
+migrations:
+  enabled: true
+  backoffLimit: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: veridiff.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi          # no CPU limit: throttling a request path causes latency
+                         # cliffs; the request is the scheduling guarantee.
+
+# Probes. /api/health is liveness (cheap, process-is-up). /api/health/ready checks the
+# database and returns 503 when it is unreachable, so it belongs on readiness only --
+# using it for liveness would restart pods during a database blip, making an outage
+# worse.
+livenessProbe:
+  httpGet: { path: /api/health, port: http }
+  initialDelaySeconds: 20
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 3
+readinessProbe:
+  httpGet: { path: /api/health/ready, port: http }
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+startupProbe:
+  httpGet: { path: /api/health, port: http }
+  periodSeconds: 5
+  failureThreshold: 30   # up to 150s for plugin discovery and initialisation
+
+# The image already runs as uid 1000 and writes nothing outside /tmp.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false   # the app makes no Kubernetes API calls
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

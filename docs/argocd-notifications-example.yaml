@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  service.webhook.veridiff: |
+    url: http://veridiff.default.svc.cluster.local:8080/api/webhooks/argocd
+    headers:
+    - name: Content-Type
+      value: application/json
+  template.veridiff-app-status: |
+    webhook:
+      veridiff:
+        method: POST
+        body: |
+          {
+            "change_id": "chg-001",
+            "app_name": "{{ .app.metadata.name }}",
+            "namespace": "{{ .app.spec.destination.namespace }}",
+            "project": "{{ .app.spec.project }}",
+            "sync_status": "{{ .app.status.sync.status }}",
+            "health_status": "{{ .app.status.health.status }}",
+            "revision": "{{ .app.status.sync.revision }}",
+            "url": "https://argocd.example.com/applications/{{ .app.metadata.name }}"
+          }

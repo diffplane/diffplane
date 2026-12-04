@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <!-- Brighter Neon Gradients -->
+    <linearGradient id="purpleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d946ef" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <linearGradient id="cyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f5ff" />
+      <stop offset="100%" stop-color="#3b82f6" />
+    </linearGradient>
+    <linearGradient id="greenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#39ff14" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+
+    <!-- Multi-stage Neon Glow Filter -->
+    <filter id="neonGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="blur1" />
+      <feGaussianBlur stdDeviation="8" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur2" />
+        <feMergeNode in="blur1" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background dark shield silhouette for depth -->
+  <path d="M 100 30 C 135 30, 165 42, 165 85 C 165 125, 115 162, 100 172 C 85 162, 35 125, 35 85 C 35 42, 65 30, 100 30 Z" fill="#111520" />
+
+  <!-- Left/Purple Shield Branch -->
+  <path d="M 100 30 C 65 30, 35 42, 35 85 C 35 125, 85 162, 100 172 C 105 160, 115 140, 115 120 C 115 90, 85 70, 85 55"
+        fill="none" stroke="url(#purpleGrad)" stroke-width="12" stroke-linecap="round" filter="url(#neonGlow)" />
+
+  <!-- Right/Cyan Shield Branch -->
+  <path d="M 100 30 C 135 30, 165 42, 165 85 C 165 125, 115 162, 100 172 C 95 160, 85 140, 85 120 C 85 90, 115 70, 115 55"
+        fill="none" stroke="url(#cyanGrad)" stroke-width="12" stroke-linecap="round" filter="url(#neonGlow)" />
+
+  <!-- Git Diff Plus and Minus signs embedded -->
+  <!-- Plus sign on the left -->
+  <g filter="url(#neonGlow)">
+    <path d="M 60 75 L 70 75 M 65 70 L 65 80" stroke="#f472b6" stroke-width="3" stroke-linecap="round" />
+  </g>
+  <!-- Minus sign on the right -->
+  <g filter="url(#neonGlow)">
+    <path d="M 130 75 L 140 75" stroke="#22d3ee" stroke-width="3" stroke-linecap="round" />
+  </g>
+
+  <!-- Green Checkmark in the center -->
+  <path d="M 80 105 L 95 120 L 125 85" fill="none" stroke="url(#greenGrad)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)" />
+</svg>

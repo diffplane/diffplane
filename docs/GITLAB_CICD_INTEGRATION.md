@@ -1,0 +1,453 @@
+# GitLab CI/CD Integration
+
+## Overview
+
+The GitLab CI/CD plugin integrates VeriDiff with GitLab pipelines to provide:
+
+- **Pre-deployment visibility** - Monitor CI/CD pipelines before deployment
+- **Approval gates** - Require VeriDiff approval before pipelines proceed
+- **Webhook notifications** - Real-time updates from GitLab
+- **Pipeline monitoring** - Track pipeline and job status
+- **Change governance** - Link infrastructure changes to CI/CD executions
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      GitLab Server                          │
+│                                                             │
+│  ┌──────────────┐         ┌──────────────┐                │
+│  │   Project    │         │   Pipeline   │                │
+│  │   (myapp)    │────────▶│   #12345     │                │
+│  └──────────────┘         └──────┬───────┘                │
+│                                   │                         │
+│                        Webhook    │   API                   │
+└───────────────────────────────────┼─────────────────────────┘
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────┐
+│              VeriDiff (GitLab Plugin)                │
+│                                                             │
+│  ┌─────────────────┐       ┌──────────────────┐           │
+│  │ Webhook Handler │       │  API Client      │           │
+│  │ (receives)      │       │  (polls/queries) │           │
+│  └────────┬────────┘       └────────┬─────────┘           │
+│           │                         │                      │
+│           ▼                         ▼                      │
+│  ┌──────────────────────────────────────────┐             │
+│  │          Pipeline Database               │             │
+│  │  - Connections                           │             │
+│  │  - Projects                              │             │
+│  │  - Pipelines (with approval status)      │             │
+│  │  - Jobs                                  │             │
+│  └──────────────────────────────────────────┘             │
+│                                                             │
+│  ┌──────────────────────────────────────────┐             │
+│  │        Approval Gate Logic               │             │
+│  │  - Auto-approve patterns                 │             │
+│  │  - Manual approval workflow              │             │
+│  └──────────────────────────────────────────┘             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+## Key Features
+
+### 1. GitLab Connection Management
+
+Connect multiple GitLab instances (SaaS or self-hosted):
+
+```bash
+# Add GitLab connection
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_name": "gitlab-prod",
+    "gitlab_url": "https://gitlab.com",
+    "access_token": "glpat-xxxxxxxxxxxxxxxxxxxx",
+    "webhook_secret": "your-webhook-secret-here"
+  }'
+```
+
+### 2. Project Monitoring
+
+Register GitLab projects to monitor:
+
+```bash
+# Add project to monitor
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_id": 1,
+    "project_id": 12345,
+    "project_name": "myapp",
+    "project_path": "myorg/myapp",
+    "web_url": "https://gitlab.com/myorg/myapp",
+    "default_branch": "main",
+    "require_approval": true,
+    "auto_approve_patterns": ["main", "develop", "release/*"]
+  }'
+```
+
+### 3. Webhook Integration
+
+GitLab automatically notifies VeriDiff of pipeline events:
+
+**Setup in GitLab:**
+1. Go to **Project → Settings → Webhooks**
+2. Add webhook URL: `https://veridiff.example.com/api/plugins/gitlab_cicd/webhook`
+3. Set secret token (matches `webhook_secret` in connection)
+4. Enable events:
+   - ✅ Pipeline events
+   - ✅ Job events
+   - ✅ Merge request events
+   - ✅ Push events
+5. Save webhook
+
+**Supported Events:**
+- `Pipeline Hook` - Pipeline created/updated/completed
+- `Job Hook` - Job started/completed/failed
+- `Merge Request Hook` - MR into or out of a release branch opened, updated, merged or
+  closed (or an already tracked MR retargeted): the project's release sync runs within
+  seconds instead of at the next poll
+- `Push Hook` - push to, creation or deletion of a release branch: same
+
+Events of one burst (an MR opened plus its push) share one sync. The Changes page
+reloads by itself when a sync finishes. Polling (`GITLAB_RELEASE_SYNC_INTERVAL_SECONDS`)
+stays on as the fallback for missed deliveries, and is the only route when GitLab
+cannot reach VeriDiff (e.g. gitlab.com and a VeriDiff on a laptop).
+
+### 4. Approval Gates
+
+Control which pipelines require manual approval:
+
+```python
+# Configuration
+{
+  "require_approval": true,  # All pipelines need approval
+  "auto_approve_patterns": [
+    "main",           # Auto-approve main branch
+    "develop",        # Auto-approve develop branch
+    "release/*",      # Auto-approve release branches
+    "hotfix/*"        # Auto-approve hotfixes
+  ]
+}
+```
+
+**Approval Workflow:**
+
+1. **Pipeline Triggered** - Developer pushes to GitLab
+2. **Webhook Received** - VeriDiff receives event
+3. **Approval Check**:
+   - If branch matches `auto_approve_patterns` → **Auto-approved**
+   - Otherwise → **Pending approval**
+4. **Manual Review** - Approver reviews in VeriDiff UI
+5. **Approval Decision** - Approve or reject with comment
+
+```bash
+# Approve pipeline
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/approve \
+  -H "Content-Type: application/json" \
+  -d '{
+    "approved": true,
+    "comment": "Approved for production deployment"
+  }'
+
+# Reject pipeline
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/approve \
+  -H "Content-Type: application/json" \
+  -d '{
+    "approved": false,
+    "comment": "Failed security scan - vulnerabilities detected"
+  }'
+```
+
+### 5. Pipeline Monitoring
+
+View pipeline status and history:
+
+```bash
+# List all pipelines
+curl http://localhost:8080/api/plugins/gitlab_cicd/pipelines
+
+# Filter by status
+curl http://localhost:8080/api/plugins/gitlab_cicd/pipelines?status=running
+
+# Filter by approval status
+curl http://localhost:8080/api/plugins/gitlab_cicd/pipelines?approval_status=pending
+
+# Get pipeline details
+curl http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123
+
+# Get pipeline jobs
+curl http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/jobs
+```
+
+### 6. Manual Sync
+
+Sync pipelines from GitLab on-demand:
+
+```bash
+# Sync recent pipelines for a project
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=20
+
+# Sync specific branch
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?ref=main&limit=10
+```
+
+### 7. Pipeline Refresh
+
+Update pipeline status from GitLab:
+
+```bash
+# Refresh single pipeline
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/refresh
+```
+
+## API Reference
+
+### Connections
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/plugins/gitlab_cicd/connections` | GET | List all connections |
+| `/api/plugins/gitlab_cicd/connections` | POST | Create connection |
+| `/api/plugins/gitlab_cicd/connections/{id}` | GET | Get connection |
+| `/api/plugins/gitlab_cicd/connections/{id}` | DELETE | Delete connection |
+
+### Projects
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/plugins/gitlab_cicd/projects` | GET | List monitored projects |
+| `/api/plugins/gitlab_cicd/projects` | POST | Add project |
+| `/api/plugins/gitlab_cicd/projects/{id}` | GET | Get project |
+| `/api/plugins/gitlab_cicd/projects/{id}` | PUT | Update project config |
+| `/api/plugins/gitlab_cicd/projects/{id}/sync` | POST | Sync pipelines |
+
+### Pipelines
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/plugins/gitlab_cicd/pipelines` | GET | List pipelines |
+| `/api/plugins/gitlab_cicd/pipelines/{id}` | GET | Get pipeline |
+| `/api/plugins/gitlab_cicd/pipelines/{id}/jobs` | GET | Get pipeline jobs |
+| `/api/plugins/gitlab_cicd/pipelines/{id}/refresh` | POST | Refresh pipeline |
+| `/api/plugins/gitlab_cicd/pipelines/{id}/approve` | POST | Approve/reject pipeline |
+
+### Webhooks
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/plugins/gitlab_cicd/webhook` | POST | Receive GitLab webhooks |
+
+## Configuration
+
+### Environment Variables
+
+```bash
+# No specific environment variables required
+# All configuration is done via API
+```
+
+### Database Tables
+
+The plugin creates 4 tables:
+
+1. **gitlab_connections** - GitLab server connections
+2. **gitlab_projects** - Monitored projects
+3. **gitlab_pipelines** - Pipeline executions
+4. **gitlab_jobs** - Individual jobs within pipelines
+
+### GitLab Token Permissions
+
+Required GitLab access token scopes:
+
+- `api` - Full API access
+- `read_api` - Read-only API access (minimum)
+- `read_repository` - Read repository
+
+**Creating a Token:**
+
+1. Go to **User Settings → Access Tokens**
+2. Create token with `api` scope
+3. Copy token (shown only once)
+4. Use in VeriDiff connection
+
+## Usage Examples
+
+### Example 1: Basic Setup
+
+```bash
+# 1. Create connection
+CONNECTION=$(curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_name": "gitlab-main",
+    "gitlab_url": "https://gitlab.com",
+    "access_token": "glpat-xxxxxxxxxxxxxxxxxxxx"
+  }' | jq -r '.id')
+
+# 2. Add project
+PROJECT=$(curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"connection_id\": $CONNECTION,
+    \"project_id\": 12345,
+    \"project_name\": \"my-infrastructure\",
+    \"project_path\": \"myorg/my-infrastructure\",
+    \"require_approval\": false
+  }" | jq -r '.id')
+
+# 3. Sync pipelines
+curl -X POST "http://localhost:8080/api/plugins/gitlab_cicd/projects/$PROJECT/sync"
+
+# 4. List pipelines
+curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?project_id=$PROJECT"
+```
+
+### Example 2: Approval Gate for Production
+
+```bash
+# Configure production project with approval gate
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_id": 1,
+    "project_id": 67890,
+    "project_name": "production-app",
+    "project_path": "myorg/production-app",
+    "require_approval": true,
+    "auto_approve_patterns": ["develop", "staging"]
+  }'
+
+# Later: Approve a production pipeline
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/456/approve \
+  -H "Content-Type: application/json" \
+  -d '{
+    "approved": true,
+    "comment": "JIRA-1234 approved, change window confirmed"
+  }'
+```
+
+### Example 3: Monitor Approval Queue
+
+```bash
+# Get all pipelines waiting for approval
+curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?approval_status=pending"
+
+# Response
+[
+  {
+    "id": 123,
+    "pipeline_id": 98765,
+    "project_id": 1,
+    "status": "success",
+    "ref": "feature/new-deployment",
+    "sha": "abc123...",
+    "approval_required": true,
+    "approval_status": "pending",
+    "created_at": "2026-05-27T10:30:00Z"
+  }
+]
+```
+
+## Integration with VeriDiff
+
+### Linking Pipelines to Changes
+
+```python
+# In your deployment flow:
+# 1. GitLab pipeline completes
+# 2. Webhook notifies VeriDiff
+# 3. Create change record linked to pipeline
+
+{
+  "change_type": "deployment",
+  "risk_level": "medium",
+  "metadata": {
+    "gitlab_pipeline_id": 123,
+    "pipeline_status": "success",
+    "ref": "main",
+    "sha": "abc123..."
+  }
+}
+```
+
+### Audit Trail
+
+All approvals are logged:
+
+```json
+{
+  "pipeline_id": 123,
+  "approval_status": "approved",
+  "approved_by": "alice",
+  "approved_at": "2026-05-27T14:30:00Z",
+  "approval_comment": "Approved for production deployment"
+}
+```
+
+## Troubleshooting
+
+### Webhooks Not Received
+
+1. **Check webhook configuration in GitLab**
+   - Verify URL is correct and accessible
+   - Check SSL/TLS settings
+   - Test webhook delivery in GitLab UI
+
+2. **Check VeriDiff logs**
+   ```bash
+   docker logs veridiff-app | grep gitlab_cicd
+   ```
+
+3. **Verify webhook secret** (if configured)
+
+### API Connection Issues
+
+```bash
+# Test GitLab API connectivity
+curl -H "PRIVATE-TOKEN: your-token" https://gitlab.com/api/v4/version
+
+# Check connection in VeriDiff
+curl http://localhost:8080/api/plugins/gitlab_cicd/connections/1
+```
+
+### Missing Pipelines
+
+```bash
+# Manual sync to pull recent pipelines
+curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=50
+```
+
+## Security Considerations
+
+1. **Token Storage**: Access tokens stored in database (should be encrypted in production)
+2. **Webhook Secrets**: Implemented. The `X-Gitlab-Token` header is compared against the
+   connection's `webhook_secret`, falling back to `GITLAB_WEBHOOK_SECRET`, using a
+   constant-time comparison. Requests with no token are rejected with 401 unless
+   `WEBHOOK_REQUIRE_SIGNATURE=false`.
+3. **RBAC**: Use VeriDiff roles:
+   - `viewer` - View pipelines
+   - `editor` - Approve pipelines, sync projects
+   - `admin` - Manage connections
+4. **Network Security**: Use HTTPS for webhooks
+5. **Token Rotation**: Regularly rotate GitLab access tokens
+
+## Future Enhancements
+
+- [ ] GitLab merge request integration
+- [ ] Pipeline variable injection
+- [ ] Deployment environment tracking
+- [ ] Cost tracking per pipeline
+- [ ] SLA monitoring
+- [ ] Multi-project dashboards
+- [ ] GitLab Runner integration
+- [ ] Artifact management
+
+## See Also
+
+- [GitLab CI/CD Documentation](https://docs.gitlab.com/ee/ci/)
+- [GitLab Webhooks](https://docs.gitlab.com/ee/user/project/integrations/webhooks.html)
+- [GitLab API](https://docs.gitlab.com/ee/api/)
+- [VeriDiff Plugin Architecture](PLUGIN_ARCHITECTURE.md)

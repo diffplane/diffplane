@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "veridiff.fullname" . }}
+  labels: {{- include "veridiff.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy: {{- toYaml .Values.strategy | nindent 4 }}
+  selector:
+    matchLabels: {{- include "veridiff.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{/* Roll the pods when configuration changes, so a value edit takes effect. */}}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if not .Values.existingSecret }}
+        {{- /* Same for a chart-created Secret, so a rotated credential reaches the pods. */}}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "veridiff.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ include "veridiff.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: veridiff
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- include "veridiff.env" . | nindent 10 }}
+          livenessProbe: {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe: {{- toYaml .Values.readinessProbe | nindent 12 }}
+          startupProbe: {{- toYaml .Values.startupProbe | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{/* readOnlyRootFilesystem is on, so anything written needs a mount. */}}
+            - name: tmp
+              mountPath: /tmp
+            - name: policies
+              mountPath: /app/policies
+            - name: state
+              mountPath: /var/lib/veridiff
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{/*
+        Policy imports write .rego files here. emptyDir means they do not survive a
+        pod restart -- acceptable because OPA loads policies from its own volume, and
+        this directory is only the write target of the import endpoint. Mount a PVC,
+        or the same volume OPA reads, if imported policies must persist.
+        */}}
+        - name: policies
+          emptyDir: {}
+        {{/*
+        Runtime state written by the application: currently the notification settings
+        saved through the admin UI. emptyDir means those settings are lost when the
+        pod restarts; mount a PVC if they must persist. Configuring notifications
+        through environment variables avoids the issue entirely.
+        */}}
+        - name: state
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}

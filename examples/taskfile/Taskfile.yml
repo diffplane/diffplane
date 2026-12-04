@@ -1,0 +1,23 @@
+# Sample Taskfile for VeriDiff's "task" executor (https://taskfile.dev).
+# VeriDiff runs one task on a Receptor node, from the repository at the approved
+# commit. Variables come from the deploy settings (NAME=value); the VERIDIFF_*
+# environment variables say what is being deployed.
+version: "3"
+
+vars:
+  TARGET: "staging"
+
+tasks:
+  deploy:
+    desc: "Sample deployment"
+    # A deployment cannot answer prompts; VeriDiff passes --yes unless the deploy
+    # settings turn "assume yes" off, because the approval is the confirmation.
+    prompt: "Deploy to {{.TARGET}}?"
+    cmds:
+      - echo "Deploying {{.TARGET}} at commit $VERIDIFF_COMMIT_SHA (change $VERIDIFF_CHANGE_ID)"
+      - task: verify
+
+  verify:
+    internal: true
+    cmds:
+      - echo "Verified {{.TARGET}}"

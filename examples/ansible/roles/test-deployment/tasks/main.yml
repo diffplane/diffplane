@@ -1,0 +1,41 @@
+---
+# Test deployment role - simulates infrastructure change deployment
+- name: Display deployment information
+  debug:
+    msg: |
+      Deploying Change: {{ deployment_change_id }}
+      Environment: {{ deployment_env }}
+      Timestamp: {{ ansible_date_time.iso8601 }}
+
+- name: Check system resources
+  shell: |
+    echo "CPU Cores: $(nproc)"
+    echo "Memory: $(free -h | grep Mem | awk '{print $2}')"
+    echo "Disk: $(df -h / | tail -1 | awk '{print $4}' | xargs echo 'available')"
+  register: system_resources
+  changed_when: false
+
+- name: Display system resources
+  debug:
+    var: system_resources.stdout_lines
+
+- name: Simulate configuration update
+  copy:
+    content: |
+      # VeriDiff Deployment
+      change_id: {{ deployment_change_id }}
+      environment: {{ deployment_env }}
+      deployed_at: {{ ansible_date_time.iso8601 }}
+      deployed_by: veridiff
+    dest: "/tmp/delta_deployment_{{ deployment_change_id }}.txt"
+  register: config_result
+
+- name: Verify deployment file
+  stat:
+    path: "/tmp/delta_deployment_{{ deployment_change_id }}.txt"
+  register: deployment_file
+
+- name: Report deployment success
+  debug:
+    msg: "Deployment {{ deployment_change_id }} completed successfully on {{ inventory_hostname }}"
+  when: deployment_file.stat.exists

@@ -1,0 +1,400 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: veridiff
+      POSTGRES_PASSWORD: veridiff
+      POSTGRES_DB: veridiff
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veridiff -d veridiff"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/veridiff
+      KC_DB_USERNAME: veridiff
+      KC_DB_PASSWORD: veridiff
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_LOG_LEVEL: DEBUG
+      QUARKUS_LOG_LEVEL: DEBUG
+      KC_LOG_CONSOLE_OUTPUT: json
+    ports:
+      - "8180:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080;echo -e \"GET /health/ready HTTP/1.1\nhost: 127.0.0.1:8080\n\" >&3;grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://veridiff:veridiff@db:5432/veridiff?sslmode=disable
+      # --- Webhook authentication -------------------------------------------
+      # Secrets are now actually verified. Each must match what you configure on
+      # the provider side (GitLab "Secret token", GitHub "Secret", or the HMAC
+      # key used by whatever forwards Flux/Renovate events).
+      GITLAB_WEBHOOK_SECRET: supersecret
+      GITHUB_WEBHOOK_SECRET: supersecret
+      FLUX_WEBHOOK_SECRET: supersecret
+      RENOVATE_WEBHOOK_SECRET: supersecret
+      # Set to "false" only to accept unsigned webhooks during migration.
+      WEBHOOK_REQUIRE_SIGNATURE: "true"
+      # --- Session ----------------------------------------------------------
+      # Dev-only value. Generate a real one per environment:
+      #   python -c "import secrets; print(secrets.token_urlsafe(48))"
+      # It must be identical across replicas or sessions break on load balance.
+      SESSION_SECRET: local-development-session-secret-do-not-use-in-production
+      SESSION_MAX_AGE: "86400"
+      # Encrypts integration access tokens at rest (Fernet). Dev value; generate a real
+      # one with:
+      #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      # Without it tokens are stored in plaintext and a warning is logged.
+      ENCRYPTION_KEY: local-development-encryption-key-do-not-use-in-production
+      # Keys the audit and attestation hash chains. Without it the chain still
+      # detects accidental corruption, but anyone able to write to the database can
+      # recompute a consistent chain. Keep it outside the database's blast radius.
+      LEDGER_HMAC_KEY: local-development-ledger-key-do-not-use-in-production
+      # Ed25519 private key signing SOC2 attestations. Generate with:
+      #   python scripts/generate_signing_key.py
+      ATTESTATION_SIGNING_KEY: "UAYXcpYOI5JLtz0trDXJR7hEw3kqZI3XV/Wyy+dP0DA="
+      # This stack serves plain HTTP on localhost, so the Secure flag would stop
+      # the browser from ever sending the cookie back. Must be true in production.
+      COOKIE_SECURE: "false"
+      # Same-origin UI needs no CORS entries. Add exact origins if you host the
+      # frontend separately; "*" is rejected at startup.
+      CORS_ALLOW_ORIGINS: ""
+      # Basic Auth (legacy, optional)
+      # Hashed with scrypt via scripts/hash_password.py. Plaintext still authenticates
+      # but logs a warning at startup. Credentials are unchanged:
+      #   admin/adminpass, editor/editorpass, viewer/viewpass
+      BASIC_AUTH_USERS: admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor
+      # Keycloak/OIDC settings
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: veridiff
+      KEYCLOAK_CLIENT_ID: veridiff-api
+      # The API reaches Keycloak at keycloak:8080 but browsers use localhost:8180,
+      # so tokens carry the localhost issuer. Set explicitly to match the token.
+      KEYCLOAK_ISSUER: http://localhost:8180/realms/veridiff
+      AUTH_MODE: basic  # Options: basic, keycloak, hybrid
+      # Security keys (WebAuthn) are bound to the host name users open VeriDiff at.
+      # It must be a domain, not an IP: browsers refuse keys on http://127.0.0.1.
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-http://localhost:8080}
+      # ArgoCD integration settings
+      ARGOCD_SERVER: argocd-server:8080
+      ARGOCD_ADMIN_PASSWORD: admin123
+      # Receptor integration settings
+      RECEPTOR_ADDRESS: /tmp/receptor.sock
+      RECEPTOR_NODE_ID: receptor-node-01
+      ANSIBLE_PLAYBOOK_DIR: /app/examples/ansible
+      ANSIBLE_INVENTORY_DIR: /app/examples/ansible
+      # Terraform Executor integration settings
+      TERRAFORM_EXECUTOR_ADDRESS: terraform-executor:8080
+      # Secrets manager plugin. Backends (AWS Secrets Manager by default) are
+      # registered through its API with their own connection config; these are
+      # fallbacks for an AWS backend registered without credentials or endpoint.
+      # They point at the MiniStack emulator and must not be set this way against
+      # real AWS, where the default credential chain (IAM role) should be used.
+      AWS_ENDPOINT_URL: http://ministack:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      # Logging. DEBUG is no longer hardcoded in main.py; request headers are
+      # never logged at any level.
+      LOG_LEVEL: INFO
+      PYTHONUNBUFFERED: 1
+      # OPA Policy Engine. Policy decisions fail closed: if OPA cannot be
+      # reached, deployments are refused rather than allowed through.
+      OPA_SERVER: http://opa:8181
+      OPA_FAIL_OPEN: "false"
+      # Deployment execution (was a hardcoded 5-minute ceiling)
+      DEPLOYMENT_TIMEOUT_SECONDS: "1800"
+      DEPLOYMENT_POLL_INTERVAL_SECONDS: "2"
+      # Security scan plugin: its own scanner (below). Unset to use CI results only.
+      SECURITY_SCANNER_URL: http://security-scanner:8080
+      # Facts store (ansible_facts plugin). Unset: no facts are captured.
+      FACTS_DATABASE_URL: postgresql://facts:facts@facts-db:5432/facts
+    ports:
+      - "8080:8080"
+    # The image runs as a non-root user. Receptor's control socket is owned by
+    # the receptor uid/gid (998) inside its own container, so the API needs that
+    # group to submit work over /tmp/receptor.sock.
+    group_add:
+      - "998"
+    command: /bin/sh -c "python migrate.py && uvicorn main:app --host 0.0.0.0 --port 8080"
+    volumes:
+      - ./examples/ansible:/app/examples/ansible:ro
+      - ./web:/app/web:ro
+      - ./policies:/app/policies:rw
+      - receptor_data:/tmp
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      argocd-server:
+        condition: service_healthy
+      opa:
+        condition: service_healthy
+      receptor-node-01:
+        condition: service_healthy
+      terraform-executor:
+        condition: service_healthy
+      facts-db:
+        condition: service_healthy
+
+  # Trivy scanner for the security_scan plugin: scans the code of a governed commit
+  # (sent by the app; the scanner holds no credentials). Nothing depends on it.
+  security-scanner:
+    build:
+      context: .
+      dockerfile: Dockerfile.scanner
+    hostname: security-scanner
+    volumes:
+      - trivy_cache:/cache
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Local AWS emulator (Secrets Manager) for the secrets manager plugin, used by
+  # the smoke tests. Nothing depends on it: the app starts without it.
+  ministack:
+    image: ministackorg/ministack:1.5.17
+    hostname: ministack
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4566/_ministack/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # HashiCorp Vault, for trying the plugin's Vault backend. Not started by
+  # default: `docker compose --profile vault up -d vault`.
+  vault:
+    profiles: ["vault"]
+    image: hashicorp/vault:1.17
+    container_name: vault
+    hostname: vault
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: root
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://0.0.0.0:8200
+    ports:
+      - "8200:8200"
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - vault_data:/vault/data
+      - vault_logs:/vault/logs
+    command: server -dev -dev-root-token-id="root"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1:8200/v1/sys/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Facts store for the ansible_facts plugin: every host's facts before and after
+  # each Ansible deployment (docs/ANSIBLE_FACTS.md). A Postgres instance of its own,
+  # apart from VeriDiff's database: facts are bulky, grow with every deployment and
+  # have their own retention, backup and access needs. The app migrates it at start.
+  facts-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: facts
+      POSTGRES_PASSWORD: facts
+      POSTGRES_DB: facts
+    volumes:
+      - facts_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U facts -d facts"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  opa:
+    image: openpolicyagent/opa:0.68.0-debug
+    container_name: opa
+    hostname: opa
+    command:
+      - run
+      - --server
+      - --addr=0.0.0.0:8181
+      - --log-format=json
+      # Without --watch, OPA loads /policies once at boot. Policies imported
+      # through the UI were written to disk and never took effect until the
+      # container was restarted, while the UI reported success.
+      - --watch
+      - /policies
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./policies:/policies:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8181/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  argocd-server:
+    image: python:3.11-slim
+    command: python3 /argocd/argocd_mock_server.py
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./examples/argocd:/argocd:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # The real ArgoCD components below have never worked in this stack: they are only
+  # half-configured (no cluster credentials, no repo access) and
+  # argocd-application-controller exits immediately. What the plugin actually talks to
+  # is the argocd-server mock above.
+  #
+  # They are behind a profile so `docker compose up` no longer starts containers that
+  # cannot become healthy. Start them explicitly with:
+  #     docker compose --profile argocd-real up -d
+  argocd-repo-server:
+    profiles: ["argocd-real"]
+    image: quay.io/argoproj/argocd:v2.9.3
+    command:
+      - argocd-repo-server
+      - --redis
+      - redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - argocd_repos:/tmp/argo-repos
+
+  argocd-application-controller:
+    profiles: ["argocd-real"]
+    image: quay.io/argoproj/argocd:v2.9.3
+    command:
+      - argocd-application-controller
+      - --redis
+      - redis:6379
+      - --repo-server
+      - argocd-repo-server:8081
+    environment:
+      ARGOCD_RECONCILIATION_TIMEOUT: 180s
+    depends_on:
+      redis:
+        condition: service_healthy
+      argocd-repo-server:
+        condition: service_started
+    volumes:
+      - argocd_repos:/tmp/argo-repos
+
+  receptor-node-01:
+    build:
+      context: .
+      dockerfile: Dockerfile.receptor
+    container_name: receptor-node-01
+    hostname: receptor-node-01
+    command: 
+      - receptor
+      - --config
+      - /etc/receptor/receptor.conf
+    environment:
+      RECEPTOR_NODE_ID: receptor-node-01
+      RECEPTOR_DATACENTER: dc1-local
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./receptor.conf:/etc/receptor/receptor.conf:ro
+      - ./examples/ansible:/app/ansible:ro
+      # To run your own Ansible repository on this node, mount it in a
+      # docker-compose.override.yml (loaded automatically, keep it out of git):
+      #   services:
+      #     receptor-node-01:
+      #       volumes:
+      #         - /path/to/your/ansible:/app/ansible-repo:rw
+      - receptor_data:/tmp
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "test", "-S", "/tmp/receptor.sock"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  terraform-executor:
+    build:
+      context: .
+      dockerfile: Dockerfile.terraform
+    container_name: terraform-executor
+    hostname: terraform-executor
+    entrypoint: python3 /terraform/terraform_server.py
+    environment:
+      TF_EXECUTOR_ID: terraform-executor-01
+      TF_LOG: INFO
+    ports:
+      - "8889:8080"
+    volumes:
+      - terraform_state:/workspace
+      - ./examples/terraform:/terraform:ro
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider --quiet http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  vault_data:
+  vault_logs:
+  argocd_data:
+  argocd_repos:
+  receptor_data:
+  terraform_state:
+  trivy_cache:
+  facts_data:
+

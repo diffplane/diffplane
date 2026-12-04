@@ -1,0 +1,50 @@
+VeriDiff {{ .Chart.AppVersion }} installed as {{ .Release.Name }}.
+
+{{- if .Values.ingress.enabled }}
+Reachable at:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- else }}
+No ingress. To reach it locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "veridiff.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
+
+Check it is serving:
+  curl -s localhost:8080/api/health/ready | python3 -m json.tool
+
+Notes for this release:
+
+  * replicaCount is {{ .Values.replicaCount }}. Deployments are a durable queue, so
+    replicas scale freely; each runs a worker unless RUN_EMBEDDED_WORKER=false.
+{{- if .Values.worker.enabled }}
+    Standalone workers: {{ .Values.worker.replicaCount }} ({{ include "veridiff.fullname" . }}-worker).
+{{- end }}
+{{- if and (not .Values.existingSecret) (not .Values.secrets.LEDGER_HMAC_KEY) }}
+
+  * LEDGER_HMAC_KEY is not set: the audit and attestation hash chains are unkeyed,
+    so anyone who can write to the database can rewrite them consistently.
+{{- end }}
+{{- if and (not .Values.existingSecret) (not .Values.secrets.ATTESTATION_SIGNING_KEY) }}
+
+  * ATTESTATION_SIGNING_KEY is not set: compliance attestations are recorded unsigned.
+{{- end }}
+{{- if not .Values.existingSecret }}
+
+  * Secrets were created by the chart from `secrets` in your values. They are
+    therefore in your values file and in Helm's release history. For anything real,
+    manage the Secret yourself and set `existingSecret`.
+{{- end }}
+{{- if eq (.Values.config.COOKIE_SECURE | toString) "false" }}
+
+  * COOKIE_SECURE is false: session cookies will be sent over plaintext HTTP.
+{{- end }}
+{{- if eq (.Values.config.OPA_FAIL_OPEN | toString) "true" }}
+
+  * OPA_FAIL_OPEN is true: deployments proceed when policy decisions are unavailable.
+{{- end }}
+{{- if not .Values.config.OPA_SERVER }}
+
+  * OPA_SERVER is unset, so policy evaluation is skipped entirely. Changes are not
+    evaluated against any policy.
+{{- end }}

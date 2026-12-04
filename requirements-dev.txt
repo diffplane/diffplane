@@ -1,0 +1,5 @@
+# Development and CI dependencies.
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pip-audit==2.10.1
+moto[secretsmanager]==5.2.6  # AWS Secrets Manager unit tests

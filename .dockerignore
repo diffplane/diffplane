@@ -1,0 +1,39 @@
+# The Dockerfile does `COPY . .`. Without this file, a developer's local .env (real
+# credentials), the git history and node_modules were baked into the image.
+
+# Local configuration and secrets
+.env
+.env.*
+.claude/
+!.env.example
+
+
+# VCS and CI
+.git/
+.github/
+
+# Not needed at runtime: the Helm chart and host-side test suites
+deploy/
+tests/
+node_modules/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+playwright/.auth/
+
+# Build and test leftovers
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+scripts/*.log
+test-results
+**/__pycache__
+**/*.pyc
+scripts/smoke_test.log
+
+# README images are not needed at runtime.
+docs/images
+

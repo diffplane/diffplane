@@ -1,0 +1,15 @@
+{
+  "slack_webhook_url": null,
+  "slack_channel": null,
+  "slack_enabled": true,
+  "teams_webhook_url": null,
+  "teams_enabled": true,
+  "smtp_host": null,
+  "smtp_port": 587,
+  "smtp_user": "",
+  "smtp_password": "",
+  "email_from": "veridiff@example.com",
+  "email_to": "",
+  "smtp_use_tls": true,
+  "email_enabled": true
+}

@@ -1,0 +1,26 @@
+build/
+__pycache__/
+
+# Local configuration containing real secrets (.env.example is the template)
+.env
+.env.*
+!.env.example
+
+# Playwright
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Test artifacts
+scripts/*.log
+*.pyc
+test-results/
+
+# Local agent/session settings (accumulated tool permissions, not project config)
+.claude/
+
+# Local compose overrides (e.g. mounting your own Ansible repository)
+docker-compose.override.yml

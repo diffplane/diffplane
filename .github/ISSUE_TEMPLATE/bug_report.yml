@@ -1,0 +1,63 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security vulnerabilities go through [SECURITY.md](https://github.com/petardenev/veridiff/blob/main/SECURITY.md), not here.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the stack with `docker compose -f docker-compose.minimal.yml up -d --build`
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: VeriDiff version or commit
+      placeholder: v0.1.0, or the commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run it
+      options:
+        - docker-compose.minimal.yml
+        - docker-compose.yml (full stack)
+        - Helm chart
+        - From source
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Changes / approvals
+        - OPA policies / risk
+        - Audit log / ledger / compliance
+        - Authentication (basic / Keycloak)
+        - Plugin (name it below)
+        - Web UI
+        - Helm chart / deployment
+        - Docs
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant output of `docker compose logs app`. Remove secrets first.
+      render: text
