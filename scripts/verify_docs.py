@@ -40,7 +40,8 @@ BASE_URL = os.getenv("VERIFY_DOCS_URL", "http://localhost:8080")
 PLACEHOLDER_TABLES = {"your_table", "my_resources"}
 # Marker a doc uses to say "this is a sketch, not the current API".
 ILLUSTRATIVE = ("Illustrative", "NOT IMPLEMENTED")
-STALE_STRINGS = ["Delta Inspector", "keycloak-config", "/home/pe60", "go.mod", "main.go"]
+# "/home/" catches absolute paths from a developer machine leaking into the docs.
+STALE_STRINGS = ["Delta Inspector", "keycloak-config", "/home/", "go.mod", "main.go"]
 # The remediation log legitimately records the historical Go/Python discrepancy.
 STALE_EXEMPT = {"docs/history/repository_review_and_remediation_log.md"}
 
