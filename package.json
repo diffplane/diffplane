@@ -10,15 +10,15 @@
   "scripts": {},
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/petardenev/veridiff.git"
+    "url": "git+https://github.com/pid1-cloud/veridiff.git"
   },
   "keywords": [],
   "author": "Petar Denev",
   "license": "GPL-3.0-or-later",
   "bugs": {
-    "url": "https://github.com/petardenev/veridiff/issues"
+    "url": "https://github.com/pid1-cloud/veridiff/issues"
   },
-  "homepage": "https://github.com/petardenev/veridiff#readme",
+  "homepage": "https://github.com/pid1-cloud/veridiff#readme",
   "devDependencies": {
     "@playwright/test": "^1.61.1",
     "@types/node": "^26.1.1"

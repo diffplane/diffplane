@@ -1,7 +1,7 @@
 # VeriDiff Helm chart
 
 The chart installs the image published by each release,
-`ghcr.io/petardenev/veridiff:<appVersion>`. Override `image.repository` and
+`ghcr.io/pid1-cloud/veridiff:<appVersion>`. Override `image.repository` and
 `image.tag` to use your own build.
 
 ```bash

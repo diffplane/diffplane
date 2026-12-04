@@ -575,7 +575,7 @@ def main():
     change_id = "change-smoke-test-1"
     change_payload = {
         "id": change_id,
-        "repository": "git@github.com:petardenev/veridiff.git",
+        "repository": "git@github.com:pid1-cloud/veridiff.git",
         "environment": "staging",
         "status": "ready",
         "risk_score": 1,

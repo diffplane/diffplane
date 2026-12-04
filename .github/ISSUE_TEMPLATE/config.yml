@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/petardenev/veridiff/security/advisories/new
+    url: https://github.com/pid1-cloud/veridiff/security/advisories/new
     about: Report vulnerabilities privately, not as a public issue.
   - name: Questions and ideas
-    url: https://github.com/petardenev/veridiff/discussions
+    url: https://github.com/pid1-cloud/veridiff/discussions
     about: Ask how to set something up or share how you use VeriDiff.
