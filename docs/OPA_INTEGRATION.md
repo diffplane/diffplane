@@ -1,0 +1,435 @@
+# OPA Policy Engine Integration
+
+This guide shows how to integrate Open Policy Agent (OPA) with Diffplane for policy-based change governance.
+
+## Overview
+
+OPA replaces hardcoded heuristics with auditable, testable policy-as-code. Policies control:
+- Change approval requirements
+- Risk assessment calculations
+- Deployment time windows
+- Resource-specific rules
+
+## Quick Start
+
+### 1. Start OPA Server
+
+```bash
+docker run -d --name opa \
+  -p 8181:8181 \
+  openpolicyagent/opa:latest \
+  run --server --addr :8181
+```
+
+### 2. Load Policies
+
+```bash
+# Load change approval policy
+curl -X PUT http://localhost:8181/v1/policies/change_approval \
+  --data-binary @policies/change_approval.rego
+
+# Load risk assessment policy
+curl -X PUT http://localhost:8181/v1/policies/risk_assessment \
+  --data-binary @policies/risk_assessment.rego
+
+# Load deployment window policy
+curl -X PUT http://localhost:8181/v1/policies/deployment_window.rego \
+  --data-binary @policies/deployment_window.rego
+```
+
+### 3. Load Policy Data
+
+```bash
+# Production approvers list
+curl -X PUT http://localhost:8181/v1/data/approvers/production \
+  -d '["alice@example.com", "bob@example.com"]'
+
+# Freeze periods
+curl -X PUT http://localhost:8181/v1/data/freeze_periods \
+  -d '["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"]'
+```
+
+### 4. Configure Diffplane
+
+```bash
+export OPA_SERVER=http://localhost:8181
+export OPA_ENABLED=true
+```
+
+## Policy Examples
+
+### Change Approval Policy
+
+Location: `policies/change_approval.rego`
+
+**Features:**
+- Auto-approve low-risk dev changes
+- Require approval for production
+- Role-based approver authorization
+- Multi-approver for high-risk changes
+
+**Test the policy:**
+
+```bash
+# Check if change requires approval
+curl -X POST http://localhost:8181/v1/data/diffplane/approval/requires_approval \
+  -d '{
+    "input": {
+      "change": {
+        "environment": "production",
+        "risk_level": "high",
+        "plan_summary": {
+          "add": [],
+          "change": ["resource1"],
+          "destroy": ["resource2"],
+          "replace": []
+        }
+      }
+    }
+  }'
+
+# Result: { "result": true }
+```
+
+**Check if approver is authorized:**
+
+```bash
+curl -X POST http://localhost:8181/v1/data/diffplane/approval/allow \
+  -d '{
+    "input": {
+      "change": {
+        "environment": "production",
+        "risk_level": "high"
+      },
+      "approved_by": {
+        "username": "alice",
+        "role": "admin"
+      }
+    }
+  }'
+
+# Result: { "result": true }
+```
+
+### Risk Assessment Policy
+
+Location: `policies/risk_assessment.rego`
+
+**Scoring factors:**
+- Environment (prod=30, staging=15, dev=5)
+- Destructive changes (20 points per resource)
+- Replacements (15 points per resource)
+- Drift detection (25 points)
+- Database resources (20 points)
+- Network/security resources (15 points)
+
+**Risk levels:**
+- Low: score < 30
+- Medium: 30 ≤ score < 60
+- High: 60 ≤ score < 90
+- Critical: score ≥ 90
+
+**Test risk assessment:**
+
+```bash
+curl -X POST http://localhost:8181/v1/data/diffplane/risk \
+  -d '{
+    "input": {
+      "change": {
+        "environment": "production",
+        "plan_summary": {
+          "add": [],
+          "change": [],
+          "destroy": ["aws_db_instance.main"],
+          "replace": []
+        },
+        "resources_affected": ["aws_db_instance.main"],
+        "drift_detected": false
+      }
+    }
+  }'
+
+# Result:
+# {
+#   "result": {
+#     "risk_level": "high",
+#     "risk_score": 70,
+#     "risk_factors": [
+#       "Environment: production (+30)",
+#       "Destroys 1 resources (+20)",
+#       "Affects database resources (+20)"
+#     ],
+#     "recommendations": [
+#       "Requires senior engineer review",
+#       "Take backups before applying destructive changes",
+#       "Schedule maintenance window and notify stakeholders"
+#     ]
+#   }
+# }
+```
+
+### Deployment Window Policy
+
+Location: `policies/deployment_window.rego`
+
+**Rules:**
+- Development: 24/7 allowed
+- Staging: 24/7 allowed
+- Production: Mon-Fri 9 AM - 5 PM UTC only
+- Emergency deployments: override with `is_emergency: true`
+- Holiday freeze periods: blocked automatically
+
+**Test deployment window:**
+
+```bash
+# Check if deployment is allowed now
+curl -X POST http://localhost:8181/v1/data/diffplane/deployment_window/allow \
+  -d '{
+    "input": {
+      "deployment": {
+        "environment": "production",
+        "timestamp": "2026-05-06T14:30:00Z",
+        "is_emergency": false
+      }
+    }
+  }'
+
+# Result: { "result": true } (Wednesday at 2:30 PM UTC)
+```
+
+## Integration with Diffplane
+
+### Using OPA Client
+
+```python
+from opa_client import get_opa_client
+
+opa = get_opa_client()
+
+# Check approval requirement
+result = await opa.check_approval(change_data)
+if result["requires_approval"]:
+    print(f"Requires {result['required_approvers']} approver(s)")
+
+# Assess risk
+risk = await opa.assess_risk(change_data)
+print(f"Risk: {risk['risk_level']} (score: {risk['risk_score']})")
+print("Factors:", risk['risk_factors'])
+
+# Check deployment window
+window = await opa.check_deployment_window({
+    "environment": "production",
+    "timestamp": datetime.utcnow().isoformat() + "Z",
+    "is_emergency": False
+})
+if not window["allow"]:
+    print("Deployment blocked:", window["deny"])
+```
+
+### API Endpoints
+
+Add to `main.py`:
+
+```python
+from opa_client import get_opa_client
+
+opa_client = get_opa_client()
+
+@app.post("/api/changes/{change_id}/evaluate-policy")
+async def evaluate_change_policy(
+    change_id: str,
+    db: Session = Depends(get_db),
+    user: Dict = Depends(require_role("viewer"))
+):
+    """Evaluate all policies for a change"""
+    change = db.query(Change).filter(Change.change_id == change_id).first()
+    if not change:
+        raise HTTPException(status_code=404, detail="Change not found")
+    
+    # Convert to dict for OPA
+    change_data = {
+        "change_id": change.change_id,
+        "environment": change.environment,
+        "risk_level": change.risk_level,
+        "plan_summary": change.plan_summary,
+        "resources_affected": change.resources_affected or []
+    }
+    
+    # Evaluate policies
+    approval = await opa_client.check_approval(change_data)
+    risk = await opa_client.assess_risk(change_data)
+    
+    return {
+        "approval": approval,
+        "risk": risk
+    }
+```
+
+## Writing Custom Policies
+
+### Example: Team-Specific Approval
+
+```rego
+package diffplane.approval
+
+# Team-specific approval requirements
+is_authorized_approver(approver, change) {
+    # Extract team from change metadata
+    team := change.metadata.team
+    
+    # Check if approver is in team's approver list
+    approver.username in data.teams[team].approvers
+}
+```
+
+Load team data:
+
+```bash
+curl -X PUT http://localhost:8181/v1/data/teams \
+  -d '{
+    "platform": {
+      "approvers": ["alice", "bob"]
+    },
+    "database": {
+      "approvers": ["charlie", "dave"]
+    }
+  }'
+```
+
+### Example: Resource-Specific Rules
+
+```rego
+package diffplane.risk
+
+# Extra risk for specific resource types
+resource_specific_risk = risk {
+    some resource in input.change.resources_affected
+    contains(resource, "aws_s3_bucket")
+    has_public_access(resource)
+    risk := 30
+}
+
+has_public_access(resource) {
+    # Check if resource has public access in plan
+    input.change.resource_details[resource].public_access == true
+}
+```
+
+## Testing Policies
+
+### Unit Tests with OPA
+
+Create a test file alongside the policy — for example `policies/change_approval_test.rego`.
+OPA's convention is a `_test.rego` suffix and rules named `test_*`, run with
+`opa test policies/`:
+
+```rego
+package diffplane.approval
+
+test_low_risk_dev_auto_approved {
+    requires_approval with input as {
+        "change": {
+            "environment": "development",
+            "risk_level": "low",
+            "plan_summary": {"destroy": [], "replace": []}
+        }
+    }
+}
+
+test_production_requires_approval {
+    requires_approval with input as {
+        "change": {"environment": "production"}
+    }
+}
+```
+
+Run tests:
+
+```bash
+opa test policies/
+```
+
+## Monitoring OPA
+
+### Health Check
+
+```bash
+curl http://localhost:8181/health
+```
+
+### List Loaded Policies
+
+```bash
+curl http://localhost:8181/v1/policies
+```
+
+### Query Policy Data
+
+```bash
+curl http://localhost:8181/v1/data
+```
+
+## Production Deployment
+
+### Docker Compose
+
+```yaml
+services:
+  opa:
+    image: openpolicyagent/opa:latest
+    command: run --server --addr :8181
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./policies:/policies
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8181/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+```
+
+### Kubernetes
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+      - name: opa
+        image: openpolicyagent/opa:latest
+        args:
+          - "run"
+          - "--server"
+          - "--addr=:8181"
+        ports:
+        - containerPort: 8181
+        volumeMounts:
+        - name: policies
+          mountPath: /policies
+      volumes:
+      - name: policies
+        configMap:
+          name: opa-policies
+```
+
+## Benefits
+
+- **Auditable**: All policy decisions are logged
+- **Testable**: Unit test policies like code
+- **Flexible**: Update policies without code changes
+- **Consistent**: Same rules across all changes
+- **Traceable**: See exactly why decisions were made
+
+## Next Steps
+
+1. ✅ Review example policies in `policies/`
+2. ✅ Test policies with your change data
+3. ✅ Customize for your organization's needs
+4. ✅ Add to CI/CD pipeline
+5. ✅ Monitor policy decisions in audit logs

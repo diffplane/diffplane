@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diffplane - Infrastructure Change Management</title>
+    <link rel="stylesheet" href="/static/styles.css?v=31">
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+    <script>
+        try { if (localStorage.getItem('diffplane-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+        try { const w = parseInt(localStorage.getItem('diffplane-sidebar-width'), 10); if (w) document.documentElement.style.setProperty('--sidebar-width', w + 'px'); } catch (e) {}
+    </script>
+    <script>
+        // Initialize Mermaid
+        document.addEventListener("DOMContentLoaded", () => {
+            if (window.mermaid) {
+                window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', maxTextSize: 2000000, maxEdges: 20000 });
+            }
+        });
+    </script>
+    <script>
+        // Performance tracking - Mark HTML parse start
+        window.HTML_PARSE_START = performance.now();
+        performance.mark('html-parse-start');
+        console.log('⏱️ [0.00ms] HTML parsing started');
+    </script>
+</head>
+<body>
+    <script>
+        // Mark when body starts rendering
+        performance.mark('body-start');
+        console.log(`⏱️ [${(performance.now() - window.HTML_PARSE_START).toFixed(2)}ms] Body rendering started`);
+    </script>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+        <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+        <symbol id="i-changes" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+        <symbol id="i-graph" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-3h14v3"/></symbol>
+        <symbol id="i-api" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+        <symbol id="i-ingest" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+        <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+        <symbol id="i-nodes" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/></symbol>
+        <symbol id="i-repo" viewBox="0 0 24 24"><path d="M5 4a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2z"/><path d="M5 20a2 2 0 0 0 2 2h12v-4"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+        <symbol id="i-audit" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+        <symbol id="i-signed" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/><path d="M14 3v6h6v3"/><path d="M8 13h5M8 17h3"/><path d="M15 18l2 2 4-4"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+        <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16 7l3 3M14 9l2 2"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.8-4M4 4v4h4M4 13a8 8 0 0 0 14.8 4M20 20v-4h-4"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+        <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    </svg>
+    <div id="app">
+        <!-- Loading Screen -->
+        <div id="loading-screen" class="loading-screen" style="display: none;">
+            <div class="loader"></div>
+            <p>Initializing Diffplane...</p>
+        </div>
+
+        <!-- Login Required Screen -->
+        <div id="login-screen" class="login-screen" style="display: flex;">
+            <div class="login-card">
+                <div class="logo-container">
+                    <img src="/static/icon.png?v=14" alt="Diffplane" class="logo-login">
+                    <h1 class="login-title">Diffplane</h1>
+                </div>
+                <p class="tagline">Infrastructure Change Management & Compliance Platform</p>
+                <form id="login-form" action="/login" method="post">
+                    <div class="form-group">
+                        <label for="username">Username</label>
+                        <input type="text" id="username" name="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="password">Password</label>
+                        <input type="password" id="password" name="password" required>
+                    </div>
+                    <button type="submit" class="btn-primary">Sign In</button>
+                </form>
+                <div id="login-error" class="error-message" style="display: none;"></div>
+            </div>
+        </div>
+        <script>
+            // Mark when login HTML is in DOM
+            performance.mark('login-html-parsed');
+            console.log(`⏱️ [${(performance.now() - window.HTML_PARSE_START).toFixed(2)}ms] Login HTML parsed into DOM`);
+        </script>
+
+        <!-- Main Application -->
+        <div id="main-app" style="display: none;">
+            <div class="app-layout">
+                <!-- Sidebar Navigation -->
+                <aside class="app-sidebar">
+                    <nav class="sidebar-nav" aria-label="Main">
+                        <div class="nav-section">Overview</div>
+                        <a href="#" id="nav-dashboard" class="nav-item active">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-dashboard"/></svg></span>
+                            <span class="nav-label">Dashboard</span>
+                        </a>
+                        <a href="#" id="nav-changes" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-changes"/></svg></span>
+                            <span class="nav-label">Changes</span>
+                        </a>
+                        <a href="#" id="nav-security" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg></span>
+                            <span class="nav-label">Security</span>
+                        </a>
+                        <div class="nav-section">Infrastructure</div>
+                        <a href="#" id="nav-ingest" class="nav-item" style="display: none;">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-ingest"/></svg></span>
+                            <span class="nav-label">Ingest Plan</span>
+                        </a>
+                        <a href="#" id="nav-facts" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-graph"/></svg></span>
+                            <span class="nav-label">Ansible Facts Visualizator</span>
+                        </a>
+                        <a href="#" id="nav-terraform" class="nav-item" style="display: none;">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg></span>
+                            <span class="nav-label">Terraform Executor</span>
+                        </a>
+                        <a href="#" id="nav-nodes" class="nav-item" style="display: none;">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-nodes"/></svg></span>
+                            <span class="nav-label">Receptor Nodes</span>
+                        </a>
+                        <div class="nav-section">Integrations</div>
+                        <a href="#" id="nav-repositories" class="nav-item" style="display: none;">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-repo"/></svg></span>
+                            <span class="nav-label">Repositories</span>
+                        </a>
+                        <a href="#" id="nav-notifications" class="nav-item" style="display: none;">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg></span>
+                            <span class="nav-label">Notifications</span>
+                        </a>
+                        <div class="nav-section">Governance</div>
+                        <a href="#" id="nav-audit-log" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-audit"/></svg></span>
+                            <span class="nav-label">Audit Log</span>
+                        </a>
+                        <a href="#" id="nav-releases" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-signed"/></svg></span>
+                            <span class="nav-label">Signed Releases</span>
+                        </a>
+                        <a href="#" id="nav-settings" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span>
+                            <span class="nav-label">Settings & Compliance</span>
+                        </a>
+                        <a href="#" id="nav-apis" class="nav-item">
+                            <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-api"/></svg></span>
+                            <span class="nav-label">API</span>
+                        </a>
+                    </nav>
+                </aside>
+                <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical"
+                     aria-label="Resize the menu" tabindex="0" title="Drag to resize the menu (double-click to reset)"></div>
+
+                <!-- Main Content Area -->
+                <div class="app-content">
+                    <!-- Header -->
+                    <header class="app-header">
+                        <div class="header-left">
+                            <img src="/static/icon.png?v=14" alt="Diffplane" class="app-icon">
+                            <div class="header-text">
+                                <h1>Diffplane</h1>
+                                <span class="header-subtitle">Infrastructure Change Management</span>
+                            </div>
+                        </div>
+                        <div class="header-right">
+                            <button type="button" id="theme-toggle" class="theme-toggle" onclick="toggleTheme()" aria-pressed="false" title="Switch between the light and the dark theme">Dark</button>
+                            <div class="user-info">
+                                <span class="user-badge" id="user-role"></span>
+                                <span class="user-name" id="user-name"></span>
+                            </div>
+                            <a href="/logout" class="btn-secondary" style="text-decoration: none;">Logout</a>
+                        </div>
+                    </header>
+
+                    <!-- Main Content -->
+                    <main class="app-main">
+                <!-- Page Title Section -->
+                <div class="page-header">
+                    <div class="page-title-section">
+                        <h1 class="page-title">Infrastructure Overview</h1>
+                        <p class="page-subtitle">Monitor and manage infrastructure changes across all environments</p>
+                    </div>
+                </div>
+
+                <!-- Filters and Actions -->
+                <section class="toolbar">
+                    <div class="filters">
+                        <select id="filter-env" class="filter-select">
+                            <option value="">All Environments</option>
+                            <option value="production">Production</option>
+                            <option value="staging">Staging</option>
+                            <option value="development">Development</option>
+                        </select>
+                        <select id="filter-status" class="filter-select">
+                            <option value="">All Status</option>
+                            <option value="ready">Ready</option>
+                            <option value="pending_review">Pending Review</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <select id="filter-risk" class="filter-select">
+                            <option value="">All Risk Levels</option>
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                        </select>
+                    </div>
+                    <div class="actions">
+                        <button id="refresh-button" class="btn-primary">
+                            <svg class="icon sm" aria-hidden="true"><use href="#i-refresh"/></svg> Refresh
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Stats Dashboard -->
+                <section class="stats-grid" id="stats-grid">
+                    <div class="stat-card stat-filter" data-stat="total" role="button" tabindex="0" title="All changes. Click to list them below."
+                         onclick="applyStatFilter('total')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('total');}">
+                        <div class="stat-label">Total Changes</div>
+                        <div class="stat-value" id="stat-total">0</div>
+                    </div>
+                    <div class="stat-card stat-filter" data-stat="prod" role="button" tabindex="0" title="Changes for production. Click to list them below."
+                         onclick="applyStatFilter('prod')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('prod');}">
+                        <div class="stat-label">Production</div>
+                        <div class="stat-value" id="stat-prod">0</div>
+                    </div>
+                    <div class="stat-card stat-filter" data-stat="medium" role="button" tabindex="0" title="Risk score 30–59. Click to list them below."
+                         onclick="applyStatFilter('medium')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('medium');}">
+                        <div class="stat-label">Medium Risk</div>
+                        <div class="stat-value" id="stat-medium-risk" style="color:var(--color-warning);">0</div>
+                    </div>
+                    <div class="stat-card stat-filter" data-stat="high" role="button" tabindex="0" title="Risk score 60 or more. Click to list them below."
+                         onclick="applyStatFilter('high')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('high');}">
+                        <div class="stat-label">High Risk</div>
+                        <div class="stat-value stat-danger" id="stat-high-risk">0</div>
+                    </div>
+                    <div class="stat-card stat-filter" data-stat="blocked" role="button" tabindex="0" title="Not approved yet (pending review, rejected, ...): the approval policy blocks deploying them. Click to list them below."
+                         onclick="applyStatFilter('blocked')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('blocked');}">
+                        <div class="stat-label">Policy Blocked</div>
+                        <div class="stat-value stat-warning" id="stat-blocked">0</div>
+                    </div>
+                </section>
+
+                <!-- Changes Grid -->
+                <section id="changes-section" class="content-grid">
+                    <!-- Changes List -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Infrastructure Changes <span id="changes-filter-label" class="changes-filter-label" style="display:none;"></span></h2>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <button class="btn-secondary btn-sm editor-only" onclick="syncReleases(this)" title="Fetch release/* branches, their MRs and pipelines from GitLab">Sync releases</button>
+                                <span class="badge" id="changes-count">0</span>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="changes-list" class="changes-list">
+                                <div class="empty-state">
+                                    <p>No changes found</p>
+                                    <p class="text-muted">Changes will appear here when available</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Change Details -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Change Details</h2>
+                        </div>
+                        <div class="card-body" id="change-details">
+                            <div class="empty-state">
+                                <p>Select a change to view details</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Repository Configs (Admin only) -->
+                <section id="repo-config-section" style="display: none;">
+                    <div style="display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 15px;">
+                        <button class="btn-secondary" onclick="openAddConnectionModal()">
+                            <svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg> Add Connection
+                        </button>
+                        <button class="btn-primary" onclick="openAddRepoModal()">
+                            <svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg> Monitor Repository
+                        </button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                        <!-- Connections List -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Active VCS Connections</h2>
+                                <button class="btn-secondary btn-sm" onclick="loadRepositoryConfigs()">Refresh</button>
+                            </div>
+                            <div class="card-body">
+                                <div id="connections-list-container"></div>
+                            </div>
+                        </div>
+                        <!-- Monitored Repositories List -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Monitored Repositories</h2>
+                            </div>
+                            <div class="card-body">
+                                <div id="monitored-repos-list-container"></div>
+                            </div>
+                        </div>
+
+                    </div>
+                </section>
+
+                <!-- MR Tracking (Admin only) -->
+                <section id="mr-tracking-section" class="card" style="display: none;">
+                    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                        <h2>Merge Request & Pipeline Tracking</h2>
+                        <div style="display: flex; gap: 8px;">
+                            <button id="mr-tab-gitlab" class="btn-primary-small" onclick="switchMRTab('gitlab')">GitLab Pipelines</button>
+                            <button id="mr-tab-github" class="btn-secondary-small" onclick="switchMRTab('github')">GitHub Actions</button>
+                            <button class="btn-secondary btn-sm" onclick="syncReleases(this)">Sync releases</button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="mr-tracking-list"></div>
+                    </div>
+                </section>
+
+                <!-- Receptor Nodes (Admin only) -->
+                <section id="receptor-nodes-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Receptor Nodes</h2>
+                            <button id="add-node-button" class="btn-primary-small">
+                                <svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg> Add Node
+                            </button>
+                        </div>
+                        <div class="card-body">
+                            <div class="filter-bar">
+                                <select id="filter-datacenter" class="filter-select">
+                                    <option value="">All Datacenters</option>
+                                </select>
+                                <select id="filter-node-status" class="filter-select">
+                                    <option value="">All Statuses</option>
+                                    <option value="active">Active</option>
+                                    <option value="inactive">Inactive</option>
+                                    <option value="unreachable">Unreachable</option>
+                                </select>
+                            </div>
+                            <div id="receptor-nodes-list"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Terraform Executor (Admin only) -->
+                <section id="terraform-executor-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Terraform Executors</h2>
+                            <button id="add-terraform-executor-button" class="btn-primary-small">
+                                <svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg> Add Executor
+                            </button>
+                        </div>
+                        <div class="card-body">
+                            <div id="terraform-executors-list"></div>
+                        </div>
+                    </div>
+                    <div class="card" style="margin-top: 20px;">
+                        <div class="card-header">
+                            <h2>Terraform Executions</h2>
+                        </div>
+                        <div class="card-body">
+                            <div id="terraform-executions-list"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Ingest Plan Section (editor/admin) -->
+                <section id="ingest-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Ingest Plan</h2>
+                            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Submit a Terraform/Ansible plan output and link it to a change.</p>
+                        </div>
+                        <div class="card-body">
+                            <div class="form-group">
+                                <label for="ingest-change-id">Change ID *</label>
+                                <input type="text" id="ingest-change-id" list="ingest-change-options" autocomplete="off" required
+                                       placeholder="Change ID, release branch, or MR (!1118, URL, branch)" onfocus="loadIngestChangeOptions()">
+                                <datalist id="ingest-change-options"></datalist>
+                            </div>
+                            <div class="form-group">
+                                <label for="ingest-plan-type">Plan Type</label>
+                                <select id="ingest-plan-type" class="filter-select">
+                                    <option value="terraform">Terraform</option>
+                                    <option value="ansible">Ansible</option>
+                                    <option value="opentofu">OpenTofu</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="ingest-plan-output">Plan Output *</label>
+                                <div class="plan-file-row">
+                                    <input type="file" id="ingest-plan-file" accept=".log,.txt,.json,.plan,.tfplan,.out,text/plain,application/json" onchange="onPlanFile(this.files[0])">
+                                    <span id="ingest-plan-file-info" class="text-muted">or paste below, or drop a file on the box</span>
+                                </div>
+                                <textarea id="ingest-plan-output" rows="10" placeholder="Paste raw terraform plan / ansible --check --diff output here..."
+                                          ondragover="event.preventDefault(); this.classList.add('drop-target')"
+                                          ondragleave="this.classList.remove('drop-target')"
+                                          ondrop="event.preventDefault(); this.classList.remove('drop-target'); onPlanFile(event.dataTransfer.files[0])"></textarea>
+                            </div>
+                            <div class="form-group" id="ingest-check-env-group" style="display:none;">
+                                <label for="ingest-check-env">Also draw as a check run, for environment</label>
+                                <input type="text" id="ingest-check-env" placeholder="e.g. prod (leave empty to skip)">
+                            </div>
+                            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+                                <div class="form-group">
+                                    <label for="ingest-resources-added">Resources Added</label>
+                                    <input type="number" id="ingest-resources-added" value="0" min="0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="ingest-resources-changed">Resources Changed</label>
+                                    <input type="number" id="ingest-resources-changed" value="0" min="0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="ingest-resources-destroyed">Resources Destroyed</label>
+                                    <input type="number" id="ingest-resources-destroyed" value="0" min="0">
+                                </div>
+                            </div>
+                            <div style="margin-top:12px;">
+                                <button class="btn-primary" onclick="submitPlan()">Submit Plan</button>
+                                <span id="ingest-result" style="margin-left:12px;font-size:0.9rem;"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card" style="margin-top:20px;">
+                        <div class="card-header">
+                            <h2>Ingested Plans</h2>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <input type="text" id="plans-filter-change-id" placeholder="Filter by Change ID" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+                                <button class="btn-secondary" onclick="loadPlans()">Refresh</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="plans-list"></div>
+                    </div>
+                </section>
+
+                <!-- Terraform State Section (all roles) -->
+                <section id="facts-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Ansible Facts Visualizator</h2>
+                            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Check runs (ingested <code>--check --diff</code> plans), facts applied and to revert per deployment, and LLDP topology, drawn with Mermaid.</p>
+                        </div>
+                        <div class="card-body" id="facts-view">
+                            <div class="facts-toolbar">
+                                <label class="facts-change-wrap">Change <select id="facts-change" onchange="openFactsView(this.value)"></select></label>
+                            </div>
+                            <div class="facts-toolbar">
+                                <button class="btn-sm facts-tab" data-view="applied" onclick="setFactsView('applied')">Applied</button>
+                                <button class="btn-sm facts-tab" data-view="revert" onclick="setFactsView('revert')">Revert</button>
+                                <button class="btn-sm facts-tab" data-view="plan" onclick="setFactsView('plan')">To apply</button>
+                                <button class="btn-sm facts-tab" data-view="check" onclick="setFactsView('check')">Check run</button>
+                                <button class="btn-sm facts-tab" data-view="topology" onclick="setFactsView('topology')">LLDP topology</button>
+                                <label id="facts-deployment-wrap">Deployment <select id="facts-deployment" onchange="loadFactsGraph()"></select></label>
+                                <label id="facts-environment-wrap">Environment <select id="facts-environment" onchange="loadFactsGraph()"></select></label>
+                                <label id="facts-host-wrap">Host <select id="facts-host" onchange="loadFactsGraph()"></select></label>
+                                <label id="facts-check-wrap">Check run <select id="facts-check" onchange="loadFactsGraph()"></select></label>
+                            </div>
+                            <div id="facts-check-upload" class="facts-toolbar" style="display:none">
+                                <span class="text-muted">Add a check run: the log of <code>ansible-playbook --check --diff</code></span>
+                                <input id="facts-check-file" type="file" accept=".log,.txt,.json,text/plain">
+                                <input id="facts-check-env" type="text" placeholder="environment" style="width:9em">
+                                <button class="btn-sm" onclick="uploadCheckLog()">Upload</button>
+                                <span class="text-muted">or from CI: scripts/push_check_run.py</span>
+                            </div>
+                            <p id="facts-notes" class="text-muted"></p>
+                            <div id="facts-graph" class="facts-graph"></div>
+                            <div id="facts-plan"></div>
+                            <details><summary>Mermaid source <button class="btn-sm" onclick="copyFactsSource()">Copy</button></summary>
+                                <pre id="facts-source"></pre>
+                            </details>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Security (security_scan plugin) -->
+                <section id="security-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Security results per change</h2>
+                            <button class="btn-secondary btn-sm" onclick="loadSecurityOverview()">Refresh</button>
+                        </div>
+                        <div class="card-body" id="security-overview"></div>
+                    </div>
+                    <div class="card" style="margin-top: 20px;">
+                        <div class="card-header">
+                            <h2>Mitigations</h2>
+                            <select id="mitigation-filter" class="filter-select" onchange="loadMitigations()" aria-label="Show mitigations">
+                                <option value="open">Proposed and approved</option>
+                                <option value="proposed">Waiting for a decision</option>
+                                <option value="expired">Expired</option>
+                                <option value="">All</option>
+                            </select>
+                        </div>
+                        <div class="card-body" id="security-mitigations"></div>
+                    </div>
+                    <div class="card" style="margin-top: 20px;">
+                        <div class="card-header"><h2>Official sources and recent threats</h2></div>
+                        <div class="card-body" id="security-sources"></div>
+                    </div>
+                </section>
+
+                <!-- Signed releases: every release notes document with its security-key signatures -->
+                <section id="releases-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Signed release notes</h2>
+                            <div class="releases-filters">
+                                <input type="search" id="releases-search" placeholder="Search change, repository, signer" oninput="renderReleasesList()" aria-label="Search signed releases">
+                                <select id="releases-status" class="filter-select" onchange="renderReleasesList()" aria-label="Sign-off status">
+                                    <option value="">All sign-offs</option>
+                                    <option value="complete">Complete</option>
+                                    <option value="partial">Incomplete</option>
+                                    <option value="invalid">Invalid signature</option>
+                                </select>
+                                <label class="approval-detail releases-unsigned"><input type="checkbox" id="releases-unsigned" onchange="loadReleases()"> Include unsigned</label>
+                                <button class="btn-secondary btn-sm" onclick="loadReleases()">Refresh</button>
+                            </div>
+                        </div>
+                        <div class="card-body" id="releases-list"></div>
+                    </div>
+                    <div class="card" id="release-detail-card" style="margin-top: 20px; display: none;">
+                        <div class="card-header">
+                            <h2 id="release-detail-title">Release notes</h2>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                <button class="btn-secondary btn-sm" onclick="exportReleaseNotes('pdf')"><svg class="icon sm" aria-hidden="true"><use href="#i-download"/></svg>PDF</button>
+                                <button class="btn-secondary btn-sm" onclick="exportReleaseNotes('evidence')"><svg class="icon sm" aria-hidden="true"><use href="#i-download"/></svg>Evidence (JSON)</button>
+                                <button class="btn-secondary btn-sm" onclick="showChangeFromRelease()">Open change</button>
+                                <button class="btn-secondary btn-sm" onclick="closeReleaseDetail()">Close</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="release-detail-signoff"></div>
+                            <details class="release-content">
+                                <summary>Document text</summary>
+                                <pre id="release-detail-content"></pre>
+                            </details>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Audit Log Section (all roles) -->
+                <section id="apis-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>API</h2>
+                            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">The core API and one API per plugin, each with its own OpenAPI document and interactive docs. Call them with your session, or a Keycloak bearer token from scripts and CI.</p>
+                        </div>
+                        <div class="card-body"><div id="apis-list"></div></div>
+                    </div>
+                </section>
+
+                <section id="audit-log-section" style="display: none;">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Audit Log</h2>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                <input type="text" id="audit-filter-actor" placeholder="Filter by actor" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+                                <input type="text" id="audit-filter-action" placeholder="Filter by action" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+                                <select id="audit-filter-status" class="filter-select">
+                                    <option value="">All Statuses</option>
+                                    <option value="success">Success</option>
+                                    <option value="failed">Failed</option>
+                                    <option value="denied">Denied</option>
+                                </select>
+                                <button class="btn-secondary" onclick="loadAuditLog()">Refresh</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="audit-log-list"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Notifications Config Section (admin only) -->
+                <section id="notifications-section" style="display: none;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                        <!-- Slack Configuration -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Slack Integration</h2>
+                                <label class="switch-container" style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="checkbox" id="slack-enabled"> Enabled
+                                </label>
+                            </div>
+                            <div class="card-body">
+                                <div class="form-group">
+                                    <label for="slack-webhook-url">Webhook URL</label>
+                                    <input type="password" id="slack-webhook-url" placeholder="https://hooks.slack.com/services/..." style="width:100%;">
+                                </div>
+                                <div class="form-group">
+                                    <label for="slack-channel">Channel (Optional)</label>
+                                    <input type="text" id="slack-channel" placeholder="#infrastructure" style="width:100%;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Teams Configuration -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Microsoft Teams</h2>
+                                <label class="switch-container" style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="checkbox" id="teams-enabled"> Enabled
+                                </label>
+                            </div>
+                            <div class="card-body">
+                                <div class="form-group">
+                                    <label for="teams-webhook-url">Webhook URL</label>
+                                    <input type="password" id="teams-webhook-url" placeholder="https://outlook.office.com/webhook/..." style="width:100%;">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Email / SMTP Configuration -->
+                    <div class="card" style="margin-top: 20px;">
+                        <div class="card-header">
+                            <h2>Email Configuration (SMTP)</h2>
+                            <label class="switch-container" style="display: flex; align-items: center; gap: 8px;">
+                                <input type="checkbox" id="email-enabled"> Enabled
+                            </label>
+                        </div>
+                        <div class="card-body">
+                            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 15px;">
+                                <div class="form-group">
+                                    <label for="smtp-host">SMTP Host</label>
+                                    <input type="text" id="smtp-host" placeholder="smtp.mailgun.org">
+                                </div>
+                                <div class="form-group">
+                                    <label for="smtp-port">SMTP Port</label>
+                                    <input type="number" id="smtp-port" value="587">
+                                </div>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                                <div class="form-group">
+                                    <label for="smtp-user">SMTP Username</label>
+                                    <input type="text" id="smtp-user" placeholder="postmaster@yourdomain.com">
+                                </div>
+                                <div class="form-group">
+                                    <label for="smtp-password">SMTP Password</label>
+                                    <input type="password" id="smtp-password" placeholder="••••••••••••">
+                                </div>
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                                <div class="form-group">
+                                    <label for="email-from">Sender Address (From)</label>
+                                    <input type="email" id="email-from" placeholder="diffplane@yourdomain.com">
+                                </div>
+                                <div class="form-group">
+                                    <label for="email-to">Recipients (To, comma-separated)</label>
+                                    <input type="text" id="email-to" placeholder="admin@domain.com, team@domain.com">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="checkbox" id="smtp-use-tls" checked> Use TLS
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
+                        <span id="notifications-save-status" style="align-self: center; font-size: 0.9rem;"></span>
+                        <button class="btn-primary" onclick="saveNotificationsConfig()">Save Configuration</button>
+                    </div>
+                </section>
+
+                <!-- Settings & Compliance Section -->
+                <section id="settings-section" style="display: none;">
+                    <!-- Settings Sub-tabs Navigation -->
+                    <div class="tabs-header" style="display: flex; gap: 15px; margin-bottom: 20px; border-bottom: 1px solid var(--color-border); padding-bottom: 10px;">
+                        <button class="btn-primary" id="subtab-btn-policies" onclick="switchSettingsSubTab('policies')">OPA Policies</button>
+                        <button class="btn-secondary" id="subtab-btn-templates" onclick="switchSettingsSubTab('templates')">Compliance Release Templates</button>
+                        <button class="btn-secondary" id="subtab-btn-deployments" onclick="switchSettingsSubTab('deployments')">Deployments</button>
+                        <button class="btn-secondary" id="subtab-btn-identities" onclick="switchSettingsSubTab('identities')">GitLab Users</button>
+                        <button class="btn-secondary" id="subtab-btn-security" onclick="switchSettingsSubTab('security')">Security</button>
+                        <button class="btn-secondary" id="subtab-btn-keys" onclick="switchSettingsSubTab('keys')">Security Keys</button>
+                    </div>
+
+                    <!-- Panel: security sources and recent threats matching our results (security_scan plugin) -->
+                    <div id="settings-security-panel" class="settings-panel" style="display: none;">
+                        <div class="card">
+                            <div class="card-header"><h2>Security Sources &amp; Recent Threats</h2></div>
+                            <div class="card-body">
+                                <div id="security-settings-container"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel: the signed-in user's hardware security keys (YubiKey, ...) -->
+                    <div id="settings-keys-panel" class="settings-panel" style="display: none;">
+                        <div class="card">
+                            <div class="card-header"><h2>My Security Keys</h2></div>
+                            <div class="card-body">
+                                <div id="security-keys-container"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel: GitLab users linked to Diffplane users (four-eyes on release Changes) -->
+                    <div id="settings-identities-panel" class="settings-panel" style="display: none;">
+                        <div class="card">
+                            <div class="card-header"><h2>GitLab Users → Diffplane Users</h2></div>
+                            <div class="card-body">
+                                <div id="identity-links-container"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel: per-repository deploy settings and who may deploy -->
+                    <div id="settings-deployments-panel" class="settings-panel" style="display: none;">
+                        <div class="card">
+                            <div class="card-header"><h2>Deployments per Repository</h2></div>
+                            <div class="card-body">
+                                <p style="color:var(--color-text-muted, #94a3b8); margin-top:0;">What the Deploy button runs for each monitored repository, and who may press it. Repositories without settings use the manual Ansible form, deployable by editors and admins.</p>
+                                <div id="settings-deployments-list"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 1: Policies Management -->
+                    <div id="settings-policies-panel" class="settings-panel">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                            <!-- Active Policy List -->
+                            <div class="card">
+                                <div class="card-header">
+                                    <h2>Active OPA Policies</h2>
+                                    <button class="btn-secondary" onclick="loadPolicies()">Refresh</button>
+                                </div>
+                                <div class="card-body">
+                                    <div id="policy-list-container" style="display: flex; flex-direction: column; gap: 10px;">
+                                        <!-- Populated via Javascript -->
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Policy Editor / Import -->
+                            <div class="card">
+                                <div class="card-header">
+                                    <h2>Import New Policy</h2>
+                                </div>
+                                <div class="card-body">
+                                    <div class="form-group" style="margin-bottom: 15px;">
+                                        <label for="policy-import-name">Policy Filename (must end with .rego)</label>
+                                        <input type="text" id="policy-import-name" placeholder="compliance_rules.rego" style="width: 100%;">
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 15px;">
+                                        <label for="policy-import-content">Policy Code (Rego format)</label>
+                                        <textarea id="policy-import-content" placeholder="package diffplane.compliance&#10;&#10;default allow = false..." style="width: 100%; height: 250px; font-family: monospace;"></textarea>
+                                    </div>
+                                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                                        <span id="policy-import-status" style="font-size: 0.9rem;"></span>
+                                        <button class="btn-primary" onclick="submitImportPolicy()">Import Policy</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Policy Code Viewer Modal or Box below -->
+                        <div class="card" id="policy-viewer-card" style="margin-top: 20px; display: none;">
+                            <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+                                <h2 id="policy-viewer-title">Policy</h2>
+                                <button class="btn-secondary" onclick="closePolicyViewer()">Close View</button>
+                            </div>
+                            <div class="card-body">
+                                <p style="color:var(--color-text-muted, #94a3b8); font-size:0.8rem; margin-top:0;">
+                                    Boxes are rule definitions: every condition listed must hold. Several boxes into one rule are alternatives. Dashed lines: a rule used by another (“not” = must be false).
+                                </p>
+                                <div id="policy-viewer-graph" style="overflow-x:auto; padding:8px 0;"></div>
+                                <details id="policy-viewer-source" style="margin-top:12px;">
+                                    <summary style="cursor:pointer; color:var(--color-text-muted, #94a3b8);">Show source</summary>
+                                    <pre id="policy-viewer-content" style="background: var(--color-bg-secondary); padding: 15px; border-radius: var(--radius-md); font-family: monospace; overflow-x: auto; color: var(--color-text); border: 1px solid var(--color-border); max-height: 400px;"></pre>
+                                </details>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 2: Templates & Compliance Generator -->
+                    <div id="settings-templates-panel" class="settings-panel" style="display: none;">
+                        <div style="display: grid; grid-template-columns: 1fr 1.5fr; gap: 20px;">
+                            <!-- Compliance formats: built-in and admins' own (services/compliance_templates.py) -->
+                            <div class="card">
+                                <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+                                    <h2>Compliance Templates</h2>
+                                    <button class="btn-primary-small admin-only" id="btn-add-compliance-template" onclick="openComplianceTemplateEditor()">+ Add template</button>
+                                </div>
+                                <div class="card-body">
+                                    <div id="compliance-template-list" class="compliance-template-list"><p class="text-muted">Loading…</p></div>
+                                </div>
+                            </div>
+
+                            <!-- Dynamic Compliance Notes Generator -->
+                            <div class="card">
+                                <div class="card-header">
+                                    <h2>Automatic Release Notes Generator</h2>
+                                </div>
+                                <div class="card-body">
+                                    <p style="font-size: 0.85rem; color: var(--color-text-secondary); margin-bottom: 15px;">Select an open merge request (or a whole release branch) to compile its release notes: every commit since the repository's latest tag, plus Diffplane's records (approvals, deployments, pipeline, OPA and security results). The notes are signed with hardware security keys (e.g. YubiKey) instead of handwritten signatures, and export to PDF.</p>
+                                    
+                                    <div class="form-group" style="margin-bottom: 15px;">
+                                        <label for="compliance-change-select">Select Merge Request or Change</label>
+                                        <select id="compliance-change-select" class="filter-select" style="width: 100%;" onchange="applyRepositoryDefaultTemplate()">
+                                            <option value="">-- Choose a merge request or change --</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="form-group" style="margin-bottom: 15px;">
+                                        <label for="compliance-template-select">Compliance Format</label>
+                                        <select id="compliance-template-select" class="filter-select" style="width: 100%;" onchange="highlightComplianceTemplate()"></select>
+                                        <small id="compliance-template-hint" style="color:var(--text-muted);"></small>
+                                    </div>
+
+                                    <div class="form-group" style="margin-bottom: 15px;">
+                                        <label for="compliance-notes-output">Compiled Documentation Output (Markdown)</label>
+                                        <textarea id="compliance-notes-output" readonly style="width: 100%; height: 250px; font-family: monospace; background: var(--color-bg-secondary); border: 1px solid var(--color-border); color: var(--color-text);" placeholder="# Release notes will generate here..."></textarea>
+                                    </div>
+
+                                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                                        <button class="btn-secondary" id="btn-copy-compliance-notes" onclick="copyGeneratedComplianceNotes()" disabled>Copy Release Notes</button>
+                                        <button class="btn-secondary" id="btn-pdf-compliance-notes" onclick="exportReleaseNotes('pdf')" disabled>Export PDF</button>
+                                        <button class="btn-primary" onclick="generateComplianceReleaseNotes()">Generate</button>
+                                    </div>
+                                    <div id="release-notes-signoff" style="margin-top: 18px;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Per-repository default format -->
+                        <div class="card" style="margin-top: 20px;">
+                            <div class="card-header">
+                                <h2>Default Format per Repository</h2>
+                            </div>
+                            <div class="card-body">
+                                <p style="font-size: 0.85rem; color: var(--color-text-secondary); margin-top: 0;">The format a repository's release notes are generated in when one of its changes is picked. Without one, SOX is used.</p>
+                                <div id="compliance-repo-defaults"><p class="text-muted">Loading…</p></div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Compliance template editor -->
+                <div id="compliance-template-modal" class="modal" style="display: none;">
+                    <div class="modal-content" style="max-width: 1100px;">
+                        <div class="modal-header">
+                            <h2 id="compliance-template-modal-title">Add Compliance Template</h2>
+                            <button class="modal-close" onclick="closeComplianceTemplateEditor()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="cte-layout">
+                                <div>
+                                    <div class="form-group">
+                                        <label for="cte-title">Title *</label>
+                                        <input type="text" id="cte-title" placeholder="e.g. Internal Change Advisory Board Record" style="width:100%;">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cte-description">Description</label>
+                                        <input type="text" id="cte-description" placeholder="What the format is for" style="width:100%;">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="cte-content">Template (Markdown) *</label>
+                                        <textarea id="cte-content" spellcheck="false" oninput="checkComplianceTemplateText()" placeholder="# My Change Record&#10;&#10;- **Change**: [CHANGE_ID]&#10;- **Approvals**: [PEER_REVIEW]&#10;&#10;[SIGN_OFF_ROLES]"></textarea>
+                                        <small id="cte-check" class="cte-check"></small>
+                                    </div>
+                                    <div id="cte-error" style="color: #dc2626; font-size: 0.9rem;"></div>
+                                </div>
+                                <div class="cte-placeholders">
+                                    <strong>Placeholders</strong>
+                                    <p class="approval-detail" style="margin:4px 0 8px;">Click to insert at the cursor. Each is replaced by what Diffplane has on record.</p>
+                                    <div id="cte-placeholder-list"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeComplianceTemplateEditor()">Cancel</button>
+                            <button class="btn-primary" id="cte-save" onclick="saveComplianceTemplate()">Save template</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Deployment Modal -->
+                <div id="mitigation-modal" class="modal" style="display: none;">
+                    <div class="modal-content" style="max-width: 560px;">
+                        <div class="modal-header">
+                            <h2>Mitigate finding</h2>
+                            <button class="modal-close" onclick="closeMitigationModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <p id="mitigation-finding" class="approval-detail" style="margin-top:0;"></p>
+                            <div class="form-group">
+                                <label for="mitigation-kind">Kind</label>
+                                <select id="mitigation-kind" class="filter-select" onchange="mitigationKindChanged()">
+                                    <option value="false_positive">False positive: the finding is wrong</option>
+                                    <option value="compensating_control">Compensating control: real, but covered elsewhere</option>
+                                    <option value="accepted_risk">Accepted risk: real, and we live with it for now</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="mitigation-reason">Reason</label>
+                                <textarea id="mitigation-reason" rows="4" style="width:100%;" placeholder="Why, and what evidence a reviewer can check"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label for="mitigation-days">Expires after (days)</label>
+                                <input id="mitigation-days" type="number" min="1" style="width:120px;">
+                                <span id="mitigation-days-hint" class="approval-detail"></span>
+                            </div>
+                            <p class="approval-detail">Applies to this finding in the whole repository once a security approver
+                                other than you approves it. Until then it still counts.</p>
+                            <p id="mitigation-error" class="rejected" style="display:none;"></p>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeMitigationModal()">Cancel</button>
+                            <button class="btn-primary" id="mitigation-submit" onclick="submitMitigation()">Propose</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="deployment-modal" class="modal" style="display: none;">
+                    <div class="modal-content deployment-modal">
+                        <div class="modal-header">
+                            <h2>Deploy Change</h2>
+                            <button class="modal-close" onclick="closeDeploymentModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <!-- Shown instead of the manual fields when the repository has deploy settings. -->
+                            <div id="deployment-security" style="display:none;"></div>
+                            <div id="deployment-plan" style="display:none;"></div>
+                            <div class="form-group">
+                                <label for="deployment-environment">Environment</label>
+                                <select id="deployment-environment" class="filter-select">
+                                    <option value="staging">Staging</option>
+                                    <option value="production">Production</option>
+                                    <option value="dev">Development</option>
+                                </select>
+                            </div>
+                            <div id="deployment-manual-fields">
+                            <div class="form-group">
+                                <label for="deployment-playbook">Ansible Playbook</label>
+                                <select id="deployment-playbook" class="filter-select">
+                                    <option value="deploy-app.yml">deploy-app.yml</option>
+                                    <option value="deploy-infra.yml">deploy-infra.yml</option>
+                                    <option value="rollback.yml">rollback.yml</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="deployment-inventory">Inventory (optional)</label>
+                                <input type="text" id="deployment-inventory" placeholder="e.g., production.ini">
+                            </div>
+                            <div class="form-group">
+                                <label for="deployment-datacenter">Datacenter (optional)</label>
+                                <select id="deployment-datacenter" class="filter-select" onchange="loadNodesForDatacenter()">
+                                    <option value="">Default</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="deployment-target-node">Target Node (optional)</label>
+                                <select id="deployment-target-node" class="filter-select">
+                                    <option value="">Default Node</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="deployment-extra-vars">Extra Variables (JSON, optional)</label>
+                                <textarea id="deployment-extra-vars" rows="4" placeholder='{"key": "value"}'></textarea>
+                            </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeDeploymentModal()">Cancel</button>
+                            <button class="btn-primary" onclick="submitDeployment()">Deploy</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Deployment Logs Modal -->
+                <div id="deployment-logs-modal" class="modal" style="display: none;">
+                    <div class="modal-content logs-modal">
+                        <div class="modal-header">
+                            <h2>Deployment Logs</h2>
+                            <button class="modal-close" onclick="closeDeploymentLogsModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="deployment-status-bar">
+                                <span class="status-label">Status:</span>
+                                <span id="deployment-log-status" class="status-badge">Loading...</span>
+                                <button class="btn-secondary btn-sm" onclick="refreshDeploymentLogs()">Refresh</button>
+                            </div>
+                            <div class="logs-container">
+                                <pre id="deployment-logs-content">Loading logs...</pre>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-primary" onclick="closeDeploymentLogsModal()">Close</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Fact graphs (ansible_facts plugin) -->
+                <!-- Receptor Node Modal -->
+                <div id="receptor-node-modal" class="modal" style="display: none;">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2 id="node-modal-title">Add Receptor Node</h2>
+                            <button class="modal-close" onclick="closeReceptorNodeModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label for="node-id">Node ID *</label>
+                                <input type="text" id="node-id" placeholder="e.g., node01-dc1" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="node-name">Node Name *</label>
+                                <input type="text" id="node-name" placeholder="e.g., Worker Node 01" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="node-datacenter">Datacenter *</label>
+                                <input type="text" id="node-datacenter" placeholder="e.g., us-east-1" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="node-address">Address *</label>
+                                <input type="text" id="node-address" placeholder="e.g., node01.dc1.example.com:8888" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="node-capabilities">Capabilities (comma-separated)</label>
+                                <input type="text" id="node-capabilities" placeholder="e.g., ansible, terraform">
+                            </div>
+                            <div class="form-group">
+                                <label for="node-metadata">Metadata (JSON, optional)</label>
+                                <textarea id="node-metadata" rows="3" placeholder='{"owner": "platform-team", "environment": "production"}'></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeReceptorNodeModal()">Cancel</button>
+                            <button class="btn-primary" onclick="submitReceptorNode()">Save Node</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Add Connection Modal -->
+                <div id="add-connection-modal" class="modal" style="display: none;">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2>Add VCS Connection</h2>
+                            <button class="modal-close" onclick="closeAddConnectionModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label for="connection-name">Connection Name *</label>
+                                <input type="text" id="connection-name" placeholder="e.g., GitLab SaaS, GitHub Enterprise" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="connection-platform">VCS Platform *</label>
+                                <select id="connection-platform" class="filter-select" onchange="updateConnectionUrlPlaceholder()">
+                                    <option value="gitlab">GitLab</option>
+                                    <option value="github">GitHub</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="connection-url">API Base URL *</label>
+                                <input type="text" id="connection-url" value="https://gitlab.com" placeholder="https://gitlab.com" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="connection-token">Personal Access Token *</label>
+                                <input type="password" id="connection-token" placeholder="glpat-... or ghp_..." required>
+                            </div>
+                            <div id="connection-error" style="color: #dc2626; font-size: 0.9rem; margin-top: 8px;"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeAddConnectionModal()">Cancel</button>
+                            <button class="btn-primary" onclick="submitAddConnection()">Save Connection</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Risk explanation -->
+                <div id="risk-modal" class="modal" style="display: none;" onclick="if (event.target === this) closeRiskModal()">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2 id="risk-modal-title">Risk</h2>
+                            <button class="modal-close" onclick="closeRiskModal()">&times;</button>
+                        </div>
+                        <div class="modal-body" id="risk-modal-body"></div>
+                    </div>
+                </div>
+
+                <!-- Deploy Settings Modal (admin) -->
+                <div id="release-targets-modal" class="modal" style="display: none;">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2>Deployment Environments</h2>
+                            <button class="modal-close" onclick="closeReleaseTargetsModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <p id="release-targets-repo" style="font-family:monospace; color:var(--text-muted); margin-top:0;"></p>
+                            <p style="margin-top:0;">Where this repository's release branches deploy, in order. Each environment is approved
+                                separately. Link an environment to an earlier one to deploy a commit there only after it
+                                deployed <strong>successfully</strong> to the earlier one.</p>
+                            <div id="release-targets-rows" class="release-target-rows"></div>
+                            <button class="btn-secondary btn-sm" onclick="addReleaseTarget()">+ Add environment</button>
+                            <div id="release-targets-error" style="color:var(--color-danger); margin-top:8px;"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeReleaseTargetsModal()">Cancel</button>
+                            <button class="btn-primary" onclick="saveReleaseTargets()">Save</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="deploy-config-modal" class="modal" style="display: none;">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2>Deploy Settings</h2>
+                            <button class="modal-close" onclick="closeDeployConfigModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <p id="deploy-config-repo" style="font-family:monospace; color:var(--text-muted); margin-top:0;"></p>
+                            <div id="deploy-config-list"></div>
+                            <h3 style="margin:16px 0 8px;">Add or replace</h3>
+                            <div class="form-group">
+                                <label for="deploy-config-env">Environment</label>
+                                <input type="text" id="deploy-config-env" value="*" placeholder="* for the default, or e.g. production">
+                                <small style="color:var(--text-muted);">“*” applies to every environment. A named environment overrides it field by field (or entirely, if it uses another executor).</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="deploy-config-executor">Executor</label>
+                                <select id="deploy-config-executor" class="filter-select" onchange="renderDeployConfigFields()">
+                                    <option value="ansible">Ansible (Receptor)</option>
+                                    <option value="task">Taskfile task (Receptor)</option>
+                                    <option value="terraform">Terraform</option>
+                                    <option value="argocd">Argo CD sync</option>
+                                </select>
+                            </div>
+                            <div id="deploy-config-fields"></div>
+                            <div id="deploy-config-error" style="color: #dc2626; font-size: 0.9rem; margin-top: 8px;"></div>
+                            <div style="text-align:right;"><button class="btn-primary-small" onclick="saveDeployConfig()">Save settings</button></div>
+
+                            <h3 style="margin:24px 0 8px; padding-top:16px; border-top:1px solid var(--border);">Who may deploy</h3>
+                            <div id="deploy-permission-list"></div>
+                            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                                <div class="form-group">
+                                    <label for="deploy-perm-env">Environment</label>
+                                    <input type="text" id="deploy-perm-env" value="*" placeholder="* or e.g. production">
+                                </div>
+                                <div class="form-group">
+                                    <label for="deploy-perm-role">Minimum role</label>
+                                    <select id="deploy-perm-role" class="filter-select">
+                                        <option value="editor">Editor</option>
+                                        <option value="admin">Admin</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="deploy-perm-users">Only these users (optional, comma-separated)</label>
+                                <input type="text" id="deploy-perm-users" placeholder="empty = anyone with the role">
+                            </div>
+                            <div id="deploy-perm-error" style="color: #dc2626; font-size: 0.9rem;"></div>
+                            <div style="text-align:right;"><button class="btn-primary-small" onclick="saveDeployPermission()">Save who may deploy</button></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeDeployConfigModal()">Close</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Add Repository Modal -->
+                <div id="add-repo-modal" class="modal" style="display: none;">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h2>Monitor Repository/Project</h2>
+                            <button class="modal-close" onclick="closeAddRepoModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="form-group">
+                                <label for="repo-platform-select">VCS Platform *</label>
+                                <select id="repo-platform-select" class="filter-select" onchange="loadConnectionsForRepoSelect()">
+                                    <option value="gitlab">GitLab</option>
+                                    <option value="github">GitHub</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="repo-connection-select">Connection *</label>
+                                <select id="repo-connection-select" class="filter-select">
+                                    <!-- Populated dynamically -->
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="repo-identifier">Project / Repository *</label>
+                                <input type="text" id="repo-identifier" placeholder="URL, group/project or owner/repo, or a GitLab project ID" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="repo-auto-approve">Auto-Approve Patterns (comma-separated)</label>
+                                <input type="text" id="repo-auto-approve" placeholder="e.g., *.md,docs/*,environments/dev/*">
+                            </div>
+                            <div class="form-group">
+                                <label style="display: flex; align-items: center; gap: 8px;">
+                                    <input type="checkbox" id="repo-require-approval" checked> Require Approval Gates
+                                </label>
+                            </div>
+                            <div id="repo-error" style="color: #dc2626; font-size: 0.9rem; margin-top: 8px;"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn-secondary" onclick="closeAddRepoModal()">Cancel</button>
+                            <button class="btn-primary" onclick="submitAddRepo()">Add Repository</button>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Footer -->
+            <footer class="app-footer">
+                <span>Diffplane v1.0</span>
+                <span class="separator">•</span>
+                <span id="auth-status">Authenticated</span>
+                <span class="separator">•</span>
+                <span id="connection-status">Connected</span>
+            </footer>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Mark when HTML parsing is complete (before external JS loads)
+        performance.mark('html-parse-complete');
+        console.log(`⏱️ [${(performance.now() - window.HTML_PARSE_START).toFixed(2)}ms] HTML parsing complete, loading external JS...`);
+    </script>
+
+    <!-- Application Script -->
+    <script src="/static/app.js?v=25"></script>
+    
+    <script>
+        // Mark when external JS has loaded
+        performance.mark('external-js-loaded');
+        console.log(`⏱️ [${(performance.now() - window.HTML_PARSE_START).toFixed(2)}ms] External JS loaded and executed`);
+    </script>
+</body>
+</html>
+

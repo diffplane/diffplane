@@ -1,0 +1,382 @@
+"""Running a deployment.
+
+A repository with deploy settings runs through services.executors (Ansible, Terraform
+or Argo CD, on the repository's code at the approved commit). Otherwise this is the
+original manual flow: submit the named playbook to Receptor, poll for completion, and
+record the outcome with audit records and notifications. Currently invoked as a FastAPI background task; nothing in
+here depends on the web application, so a worker process could import and call it
+unchanged.
+"""
+
+import asyncio
+import json
+import logging
+from datetime import datetime
+
+from audit_log import AuditAction, AuditLogger
+from core.db import SessionLocal
+from core.models import Change, Deployment
+from core.settings import settings
+from services import executors, queue
+from services.approvals import change_commit, is_approved_for
+from services.notifications import get_manager
+from plugins import registry as plugin_registry
+
+logger = logging.getLogger(__name__)
+
+
+async def _record_outcome(db, audit_logger, deployment, change, change_dict, outcome) -> None:
+    """Record a configured executor's result: status, logs, audit and notification."""
+    deployment.status = outcome.state
+    deployment.completed_at = datetime.utcnow()
+    deployment.log_data = outcome.logs
+    deployment.error_message = outcome.error
+    if outcome.summary:
+        deployment.result_summary = json.dumps(outcome.summary)
+    if change:
+        change.deployment_status = outcome.state
+    db.commit()
+
+    details = {"deployment_id": deployment.deployment_id, "environment": deployment.environment,
+               "executor": deployment.executor, "commit_sha": deployment.commit_sha}
+    if outcome.state == "succeeded":
+        logger.info(f"Deployment {deployment.deployment_id} succeeded")
+        audit_logger.log_success(
+            actor=deployment.triggered_by,
+            action=AuditAction.DEPLOYMENT_SUCCESS,
+            actor_role="editor",
+            resource_type="change",
+            resource_id=deployment.change_id,
+            details=details,
+        )
+        kind, message = "deployment_success", "succeeded"
+    else:
+        logger.error(f"Deployment {deployment.deployment_id} {outcome.state}: {outcome.error}")
+        audit_logger.log_failure(
+            actor=deployment.triggered_by,
+            action=AuditAction.DEPLOYMENT_FAILED,
+            error=outcome.error or outcome.state,
+            resource_type="change",
+            resource_id=deployment.change_id,
+            details=details,
+        )
+        kind, message = "deployment_failed", f"{outcome.state}: {outcome.error}"
+
+    notification_manager = get_manager()
+    if notification_manager:
+        try:
+            await notification_manager.send_notification(
+                notification_type=kind,
+                change=change_dict,
+                message=(f"{deployment.executor} deployment {deployment.deployment_id} of change "
+                         f"{deployment.change_id} in {deployment.environment} {message}"),
+            )
+        except Exception as e:
+            logger.error(f"Failed to send notification: {e}")
+
+
+async def execute_deployment(deployment_id: str):
+    """Execute an Ansible deployment via Receptor"""
+    db = SessionLocal()
+    audit_logger = AuditLogger(db)
+    
+    # Pre-declare variables for exception block
+    deployment = None
+    change_dict = {"change_id": "unknown"}
+    
+    try:
+        deployment = db.query(Deployment).filter(Deployment.deployment_id == deployment_id).first()
+        if not deployment:
+            logger.error(f"Deployment {deployment_id} not found")
+            return
+        
+        # Prepare change info for notifications
+        change = db.query(Change).filter(Change.id == deployment.change_id).first()
+        change_title = "Unknown Change"
+        risk_level = "medium"
+        if change:
+            try:
+                payload_dict = json.loads(change.payload) if isinstance(change.payload, str) else change.payload
+                change_title = payload_dict.get("title", change_title)
+                risk_level = payload_dict.get("risk_level", risk_level)
+            except:
+                pass
+        
+        change_dict = {
+            "change_id": deployment.change_id,
+            "title": change_title,
+            "environment": deployment.environment,
+            "risk_level": risk_level,
+            "author": deployment.triggered_by,
+            "url": f"http://localhost:8080/#/changes/{deployment.change_id}"
+        }
+        
+        # Send start notification
+        notification_manager = get_manager()
+        if notification_manager:
+            try:
+                await notification_manager.send_notification(
+                    notification_type="deployment_started",
+                    change=change_dict,
+                    message=f"{deployment.executor} deployment {deployment_id} started for change {deployment.change_id} in {deployment.environment}"
+                )
+            except Exception as e:
+                logger.error(f"Failed to send notification: {e}")
+        
+        # A deployment of a commit-bound change is for the commit that was approved.
+        # Queued work can outlive that: if the branch has moved since (and the
+        # approval was therefore reset), the deployment no longer has one.
+        # Rollbacks (dep-rb-*) are exempt: undoing a deployment must stay possible
+        # whatever the branch has done since.
+        # A change with several targets is approved per target, so this asks about
+        # the deployment's target.
+        if change is not None and not deployment.deployment_id.startswith("dep-rb-"):
+            commit = change_commit(change)
+            if commit is not None and (deployment.commit_sha != commit
+                                       or not await is_approved_for(db, change, deployment.environment)):
+                raise RuntimeError(
+                    f"Refusing to deploy: approved for commit {(deployment.commit_sha or 'none')[:12]}, "
+                    f"but the change is now at {commit[:12]} ({change.status})"
+                )
+
+        # Update status to running
+        deployment.status = "running"
+        deployment.started_at = datetime.utcnow()
+        db.commit()
+        
+        # Update change status
+        if change:
+            change.deployment_status = "running"
+            db.commit()
+        
+        if deployment.executor_config:
+            try:
+                outcome = await executors.run(deployment, db)
+            except executors.LeaseLost:
+                logger.warning(
+                    "Lost the lease on deployment %s; another worker has taken it. Standing down.",
+                    deployment_id,
+                )
+                return
+            await _record_outcome(db, audit_logger, deployment, change, change_dict, outcome)
+            return
+
+        # Build playbook path
+        playbook_path = f"{settings.ansible_playbook_dir}/{deployment.playbook_name}"
+        inventory_path = f"{settings.ansible_inventory_dir}/{deployment.inventory}"
+        
+        # Parse extra vars
+        extra_vars = deployment.extra_vars
+        if isinstance(extra_vars, str):
+            try:
+                extra_vars = json.loads(extra_vars)
+            except Exception as e:
+                logger.error(f"Failed to parse extra_vars as JSON string: {e}")
+                extra_vars = {}
+        elif not extra_vars:
+            extra_vars = {}
+        
+        # Get ansible_receptor plugin
+        receptor_plugin = plugin_registry.get_plugin("ansible_receptor")
+        if not receptor_plugin:
+            raise Exception("Ansible Receptor plugin not available")
+        
+        receptor_client = receptor_plugin.get_receptor_client()
+        
+        # Get target node info if specified (from plugin's database model)
+        from plugins.ansible_receptor.plugin import ReceptorNode
+        target_node_address = None
+        target_node_id = None
+        if deployment.target_node_id:
+            target_node = db.query(ReceptorNode).filter(ReceptorNode.node_id == deployment.target_node_id).first()
+            if target_node:
+                target_node_address = target_node.address
+                target_node_id = target_node.node_id
+                logger.info(f"Deployment {deployment_id} will target node {target_node_id} in datacenter {target_node.datacenter}")
+            else:
+                logger.warning(f"Target node {deployment.target_node_id} not found, using default")
+        
+        # Resume rather than restart. receptor_job_id is recorded before polling
+        # begins, so a deployment reclaimed from a dead worker attaches to the job
+        # already running on the mesh instead of submitting the same playbook twice.
+        if deployment.receptor_job_id:
+            job_id = deployment.receptor_job_id
+            logger.info(
+                "Deployment %s already has Receptor job %s; resuming polling rather than resubmitting",
+                deployment_id, job_id,
+            )
+        else:
+            logger.info(f"Submitting deployment {deployment_id} to Receptor")
+            job_id = await receptor_client.submit_playbook(
+                playbook_path,
+                inventory_path,
+                extra_vars=extra_vars
+            )
+            deployment.receptor_job_id = job_id
+            db.commit()
+        
+        # Poll for completion
+        # Configurable: the hardcoded 5-minute ceiling marked long but healthy
+        # deployments as timed out. DEPLOYMENT_TIMEOUT_SECONDS covers the whole
+        # run; DEPLOYMENT_POLL_INTERVAL_SECONDS controls how often we ask.
+        max_polls = max(1, int(settings.deployment_timeout_seconds / settings.deployment_poll_interval_seconds))
+        for i in range(max_polls):
+            await asyncio.sleep(settings.deployment_poll_interval_seconds)
+
+            # Refresh the lease. A False result means another worker reclaimed this
+            # deployment -- stop rather than race the new owner for the same row.
+            if not await asyncio.to_thread(queue.heartbeat, deployment_id):
+                logger.warning(
+                    "Lost the lease on deployment %s; another worker has taken it. Standing down.",
+                    deployment_id,
+                )
+                return
+
+            status = await receptor_client.get_job_status(job_id)
+            
+            if status.get("State") == "Succeeded":
+                deployment.status = "succeeded"
+                deployment.completed_at = datetime.utcnow()
+                
+                # Get results
+                logs = await receptor_client.get_job_results(job_id)
+                deployment.log_data = logs
+                deployment.result_summary = json.dumps({"state": "succeeded"})
+                
+                if change:
+                    change.deployment_status = "succeeded"
+                
+                db.commit()
+                logger.info(f"Deployment {deployment_id} succeeded")
+                
+                # Audit logging
+                audit_logger.log_success(
+                    actor=deployment.triggered_by,
+                    action=AuditAction.DEPLOYMENT_SUCCESS,
+                    actor_role="editor", # fallback role
+                    resource_type="change",
+                    resource_id=deployment.change_id,
+                    details={"deployment_id": deployment_id, "environment": deployment.environment}
+                )
+                
+                # Send success notification
+                notification_manager = get_manager()
+                if notification_manager:
+                    try:
+                        await notification_manager.send_notification(
+                            notification_type="deployment_success",
+                            change=change_dict,
+                            message=f"Ansible deployment {deployment_id} succeeded for change {deployment.change_id} in {deployment.environment}"
+                        )
+                    except Exception as e:
+                        logger.error(f"Failed to send success notification: {e}")
+                break
+                
+            elif status.get("State") == "Failed":
+                deployment.status = "failed"
+                deployment.completed_at = datetime.utcnow()
+                deployment.error_message = status.get("Error", "Unknown error")
+                
+                # Get results/logs even on failure
+                logs = await receptor_client.get_job_results(job_id)
+                deployment.log_data = logs
+                
+                if change:
+                    change.deployment_status = "failed"
+                
+                db.commit()
+                logger.error(f"Deployment {deployment_id} failed: {deployment.error_message}")
+                
+                # Audit logging
+                audit_logger.log_failure(
+                    actor=deployment.triggered_by,
+                    action=AuditAction.DEPLOYMENT_FAILED,
+                    error=deployment.error_message,
+                    resource_type="change",
+                    resource_id=deployment.change_id,
+                    details={"deployment_id": deployment_id, "environment": deployment.environment}
+                )
+                
+                # Send failure notification
+                notification_manager = get_manager()
+                if notification_manager:
+                    try:
+                        await notification_manager.send_notification(
+                            notification_type="deployment_failed",
+                            change=change_dict,
+                            message=f"Ansible deployment {deployment_id} failed for change {deployment.change_id} in {deployment.environment}. Error: {deployment.error_message}"
+                        )
+                    except Exception as e:
+                        logger.error(f"Failed to send failure notification: {e}")
+                break
+        
+        else:
+            # Timeout
+            deployment.status = "timeout"
+            deployment.completed_at = datetime.utcnow()
+            deployment.error_message = f"Deployment timed out after {settings.deployment_timeout_seconds}s"
+            
+            if change:
+                change.deployment_status = "timeout"
+            
+            db.commit()
+            logger.warning(f"Deployment {deployment_id} timed out")
+            
+            # Audit logging
+            audit_logger.log_failure(
+                actor=deployment.triggered_by,
+                action=AuditAction.DEPLOYMENT_FAILED,
+                error=f"Deployment timed out after {settings.deployment_timeout_seconds}s",
+                resource_type="change",
+                resource_id=deployment.change_id,
+                details={"deployment_id": deployment_id, "environment": deployment.environment}
+            )
+            
+            notification_manager = get_manager()
+            if notification_manager:
+                try:
+                    await notification_manager.send_notification(
+                        notification_type="deployment_failed",
+                        change=change_dict,
+                        message=f"Ansible deployment {deployment_id} timed out for change {deployment.change_id} in {deployment.environment}"
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to send timeout notification: {e}")
+            
+    except Exception as e:
+        logger.error(f"Error executing deployment {deployment_id}: {str(e)}")
+        if deployment:
+            deployment.status = "failed"
+            deployment.completed_at = datetime.utcnow()
+            deployment.error_message = str(e)
+            
+            if change:
+                change.deployment_status = "failed"
+            
+            db.commit()
+            
+            # Audit logging
+            try:
+                audit_logger.log_failure(
+                    actor=deployment.triggered_by,
+                    action=AuditAction.DEPLOYMENT_FAILED,
+                    error=str(e),
+                    resource_type="change",
+                    resource_id=deployment.change_id,
+                    details={"deployment_id": deployment_id}
+                )
+            except:
+                pass
+        
+        notification_manager = get_manager()
+        if notification_manager:
+            try:
+                await notification_manager.send_notification(
+                    notification_type="deployment_failed",
+                    change=change_dict,
+                    message=f"Ansible deployment {deployment_id} failed with system execution error: {str(e)}"
+                )
+            except Exception as ne:
+                logger.error(f"Failed to send execution error notification: {ne}")
+    finally:
+        db.close()

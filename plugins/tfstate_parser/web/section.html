@@ -1,0 +1,250 @@
+<!-- Tabs -->
+<div style="display:flex;gap:12px;margin-bottom:20px;border-bottom:1px solid var(--border);padding-bottom:10px;">
+    <button id="tfstate-tab-history" class="btn-primary-small" onclick="switchTFStateTab('history')">State History & Ingest</button>
+    <button id="tfstate-tab-compare" class="btn-secondary-small" onclick="switchTFStateTab('compare')">Compare Environments</button>
+    <button id="tfstate-tab-viewer" class="btn-secondary-small" onclick="switchTFStateTab('viewer')">State Resource Viewer</button>
+    <button id="tfstate-tab-editor" class="btn-secondary-small" onclick="switchTFStateTab('editor')">Edit &amp; Validate</button>
+</div>
+
+<!-- History & Ingest Tab -->
+<div id="tfstate-history-panel" style="display: block;">
+    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 20px;">
+        <!-- Ingestion Card -->
+        <div class="card">
+            <div class="card-header">
+                <h2>Ingest Terraform State</h2>
+                <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Parse and record a state file for bookkeeping and auditing.</p>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label for="tfstate-ingest-workspace">Workspace / Environment *</label>
+                    <input type="text" id="tfstate-ingest-workspace" placeholder="e.g. production, staging" required>
+                </div>
+                <div class="form-group">
+                    <label for="tfstate-ingest-change-id">Change ID (optional)</label>
+                    <input type="text" id="tfstate-ingest-change-id" placeholder="Link to a change record">
+                </div>
+                <div class="form-group">
+                    <label for="tfstate-ingest-file">Upload State File</label>
+                    <input type="file" id="tfstate-ingest-file" accept=".json,.tfstate" onchange="handleStateFileUpload(event)">
+                </div>
+                <div class="form-group">
+                    <label for="tfstate-ingest-raw">State JSON *</label>
+                    <textarea id="tfstate-ingest-raw" rows="12" placeholder="Paste terraform.tfstate contents here..." style="font-family:monospace;font-size:0.85rem;"></textarea>
+                </div>
+                <div style="margin-top:12px;">
+                    <button class="btn-primary" onclick="submitTFState()">Ingest State</button>
+                    <span id="tfstate-ingest-result" style="margin-left:12px;font-size:0.9rem;"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- History Card -->
+        <div class="card">
+            <div class="card-header">
+                <h2>Ingested State Snapshots</h2>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <input type="text" id="tfstate-filter-workspace" placeholder="Filter by workspace" oninput="loadTFStates()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+                    <button class="btn-secondary" onclick="loadTFStates()">Refresh</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div id="tfstate-history-list" style="overflow-x:auto;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Compare Tab -->
+<div id="tfstate-compare-panel" style="display: none;">
+    <div class="card">
+        <div class="card-header">
+            <h2>Compare Terraform Environments / States</h2>
+            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Identify added, removed, or modified resources between environments or state serials.</p>
+        </div>
+        <div class="card-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                <div>
+                    <h3>Source State (A)</h3>
+                    <div class="form-group">
+                        <label for="tfstate-compare-type-a">Compare by</label>
+                        <select id="tfstate-compare-type-a" class="filter-select" onchange="toggleCompareSelectors()">
+                            <option value="workspace">Latest Workspace State</option>
+                            <option value="state_id">Specific State ID</option>
+                        </select>
+                    </div>
+                    <div id="compare-workspace-selector-a" class="form-group">
+                        <label for="tfstate-compare-workspace-a">Workspace A</label>
+                        <select id="tfstate-compare-workspace-a" class="filter-select"></select>
+                    </div>
+                    <div id="compare-id-selector-a" class="form-group" style="display: none;">
+                        <label for="tfstate-compare-id-a">State ID A</label>
+                        <input type="number" id="tfstate-compare-id-a" placeholder="Enter State ID">
+                    </div>
+                </div>
+                <div>
+                    <h3>Target State (B)</h3>
+                    <div class="form-group">
+                        <label for="tfstate-compare-type-b">Compare by</label>
+                        <select id="tfstate-compare-type-b" class="filter-select" onchange="toggleCompareSelectors()">
+                            <option value="workspace">Latest Workspace State</option>
+                            <option value="state_id">Specific State ID</option>
+                        </select>
+                    </div>
+                    <div id="compare-workspace-selector-b" class="form-group">
+                        <label for="tfstate-compare-workspace-b">Workspace B</label>
+                        <select id="tfstate-compare-workspace-b" class="filter-select"></select>
+                    </div>
+                    <div id="compare-id-selector-b" class="form-group" style="display: none;">
+                        <label for="tfstate-compare-id-b">State ID B</label>
+                        <input type="number" id="tfstate-compare-id-b" placeholder="Enter State ID">
+                    </div>
+                </div>
+            </div>
+            <button class="btn-primary" onclick="compareEnvironments()">Compare States</button>
+            
+            <div id="compare-results-area" style="margin-top: 30px; display: none;">
+                <div class="stats-grid" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom: 20px; display: grid;">
+                    <div class="stat-card" style="border-left: 4px solid #16a34a;">
+                        <div class="stat-value" id="compare-added-count">0</div>
+                        <div class="stat-label">Resources Added</div>
+                    </div>
+                    <div class="stat-card" style="border-left: 4px solid #0891b2;">
+                        <div class="stat-value" id="compare-modified-count">0</div>
+                        <div class="stat-label">Resources Modified</div>
+                    </div>
+                    <div class="stat-card" style="border-left: 4px solid #dc2626;">
+                        <div class="stat-value" id="compare-removed-count">0</div>
+                        <div class="stat-label">Resources Removed</div>
+                    </div>
+                </div>
+                
+                <div style="display: flex; gap: 8px; margin-bottom: 15px;">
+                    <button id="btn-show-added" class="btn-secondary-small active" onclick="filterCompareResults('added')">Added</button>
+                    <button id="btn-show-modified" class="btn-secondary-small active" onclick="filterCompareResults('modified')">Modified</button>
+                    <button id="btn-show-removed" class="btn-secondary-small active" onclick="filterCompareResults('removed')">Removed</button>
+                </div>
+                
+                <div id="compare-details-list" class="card-table" style="max-height: 400px; overflow-y: auto;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Viewer Tab -->
+<div id="tfstate-viewer-panel" style="display: none;">
+    <div class="card">
+        <div class="card-header">
+            <h2>State Resource Viewer</h2>
+            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Inspect all parsed infrastructure resources inside a specific state snapshot.</p>
+        </div>
+        <div class="card-body">
+            <div style="display: flex; gap: 15px; margin-bottom: 20px; align-items: flex-end;">
+                <div class="form-group" style="margin: 0; flex: 1;">
+                    <label for="tfstate-viewer-select-state">Select State Snapshot</label>
+                    <select id="tfstate-viewer-select-state" class="filter-select" onchange="viewStateResources()"></select>
+                </div>
+                <button class="btn-secondary" onclick="refreshViewerDropdown()">Reload States</button>
+            </div>
+            
+            <div id="viewer-resources-area" style="display: none;">
+                <!-- Toggle View Mode: List vs Graph -->
+                <div style="display: flex; gap: 8px; margin-bottom: 15px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+                    <button id="btn-viewer-mode-list" class="btn-primary-small" onclick="switchViewerMode('list')">Resource List</button>
+                    <button id="btn-viewer-mode-graph" class="btn-secondary-small" onclick="switchViewerMode('graph')">Relationship Graph</button>
+                </div>
+                
+                <div id="viewer-list-container" style="display: block;">
+                    <div class="form-group">
+                        <input type="text" id="viewer-resource-search" placeholder="Search resources (e.g. aws_instance)..." oninput="filterViewerResources()" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--text);">
+                    </div>
+                    <div id="viewer-resources-table" class="card-table"></div>
+                </div>
+                
+                <div id="viewer-graph-container" style="display: none;">
+                    <div class="graph-toolbar">
+                        <select id="tfstate-graph-view" class="filter-select" onchange="onTFGraphView()" title="What to draw">
+                            <option value="architecture">Architecture overview</option>
+                            <option value="dependencies">Dependency graph</option>
+                            <option value="changes">Changes since previous snapshot</option>
+                        </select>
+                        <input type="text" id="tfstate-graph-filter" placeholder="Search resources (address, type or module)" oninput="onTFGraphFilter()">
+                        <select id="tfstate-graph-direction" class="filter-select" onchange="renderTFStateGraph()" title="Layout direction">
+                            <option value="LR">Left to right</option>
+                            <option value="TB">Top to bottom</option>
+                        </select>
+                        <label class="graph-check" title="Attributes that point at another resource (role, policy_arn, vpc_id, ...)"><input type="checkbox" id="tfgraph-rel-refs" checked onchange="renderTFStateGraph()"> References</label>
+                        <label class="graph-check" title="Terraform's own dependency list"><input type="checkbox" id="tfgraph-rel-deps" checked onchange="renderTFStateGraph()"> DEPENDS_ON</label>
+                        <label class="graph-check" title="Data sources, e.g. aws_iam_policy_document"><input type="checkbox" id="tfgraph-data" checked onchange="renderTFStateGraph()"> Data sources</label>
+                        <div class="graph-buttons">
+                            <button class="btn-secondary-small" onclick="tfGraphZoom(1/1.3)" title="Zoom out" aria-label="Zoom out"><svg class="icon sm" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                            <button class="btn-secondary-small" onclick="tfGraphZoom(1.3)" title="Zoom in" aria-label="Zoom in"><svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                            <button class="btn-secondary-small" onclick="tfGraphFit()" title="Fit to view" aria-label="Fit to view"><svg class="icon sm" aria-hidden="true"><use href="#i-fit"/></svg></button>
+                            <button class="btn-secondary-small" onclick="tfGraphExport()" title="Download as SVG"><svg class="icon sm" aria-hidden="true"><use href="#i-download"/></svg> SVG</button>
+                            <button class="btn-secondary-small" onclick="tfGraphCopySource(this)" title="Copy the Mermaid source, to paste into a merge request, wiki or README">Copy Mermaid</button>
+                        </div>
+                    </div>
+                    <p id="tfstate-graph-info" class="graph-info"></p>
+                    <div class="graph-shell">
+                        <div id="tfgraph-canvas" class="graph-canvas"></div>
+                        <aside id="tfgraph-panel" class="graph-panel" aria-label="Graph legend and details"></aside>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit & Validate Tab -->
+<div id="tfstate-editor-panel" style="display: none;">
+    <div class="card">
+        <div class="card-header">
+            <h2>Edit &amp; Validate State</h2>
+            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Edit a snapshot or a state file, check it the way Terraform would before <code>terraform state push</code>, then save it as a new snapshot or download it.</p>
+        </div>
+        <div class="card-body">
+            <div class="tfe-toolbar">
+                <label class="tfe-field">Start from
+                    <select id="tfe-source" class="filter-select" onchange="tfeLoadSource()"></select>
+                </label>
+                <button class="btn-secondary-small" onclick="document.getElementById('tfe-file').click()">Open file…</button>
+                <input type="file" id="tfe-file" accept=".json,.tfstate,.backup" hidden onchange="tfeOpenFile(event)">
+                <button class="btn-secondary-small" onclick="tfeFormat()" title="Re-indent the JSON">Format</button>
+                <button class="btn-secondary-small" onclick="tfeBumpSerial()" title="A pushed state needs a higher serial than the one it replaces">Serial +1</button>
+                <button class="btn-secondary-small" onclick="tfeDiscard()">Discard edits</button>
+                <span id="tfe-status" class="tfe-status"></span>
+            </div>
+            <div class="tfe-layout">
+                <div class="tfe-editor">
+                    <pre id="tfe-gutter" class="tfe-gutter" aria-hidden="true"></pre>
+                    <textarea id="tfe-text" spellcheck="false" autocomplete="off" aria-label="State JSON" oninput="tfeChanged()" onscroll="tfeSyncGutter()" placeholder="Pick a snapshot above, open a .tfstate file, or paste a state here."></textarea>
+                </div>
+                <aside class="tfe-side">
+                    <div class="graph-panel-section">
+                        <div class="graph-panel-title">Validation</div>
+                        <div id="tfe-summary" class="approval-detail">Not validated yet.</div>
+                        <ul id="tfe-findings" class="tfe-findings"></ul>
+                    </div>
+                    <div class="graph-panel-section">
+                        <div class="graph-panel-title">Compared with the snapshot</div>
+                        <div id="tfe-diff" class="approval-detail">No snapshot to compare with.</div>
+                    </div>
+                    <div class="graph-panel-section">
+                        <div class="graph-panel-title">Resources <span id="tfe-resource-count"></span></div>
+                        <input type="text" id="tfe-resource-filter" class="tfe-filter" placeholder="Filter by address" oninput="tfeRenderResources()">
+                        <p class="approval-detail" style="margin:4px 0 6px;">Like <code>terraform state rm</code>, <code>mv</code> and <code>taint</code>, on the JSON on the left.</p>
+                        <ul id="tfe-resources" class="tfe-resources"></ul>
+                    </div>
+                </aside>
+            </div>
+            <div class="tfe-save">
+                <label class="tfe-field">Workspace <input type="text" id="tfe-workspace" placeholder="e.g. production"></label>
+                <label class="tfe-field">Change ID <input type="text" id="tfe-change-id" placeholder="optional"></label>
+                <button class="btn-secondary" onclick="tfeValidate(true)">Validate</button>
+                <button class="btn-secondary" onclick="tfeDownload()"><svg class="icon sm" aria-hidden="true"><use href="#i-download"/></svg> Download .tfstate</button>
+                <button class="btn-primary" id="tfe-save-button" onclick="tfeSave()">Save as new snapshot</button>
+                <span id="tfe-save-result" class="tfe-status"></span>
+            </div>
+        </div>
+    </div>
+</div>

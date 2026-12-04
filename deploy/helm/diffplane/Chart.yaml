@@ -1,0 +1,19 @@
+apiVersion: v2
+name: diffplane
+description: Infrastructure change governance control plane
+type: application
+version: 0.4.0
+appVersion: "1.0.0"
+home: https://github.com/petardenev/diffplane
+sources:
+  - https://github.com/petardenev/diffplane
+maintainers:
+  - name: Diffplane
+annotations:
+  artifacthub.io/license: GPL-3.0-or-later
+keywords:
+  - governance
+  - compliance
+  - gitops
+  - terraform
+  - opa

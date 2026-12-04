@@ -1,0 +1,88 @@
+{{- if .Values.migrations.enabled }}
+{{/*
+Schema migrations as a pre-install/pre-upgrade hook.
+
+Running them in the app container's start command means every pod races to migrate,
+and a pod can begin serving against a half-migrated schema. As a hook, Helm runs this
+to completion before the Deployment is touched, and aborts the release if it fails.
+
+A pre-install hook runs before any of the release's ordinary resources exist, so the
+Job cannot use the release's ConfigMap, chart-created Secret or ServiceAccount: on a
+first install none of them are there yet, and the Job would wait for them until the
+install times out. It reads hook-scoped copies instead, created just before it
+(lower weight) and removed once it succeeds. An `existingSecret` is yours and already
+exists, so it is used directly.
+
+migrate.py distinguishes a fresh database, a pre-Alembic one (stamped, not rebuilt)
+and one already on Alembic.
+*/}}
+{{- $migrateName := printf "%s-migrate" (include "diffplane.fullname" .) }}
+{{- $secretName := .Values.existingSecret | default $migrateName }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $migrateName }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+data:
+  {{- range $key, $value := .Values.config }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- if not .Values.existingSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $migrateName }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+type: Opaque
+stringData:
+  {{- range $key, $value := .Values.secrets }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $migrateName }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  template:
+    metadata:
+      labels: {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- /* The default ServiceAccount: the chart's own does not exist yet on first install. */}}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["python", "migrate.py"]
+          {{- include "diffplane.envFrom" (dict "ctx" . "configName" $migrateName "secretName" $secretName) | nindent 10 }}
+          resources: {{- toYaml .Values.migrations.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

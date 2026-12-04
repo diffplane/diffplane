@@ -1,0 +1,33 @@
+FROM quay.io/ansible/receptor:devel
+
+USER root
+
+# Create home directory for receptor and grant ownership
+RUN mkdir -p /home/receptor && \
+    chown -R 998:998 /home/receptor
+
+# Install python3-pip and sudo
+RUN dnf install -y python3-pip sudo && \
+    dnf clean all
+
+# Grant passwordless sudo to receptor user
+RUN echo "receptor ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/receptor
+
+# Install ansible and ansible-runner
+RUN pip3 install --no-cache-dir ansible ansible-runner
+
+# Task (https://taskfile.dev), for repositories deployed through their Taskfile.
+# Pinned and checksum-verified: the binary runs deployments.
+ARG TASK_VERSION=3.53.1
+ARG TASK_SHA256=a54a408f6861ff921f6e87774180db31bacd8c1e7c944ca696db9fea49a82fc7
+RUN curl -fsSL -o /tmp/task.tar.gz \
+        "https://github.com/go-task/task/releases/download/v${TASK_VERSION}/task_linux_amd64.tar.gz" && \
+    echo "${TASK_SHA256}  /tmp/task.tar.gz" | sha256sum -c - && \
+    tar -xzf /tmp/task.tar.gz -C /usr/local/bin task && \
+    rm /tmp/task.tar.gz && \
+    task --version
+
+# Set HOME environment variable
+ENV HOME=/home/receptor
+
+USER receptor

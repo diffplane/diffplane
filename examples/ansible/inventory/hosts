@@ -1,0 +1,11 @@
+[local]
+localhost ansible_connection=local
+
+[development]
+dev-server-1 ansible_host=localhost ansible_connection=local
+
+[staging]
+staging-server-1 ansible_host=localhost ansible_connection=local
+
+[production]
+# Add production hosts here
