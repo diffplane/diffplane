@@ -10,7 +10,7 @@ an extra approver. Once approved, it deploys.
 | Source | How | Notes |
 |---|---|---|
 | GitLab CI | Job artifacts of the commit's newest pipeline that has security jobs (by report type, or a name/stage with *scan*, *security*, *kics*, *trivy*, *veracode*, *checkov*, *sbom*, ...) | Any [format below](#report-formats) found in the artifacts archive. Works on any GitLab plan. |
-| Own scanner | `security-scanner` container (Trivy, pinned and checksum-verified), sent the commit's code | Dependencies (CVEs), secrets, IaC misconfigurations, and the packages' licenses. Holds no credentials; the code is only read. |
+| Own scanner | `trivy-scanner` container (Trivy, pinned and checksum-verified), sent the commit's code | Dependencies (CVEs), secrets, IaC misconfigurations, and the packages' licenses. Holds no credentials; the code is only read. |
 | OSV re-check | Daily, the package versions the scanner saw | Catches vulnerabilities published after the scan without scanning again. |
 | Upload to a change | `POST /api/plugins/security_scan/changes/{id}/reports` (editor) | A report for the change's current commit. Adds findings; never replaces CI or scanner results. |
 | Upload to a commit | `POST /api/plugins/security_scan/reports?project_id=&commit=&ref=&name=` (editor) | The same, for a commit of a repository, without knowing the change: what a CI job of any tool posts. Changes on that commit are re-evaluated at once. |
@@ -201,7 +201,7 @@ the Security page counts changes past a fix deadline.
 
 | Variable | Default | |
 |---|---|---|
-| `SECURITY_SCANNER_URL` | `http://security-scanner:8080` in docker-compose | Unset: CI results only |
+| `SECURITY_SCANNER_URL` | `http://trivy-scanner:8080` in docker-compose | Unset: CI results only |
 | `SECURITY_SYNC_INTERVAL_SECONDS` | 900 | 0 disables the poller (`POST /sync` still runs a round) |
 | `SECURITY_FEED_INTERVAL_HOURS` | 6 | |
 | `SECURITY_OSV_INTERVAL_HOURS` | 24 | |

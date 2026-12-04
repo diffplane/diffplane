@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 
 # Runs unprivileged; the vulnerability database is cached in /cache (a volume).
 RUN useradd --create-home --uid 10001 scanner && mkdir -p /cache && chown scanner /cache
-COPY examples/security_scanner/scanner_server.py /app/scanner_server.py
+COPY examples/trivy_scanner/scanner_server.py /app/scanner_server.py
 USER scanner
 ENV TRIVY_CACHE_DIR=/cache
 EXPOSE 8080
