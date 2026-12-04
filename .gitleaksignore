@@ -1,32 +1,11 @@
-# Reviewed gitleaks findings in this repository's history, accepted by fingerprint.
-# All are documentation examples: the local demo logins (admin:adminpass, ...),
-# placeholder ARNs and tokens, and a fake Stripe key that has since been replaced.
-# A new finding is not covered here and fails CI. Rewriting history changes the
-# commit ids, so this list then has to be regenerated.
-0c209b4c7699d491b985f1b3e335caa83e0a4a61:docs/product_manual_and_dev_guide.md:curl-auth-user:483
-423d672bacf50bb6fb4f527c66df8dc76cf4f4d5:docs/SECRETS_MANAGEMENT.md:generic-api-key:247
-423d672bacf50bb6fb4f527c66df8dc76cf4f4d5:docs/SECRETS_MANAGEMENT.md:generic-api-key:265
-713758dd91742582c21720b6a2f0de655819a928:.env.example:generic-api-key:83
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:472
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:522
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:537
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:549
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:588
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:598
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:607
-bacfff3a3b49545f885f6fa36463031d68fb23b7:README.md:curl-auth-user:624
-bacfff3a3b49545f885f6fa36463031d68fb23b7:docs/keycloak-auth-examples.md:curl-auth-user:204
-e520ca38480c186321d95d44985c86c9ed938473:README.md:curl-auth-user:484
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:498
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:548
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:563
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:575
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:614
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:624
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:633
-e520ca38480c186321d95d44985c86c9ed938473:README_OLD_GO_VERSION.md:curl-auth-user:650
-e520ca38480c186321d95d44985c86c9ed938473:docs/SECRETS_MANAGEMENT.md:generic-api-key:188
-e520ca38480c186321d95d44985c86c9ed938473:docs/SECRETS_MANAGEMENT.md:generic-api-key:232
-e520ca38480c186321d95d44985c86c9ed938473:examples/gitlab-cicd-example.md:generic-api-key:23
-e520ca38480c186321d95d44985c86c9ed938473:examples/gitlab-cicd-example.md:generic-api-key:35
-e520ca38480c186321d95d44985c86c9ed938473:scripts/init-vault.sh:stripe-access-token:36
+# Reviewed gitleaks findings, accepted by fingerprint. All are documentation
+# examples: the local demo logins in curl snippets (admin:adminpass, ...),
+# placeholder AWS ARNs and placeholder GitLab tokens. A new finding is not
+# covered here and fails CI.
+fa6764976b7d38ea551f1cda8770b9f3484a0652:docs/SECRETS_MANAGEMENT.md:generic-api-key:203
+fa6764976b7d38ea551f1cda8770b9f3484a0652:docs/SECRETS_MANAGEMENT.md:generic-api-key:248
+fa6764976b7d38ea551f1cda8770b9f3484a0652:docs/SECRETS_MANAGEMENT.md:generic-api-key:266
+fa6764976b7d38ea551f1cda8770b9f3484a0652:docs/keycloak-auth-examples.md:curl-auth-user:200
+fa6764976b7d38ea551f1cda8770b9f3484a0652:docs/product_manual_and_dev_guide.md:curl-auth-user:513
+fa6764976b7d38ea551f1cda8770b9f3484a0652:examples/gitlab-cicd-example.md:generic-api-key:23
+fa6764976b7d38ea551f1cda8770b9f3484a0652:examples/gitlab-cicd-example.md:generic-api-key:35
