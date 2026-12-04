@@ -12,7 +12,7 @@ policy examples are all welcome.
 * **Security vulnerabilities:** do **not** open a public issue. Follow
   [SECURITY.md](SECURITY.md).
 * **First contribution?** Look for issues labelled
-  [`good first issue`](https://github.com/petardenev/diffplane/labels/good%20first%20issue).
+  [`good first issue`](https://github.com/pid1-cloud/diffplane/labels/good%20first%20issue).
 
 ## Development setup
 

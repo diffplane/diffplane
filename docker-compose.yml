@@ -130,7 +130,7 @@ services:
       DEPLOYMENT_TIMEOUT_SECONDS: "1800"
       DEPLOYMENT_POLL_INTERVAL_SECONDS: "2"
       # Security scan plugin: its own scanner (below). Unset to use CI results only.
-      SECURITY_SCANNER_URL: http://security-scanner:8080
+      SECURITY_SCANNER_URL: http://trivy-scanner:8080
       # Facts store (ansible_facts plugin). Unset: no facts are captured.
       FACTS_DATABASE_URL: postgresql://facts:facts@facts-db:5432/facts
     ports:
@@ -164,11 +164,11 @@ services:
 
   # Trivy scanner for the security_scan plugin: scans the code of a governed commit
   # (sent by the app; the scanner holds no credentials). Nothing depends on it.
-  security-scanner:
+  trivy-scanner:
     build:
       context: .
-      dockerfile: Dockerfile.scanner
-    hostname: security-scanner
+      dockerfile: Dockerfile.trivy-scanner
+    hostname: trivy-scanner
     volumes:
       - trivy_cache:/cache
     healthcheck:
