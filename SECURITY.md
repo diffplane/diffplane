@@ -8,7 +8,7 @@ priority.
 **Please do not open a public issue for a vulnerability.**
 
 Report it privately through GitHub:
-[**Report a vulnerability**](https://github.com/petardenev/diffplane/security/advisories/new)
+[**Report a vulnerability**](https://github.com/pid1-cloud/diffplane/security/advisories/new)
 (Security tab → Advisories → Report a vulnerability).
 
 Please include:

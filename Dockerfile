@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.source="https://github.com/petardenev/diffplane"
+      org.opencontainers.image.source="https://github.com/pid1-cloud/diffplane"
 
 WORKDIR /app
 
