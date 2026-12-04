@@ -127,9 +127,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Start the stack
-        # ministack is listed because nothing depends on it, so `up app` alone
-        # would not start the AWS emulator the secrets manager step needs.
-        run: docker compose up -d --build --wait app ministack
+        # ministack and trivy-scanner are listed because nothing depends on them,
+        # so `up app` alone would start neither: the AWS emulator the secrets
+        # manager step needs, and the Trivy sidecar, whose image is released too.
+        run: docker compose up -d --build --wait app ministack trivy-scanner
+
+      - name: Trivy scanner answers on the app's network
+        run: docker compose exec -T app curl -fsS http://trivy-scanner:8080/healthz
 
       - name: Show startup logs on failure
         if: failure()

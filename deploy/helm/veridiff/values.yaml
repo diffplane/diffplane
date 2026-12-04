@@ -1,7 +1,7 @@
 # VeriDiff Helm values.
 
 image:
-  repository: ghcr.io/petardenev/veridiff
+  repository: ghcr.io/pid1-cloud/veridiff
   tag: ""              # defaults to .Chart.AppVersion
   pullPolicy: IfNotPresent
 imagePullSecrets: []

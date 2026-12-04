@@ -1,8 +1,8 @@
 name: Release
 
 # Push a tag like v0.1.0 to publish:
-#   ghcr.io/petardenev/veridiff:0.1.0, :0.1 and :latest   (the app)
-#   ghcr.io/petardenev/veridiff-scanner:<same tags>        (the Trivy scanner sidecar)
+#   ghcr.io/pid1-cloud/veridiff:0.1.0, :0.1 and :latest   (the app)
+#   ghcr.io/pid1-cloud/trivy-scanner:<same tags>          (the Trivy scanner sidecar)
 # and a GitHub release with generated notes.
 on:
   push:
@@ -38,8 +38,8 @@ jobs:
         include:
           - image: veridiff
             dockerfile: Dockerfile
-          - image: veridiff-scanner
-            dockerfile: Dockerfile.scanner
+          - image: trivy-scanner
+            dockerfile: Dockerfile.trivy-scanner
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -91,5 +91,5 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           Images:
           - ghcr.io/${{ github.repository_owner }}/veridiff:${TAG#v}
-          - ghcr.io/${{ github.repository_owner }}/veridiff-scanner:${TAG#v}
+          - ghcr.io/${{ github.repository_owner }}/trivy-scanner:${TAG#v}
           EOF
