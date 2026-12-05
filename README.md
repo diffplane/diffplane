@@ -1,4 +1,11 @@
-# Diffplane
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/logo-dark.svg">
+    <img src="web/logo.svg" alt="Diffplane" width="292">
+  </picture>
+</p>
+
+<h1 align="center">Diffplane</h1>
 
 [![CI](https://github.com/diffplane/diffplane/actions/workflows/ci.yml/badge.svg)](https://github.com/diffplane/diffplane/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
