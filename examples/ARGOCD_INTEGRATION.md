@@ -1,6 +1,6 @@
 # Sample Repository Configuration for Diffplane
 
-This repository (diffplane/Diffplane) can be used as a test case for the ArgoCD integration.
+This repository (Diffplane/Diffplane) can be used as a test case for the ArgoCD integration.
 
 ## ArgoCD Application Example
 
@@ -17,7 +17,7 @@ spec:
   
   # Source: This repository
   source:
-    repoURL: https://github.com/yourorg/diffplane.git
+    repoURL: https://github.com/yourorg/Diffplane.git
     targetRevision: HEAD
     path: deploy/helm/diffplane
   
@@ -41,7 +41,7 @@ curl -X POST http://localhost:8080/api/plugins/argocd/repositories \
   -H "Cookie: diffplane_auth=<your-auth-cookie>" \
   -H "Content-Type: application/json" \
   -d '{
-    "repo_url": "https://github.com/yourorg/diffplane.git",
+    "repo_url": "https://github.com/yourorg/Diffplane.git",
     "insecure": true
   }'
 ```
@@ -54,7 +54,7 @@ curl -X POST http://localhost:8080/api/plugins/argocd/applications \
   -H "Content-Type: application/json" \
   -d '{
     "name": "diffplane-test",
-    "repo_url": "https://github.com/yourorg/diffplane.git",
+    "repo_url": "https://github.com/yourorg/Diffplane.git",
     "path": "deploy/helm/diffplane",
     "destination_namespace": "default",
     "auto_sync": false,

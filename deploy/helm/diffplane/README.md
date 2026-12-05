@@ -1,7 +1,7 @@
 # Diffplane Helm chart
 
 The chart installs the image published by each release,
-`ghcr.io/pid1-cloud/diffplane:<appVersion>`. Override `image.repository` and
+`ghcr.io/diffplane/diffplane:<appVersion>`. Override `image.repository` and
 `image.tag` to use your own build.
 
 ```bash

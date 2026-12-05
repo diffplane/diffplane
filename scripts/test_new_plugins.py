@@ -201,7 +201,7 @@ class TestNewPlugins(unittest.TestCase):
         # 2. Register connection
         conn_payload = {
             "connection_name": "renovate-github",
-            "repository": "pid1-cloud/diffplane",
+            "repository": "diffplane/diffplane",
             "webhook_secret": "my-secret-key"
         }
         res = self.client.post("/api/plugins/renovate/connections", json=conn_payload, cookies=self.cookies)
@@ -216,7 +216,7 @@ class TestNewPlugins(unittest.TestCase):
         # 4. Ingest patch update (auto-approved by default fallback policy)
         patch_payload = {
             "connectionName": "renovate-github",
-            "repository": "pid1-cloud/diffplane",
+            "repository": "diffplane/diffplane",
             "dependency": "fastapi",
             "oldVersion": "0.104.1",
             "newVersion": "0.104.2",
@@ -230,7 +230,7 @@ class TestNewPlugins(unittest.TestCase):
         # 5. Ingest minor update (pending by default fallback policy)
         minor_payload = {
             "connectionName": "renovate-github",
-            "repository": "pid1-cloud/diffplane",
+            "repository": "diffplane/diffplane",
             "dependency": "fastapi",
             "oldVersion": "0.104.1",
             "newVersion": "0.105.0",

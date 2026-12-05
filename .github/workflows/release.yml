@@ -1,8 +1,8 @@
 name: Release
 
 # Push a tag like v0.1.0 to publish:
-#   ghcr.io/pid1-cloud/diffplane:0.1.0, :0.1 and :latest   (the app)
-#   ghcr.io/pid1-cloud/trivy-scanner:<same tags>          (the Trivy scanner sidecar)
+#   ghcr.io/diffplane/diffplane:0.1.0, :0.1 and :latest   (the app)
+#   ghcr.io/diffplane/trivy-scanner:<same tags>          (the Trivy scanner sidecar)
 # and a GitHub release with generated notes.
 on:
   push:

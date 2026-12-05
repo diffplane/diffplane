@@ -132,7 +132,7 @@ Diffplane comes with a complete stack:
 ## 📁 Repository Structure
 
 ```
-diffplane/
+Diffplane/
 ├── main.py                    # FastAPI application core
 ├── requirements.txt           # Python dependencies
 ├── Dockerfile                 # Python 3.13-slim image
@@ -484,7 +484,7 @@ See [LICENSE](../LICENSE) file for details.
 
 ## 🆘 Support
 
-- **Issues**: [GitHub Issues](https://github.com/yourusername/diffplane/issues)
+- **Issues**: [GitHub Issues](https://github.com/yourusername/Diffplane/issues)
 - **Documentation**: See `/docs` directory
 - **Examples**: See `/examples` directory
 

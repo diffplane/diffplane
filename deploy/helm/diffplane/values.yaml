@@ -1,7 +1,7 @@
 # Diffplane Helm values.
 
 image:
-  repository: ghcr.io/pid1-cloud/diffplane
+  repository: ghcr.io/diffplane/diffplane
   tag: ""              # defaults to .Chart.AppVersion
   pullPolicy: IfNotPresent
 imagePullSecrets: []
