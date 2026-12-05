@@ -102,7 +102,7 @@ def test_release_authors():
         editor.post(f"{BASE_URL}/api/changes", json={
             "id": change_id, "repository": "https://gitlab.example/smoke/authors", "environment": "staging",
             "status": "pending_review", "payload": {"platform": "gitlab", "head_sha": sha, "authors": [
-                {"username": "reviewer", "mrs": [1]},          # same name as a VeriDiff user
+                {"username": "reviewer", "mrs": [1]},          # same name as a Diffplane user
                 {"username": "smoke.gitlab.admin", "mrs": [2]},  # mapped below
             ]}})
         r = reviewer.post(approve, json={"commit_sha": sha})
@@ -110,9 +110,9 @@ def test_release_authors():
 
         r = session.post(approve, json={"commit_sha": sha})
         print_result("A non-author approval is recorded", r.status_code == 202, f"HTTP {r.status_code}")
-        r = editor.put(identities, json={"external_username": "smoke.gitlab.admin", "veridiff_username": "admin"})
+        r = editor.put(identities, json={"external_username": "smoke.gitlab.admin", "diffplane_username": "admin"})
         print_result("Editors cannot map identities", r.status_code == 403, f"HTTP {r.status_code}")
-        r = session.put(identities, json={"external_username": "smoke.gitlab.admin", "veridiff_username": "admin"})
+        r = session.put(identities, json={"external_username": "smoke.gitlab.admin", "diffplane_username": "admin"})
         mapping_id = r.json().get("id") if r.status_code == 200 else None
         state = session.get(f"{BASE_URL}/api/changes/{change_id}/approvals").json()
         print_result("A mapped author's earlier approval stops counting",
@@ -536,7 +536,7 @@ def main():
     sys.stdout = tee
     sys.stderr = tee
 
-    print("🚀 Starting VeriDiff Integration Smoke Tests...")
+    print("🚀 Starting Diffplane Integration Smoke Tests...")
     
     # 1. Seed AWS Secrets Manager (MiniStack). Rotation refuses to create secrets,
     # so the ones the test rotates must exist first.
@@ -556,8 +556,8 @@ def main():
     except Exception as e:
         print_result("AWS Secrets Seeding", False, str(e))
 
-    # 2. Login to VeriDiff API (using basic auth)
-    print("\n2️⃣ Authenticating with VeriDiff...")
+    # 2. Login to Diffplane API (using basic auth)
+    print("\n2️⃣ Authenticating with Diffplane...")
     try:
         response = session.post(
             f"{BASE_URL}/login",
@@ -575,13 +575,13 @@ def main():
     change_id = "change-smoke-test-1"
     change_payload = {
         "id": change_id,
-        "repository": "git@github.com:pid1-cloud/veridiff.git",
+        "repository": "git@github.com:diffplane/diffplane.git",
         "environment": "staging",
         "status": "ready",
         "risk_score": 1,
         "payload": {
             "title": "Smoke Test Change",
-            "description": "Validation of VeriDiff flow",
+            "description": "Validation of Diffplane flow",
             "risk_level": "medium"
         }
     }

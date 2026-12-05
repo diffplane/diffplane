@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# Initialize HashiCorp Vault with test secrets for VeriDiff
+# Initialize HashiCorp Vault with test secrets for Diffplane
 
 VAULT_ADDR=${VAULT_ADDR:-http://localhost:8200}
 VAULT_TOKEN=${VAULT_TOKEN:-root}
@@ -79,4 +79,4 @@ echo ""
 echo "🔐 To read a secret:"
 echo "  vault kv get secret/myapp/db-password"
 echo ""
-echo "🎉 Vault is ready for use with VeriDiff!"
+echo "🎉 Vault is ready for use with Diffplane!"

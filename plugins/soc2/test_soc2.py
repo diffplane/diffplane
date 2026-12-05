@@ -56,7 +56,7 @@ class TestSOC2Compliance(unittest.TestCase):
         # Authenticate
         login_response = cls.client.post("/login", data={"username": "admin", "password": "adminpass"})
         assert login_response.status_code == 200
-        cls.cookies = cls.client.cookies.get("veridiff_auth")
+        cls.cookies = cls.client.cookies.get("diffplane_auth")
 
     @classmethod
     def tearDownClass(cls):
@@ -72,12 +72,12 @@ class TestSOC2Compliance(unittest.TestCase):
         res = self.client.post("/login", data={"username": username, "password": password})
         assert res.status_code == 200
         # /login redirects, so the cookie is on the client's jar, not the final response.
-        return self.client.cookies.get("veridiff_auth")
+        return self.client.cookies.get("diffplane_auth")
 
     def _request(self, method, path, cookies, **kwargs):
         # The client keeps one cookie jar, so acting as two users means swapping it.
         self.client.cookies.clear()
-        self.client.cookies.set("veridiff_auth", cookies)
+        self.client.cookies.set("diffplane_auth", cookies)
         return getattr(self.client, method)(path, **kwargs)
 
     def test_soc2_framework_registered(self):

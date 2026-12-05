@@ -22,11 +22,11 @@
 - name: Simulate configuration update
   copy:
     content: |
-      # VeriDiff Deployment
+      # Diffplane Deployment
       change_id: {{ deployment_change_id }}
       environment: {{ deployment_env }}
       deployed_at: {{ ansible_date_time.iso8601 }}
-      deployed_by: veridiff
+      deployed_by: diffplane
     dest: "/tmp/delta_deployment_{{ deployment_change_id }}.txt"
   register: config_result
 

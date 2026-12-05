@@ -1,6 +1,6 @@
 """SOC2 framework pack.
 
-Registers the SOC2 Trust Services Criteria controls with VeriDiff's compliance core
+Registers the SOC2 Trust Services Criteria controls with Diffplane's compliance core
 (`core.compliance`). Controls, evidence review and the signed attestation ledger are
 core features served at /api/compliance; this plugin only decides whether SOC2 is
 one of the frameworks this instance tracks. Disable it with PLUGINS_DISABLED=soc2.

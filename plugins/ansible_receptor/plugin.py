@@ -1,5 +1,5 @@
 """
-Ansible Receptor Plugin for VeriDiff
+Ansible Receptor Plugin for Diffplane
 
 Integrates Ansible Receptor for distributed automation and playbook execution.
 Provides receptor node management and ansible playbook deployment capabilities.
@@ -216,7 +216,7 @@ class AnsibleReceptorPlugin(BasePlugin):
     name = "ansible_receptor"
     version = "1.0.0"
     description = "Ansible Receptor integration for distributed automation and playbook execution"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()

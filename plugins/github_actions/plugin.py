@@ -1,5 +1,5 @@
 """
-GitHub Actions Plugin for VeriDiff
+GitHub Actions Plugin for Diffplane
 
 Integrates GitHub Actions for workflow monitoring, webhook notifications, and approval gates.
 Provides visibility into pre-deployment CI/CD processes and change governance.
@@ -295,7 +295,7 @@ class GitHubActionsPlugin(BasePlugin):
     name = "github_actions"
     version = "1.0.0"
     description = "GitHub Actions workflow monitoring, webhooks, and approval gates"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()
@@ -490,7 +490,7 @@ class GitHubActionsPlugin(BasePlugin):
                     }
                 }
                 try:
-                    allowed = await opa_client.evaluate_policy("veridiff/approval/allow", input_data)
+                    allowed = await opa_client.evaluate_policy("diffplane/approval/allow", input_data)
                     if not allowed:
                         audit.log_failure(
                             actor=user.get("username"),

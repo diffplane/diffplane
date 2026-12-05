@@ -1,5 +1,5 @@
 {
-  "name": "veridiff",
+  "name": "diffplane",
   "version": "1.0.0",
   "description": "**Modern infrastructure change management platform built with Python/FastAPI**",
   "main": "index.js",
@@ -10,15 +10,15 @@
   "scripts": {},
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pid1-cloud/veridiff.git"
+    "url": "git+https://github.com/diffplane/diffplane.git"
   },
   "keywords": [],
   "author": "Petar Denev",
   "license": "GPL-3.0-or-later",
   "bugs": {
-    "url": "https://github.com/pid1-cloud/veridiff/issues"
+    "url": "https://github.com/diffplane/diffplane/issues"
   },
-  "homepage": "https://github.com/pid1-cloud/veridiff#readme",
+  "homepage": "https://github.com/diffplane/diffplane#readme",
   "devDependencies": {
     "@playwright/test": "^1.61.1",
     "@types/node": "^26.1.1"

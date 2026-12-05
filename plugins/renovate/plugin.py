@@ -1,5 +1,5 @@
 """
-Renovate Dependency Governance Plugin for VeriDiff
+Renovate Dependency Governance Plugin for Diffplane
 
 Integrates Renovate webhooks to track, review, and auto-gate dependency updates.
 """
@@ -93,7 +93,7 @@ class RenovatePlugin(BasePlugin):
     
     name = "renovate"
     version = "0.1.0"
-    description = "Renovate dependency update integration for VeriDiff"
+    description = "Renovate dependency update integration for Diffplane"
     
     def setup(self):
         """Setup routing and configurations"""
@@ -219,7 +219,7 @@ class RenovatePlugin(BasePlugin):
                             "new_version": new_version
                         }
                         # Query OPA policy
-                        opa_res = await opa_client.evaluate_policy("veridiff/renovate", input_data)
+                        opa_res = await opa_client.evaluate_policy("diffplane/renovate", input_data)
                         if opa_res.get("allow", False):
                             status = "approved"
                             policy_reason = "Auto-approved by OPA policy"

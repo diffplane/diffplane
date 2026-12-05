@@ -1,13 +1,13 @@
-# VeriDiff
+# Diffplane
 
-[![CI](https://github.com/pid1-cloud/veridiff/actions/workflows/ci.yml/badge.svg)](https://github.com/pid1-cloud/veridiff/actions/workflows/ci.yml)
+[![CI](https://github.com/diffplane/diffplane/actions/workflows/ci.yml/badge.svg)](https://github.com/diffplane/diffplane/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Python 3.11 | 3.12 | 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](.github/workflows/ci.yml)
 
 **Self-hosted change approval, policy gates and a tamper-evident audit trail for
 Terraform, Ansible and GitOps.**
 
-VeriDiff reviews delivery changes across Git, IaC and GitOps. It ingests changes and
+Diffplane reviews delivery changes across Git, IaC and GitOps. It ingests changes and
 plans, evaluates them against Open Policy Agent, gates deployment behind approval,
 executes Ansible through a Receptor mesh, and records an audit trail for compliance.
 
@@ -15,7 +15,7 @@ executes Ansible through a Receptor mesh, and records an audit trail for complia
 
 ---
 
-## Why VeriDiff
+## Why Diffplane
 
 Most teams already have the pieces: Terraform or Pulumi plans, Ansible playbooks,
 ArgoCD or Flux, a CI system, and a ticket saying someone approved the change. What
@@ -41,7 +41,7 @@ and keeps evidence an auditor will accept.
 
 Where it fits: pull-request tools such as Atlantis run Terraform from a PR;
 commercial IaC platforms add policies and approvals for the IaC they run; ITSM tools
-record the change request. VeriDiff sits across them, governing changes from several
+record the change request. Diffplane sits across them, governing changes from several
 delivery tools at once and producing the compliance evidence itself.
 
 ---
@@ -245,7 +245,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 * **[Keycloak / OIDC Examples](docs/keycloak-auth-examples.md)** — realm and client configuration
 
 ### Deployment
-* **[Helm chart](deploy/helm/veridiff/README.md)** — Kubernetes install, security posture, scaling and standalone workers
+* **[Helm chart](deploy/helm/diffplane/README.md)** — Kubernetes install, security posture, scaling and standalone workers
 
 ### Reference & history
 * **[Project history](docs/history/)** — review and remediation log, task history, earlier analyses and superseded documents. Kept for the record; not a description of the current code.
@@ -279,12 +279,12 @@ replicas, and the audit and attestation chains detect tampering but do not preve
 
 ## License
 
-VeriDiff is free and open source software, released under the
+Diffplane is free and open source software, released under the
 [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
 
 Copyright (C) 2026 Petar Denev
 
-You may use, study, modify and redistribute VeriDiff. If you distribute a
+You may use, study, modify and redistribute Diffplane. If you distribute a
 modified version, you must release your changes under the same license.
 
 Third-party dependencies keep their own licenses; see

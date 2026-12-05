@@ -1,13 +1,13 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "veridiff.fullname" . }}
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  name: {{ include "diffplane.fullname" . }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   strategy: {{- toYaml .Values.strategy | nindent 4 }}
   selector:
-    matchLabels: {{- include "veridiff.selectorLabels" . | nindent 6 }}
+    matchLabels: {{- include "diffplane.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
@@ -21,20 +21,20 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "veridiff.selectorLabels" . | nindent 8 }}
+        {{- include "diffplane.selectorLabels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
-      serviceAccountName: {{ include "veridiff.serviceAccountName" . }}
+      serviceAccountName: {{ include "diffplane.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: veridiff
+        - name: diffplane
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
@@ -42,7 +42,7 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
-          {{- include "veridiff.env" . | nindent 10 }}
+          {{- include "diffplane.env" . | nindent 10 }}
           livenessProbe: {{- toYaml .Values.livenessProbe | nindent 12 }}
           readinessProbe: {{- toYaml .Values.readinessProbe | nindent 12 }}
           startupProbe: {{- toYaml .Values.startupProbe | nindent 12 }}
@@ -54,7 +54,7 @@ spec:
             - name: policies
               mountPath: /app/policies
             - name: state
-              mountPath: /var/lib/veridiff
+              mountPath: /var/lib/diffplane
       volumes:
         - name: tmp
           emptyDir: {}

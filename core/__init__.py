@@ -1,4 +1,4 @@
-"""VeriDiff core.
+"""Diffplane core.
 
 Everything a plugin needs, with no dependency on the application module.
 

@@ -10,9 +10,9 @@ logger = logging.getLogger(__name__)
 
 class BasePlugin(ABC):
     """
-    Base class for VeriDiff plugins
+    Base class for Diffplane plugins
     
-    Plugins can extend VeriDiff with:
+    Plugins can extend Diffplane with:
     - New API endpoints
     - Database models
     - Background tasks
@@ -26,7 +26,7 @@ class BasePlugin(ABC):
     name: str = "base_plugin"
     version: str = "0.1.0"
     description: str = "Base plugin class"
-    author: str = "VeriDiff"
+    author: str = "Diffplane"
     
     def __init__(self):
         self.app = None

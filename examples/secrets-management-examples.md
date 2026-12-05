@@ -159,7 +159,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
     "metadata": {
       "reason": "Monthly rotation policy",
       "ticket": "SEC-2024-05-001",
-      "rotated_by_system": "veridiff"
+      "rotated_by_system": "diffplane"
     }
   }'
 
@@ -429,7 +429,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
 ### Step 5: Apply Terraform Changes
 
 ```bash
-# Trigger Terraform apply via VeriDiff
+# Trigger Terraform apply via Diffplane
 curl -X POST http://localhost:8080/api/plugins/terraform_executor/execute \
   -H "Content-Type: application/json" \
   -d '{
@@ -454,14 +454,14 @@ curl -X POST http://localhost:8080/api/plugins/terraform_executor/execute \
 #!/bin/bash
 set -e
 
-VERIDIFF_URL="https://veridiff.example.com"
+DIFFPLANE_URL="https://diffplane.example.com"
 BACKEND_ID=1
 LOG_FILE="/var/log/secret-rotation-$(date +%Y%m).log"
 
 echo "Starting monthly secret rotation - $(date)" | tee -a $LOG_FILE
 
 # Get list of secrets to rotate
-SECRETS=$(curl -s "$VERIDIFF_URL/api/plugins/secrets_manager/backends/$BACKEND_ID/secrets?path_prefix=prod/" \
+SECRETS=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/backends/$BACKEND_ID/secrets?path_prefix=prod/" \
   | jq -r '.secrets[]')
 
 echo "Found $(echo "$SECRETS" | wc -l) secrets to rotate" | tee -a $LOG_FILE
@@ -470,7 +470,7 @@ echo "Found $(echo "$SECRETS" | wc -l) secrets to rotate" | tee -a $LOG_FILE
 for SECRET_PATH in $SECRETS; do
   echo "Rotating: $SECRET_PATH" | tee -a $LOG_FILE
   
-  RESPONSE=$(curl -s -X POST "$VERIDIFF_URL/api/plugins/secrets_manager/rotate" \
+  RESPONSE=$(curl -s -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
     -H "Content-Type: application/json" \
     -d "{
       \"secret_path\": \"$SECRET_PATH\",
@@ -500,7 +500,7 @@ done
 echo "Monthly rotation complete - $(date)" | tee -a $LOG_FILE
 
 # Generate report
-FAILED_COUNT=$(curl -s "$VERIDIFF_URL/api/plugins/secrets_manager/rotations?success=false&limit=100" \
+FAILED_COUNT=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?success=false&limit=100" \
   | jq 'length')
 
 if [ "$FAILED_COUNT" -gt 0 ]; then
@@ -530,7 +530,7 @@ fi
 
 ```bash
 # List secrets accessed by compromised developer
-COMPROMISED_SECRETS=$(curl -s "$VERIDIFF_URL/api/plugins/secrets_manager/rotations?rotated_by=john.developer&limit=1000" \
+COMPROMISED_SECRETS=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?rotated_by=john.developer&limit=1000" \
   | jq -r '.[] | select(.rotated_at > "2026-04-28") | .secret_path' \
   | sort -u)
 
@@ -545,7 +545,7 @@ echo "$COMPROMISED_SECRETS"
 SECRET_ARRAY=$(echo "$COMPROMISED_SECRETS" | jq -R . | jq -s .)
 
 # Bulk rotate
-curl -X POST "$VERIDIFF_URL/api/plugins/secrets_manager/rotate-bulk" \
+curl -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate-bulk" \
   -H "Content-Type: application/json" \
   -d "{
     \"backend_id\": 1,
@@ -567,18 +567,18 @@ curl -X POST "$VERIDIFF_URL/api/plugins/secrets_manager/rotate-bulk" \
 kubectl rollout restart deployment -n production
 
 # Trigger ArgoCD sync
-curl -X POST "$VERIDIFF_URL/api/plugins/argocd/applications/all/sync"
+curl -X POST "$DIFFPLANE_URL/api/plugins/argocd/applications/all/sync"
 ```
 
 #### Step 4: Verify and Document
 
 ```bash
 # Check rotation results
-curl "$VERIDIFF_URL/api/plugins/secrets_manager/rotations?rotation_type=bulk" \
+curl "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?rotation_type=bulk" \
   | jq '.[] | {secret_path, success, rotated_at}'
 
 # Generate incident report
-curl "$VERIDIFF_URL/api/plugins/secrets_manager/rotations?rotation_type=bulk" \
+curl "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?rotation_type=bulk" \
   | jq -r '.[] | [.secret_path, .success, .rotated_at] | @csv' \
   > incident-rotation-report.csv
 ```
@@ -610,9 +610,9 @@ rotate-production-secrets:
       echo "Rotating production secrets..."
       
       # Rotate API keys
-      curl -X POST "$VERIDIFF_URL/api/plugins/secrets_manager/rotate" \
+      curl -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
         -H "Content-Type: application/json" \
-        -H "Authorization: Bearer $VERIDIFF_TOKEN" \
+        -H "Authorization: Bearer $DIFFPLANE_TOKEN" \
         -d '{
           "secret_path": "secret/data/prod/api/external-service-key",
           "backend_id": 1,

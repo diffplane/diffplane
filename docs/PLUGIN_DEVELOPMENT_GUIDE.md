@@ -1,8 +1,8 @@
-# Plugin Development Guide for VeriDiff
+# Plugin Development Guide for Diffplane
 
 ## Overview
 
-VeriDiff uses a modular plugin architecture that allows you to integrate new infrastructure tools (like Pulumi, Puppet, Chef, SaltStack, etc.) without modifying the core application. This guide will walk you through creating your own plugin.
+Diffplane uses a modular plugin architecture that allows you to integrate new infrastructure tools (like Pulumi, Puppet, Chef, SaltStack, etc.) without modifying the core application. This guide will walk you through creating your own plugin.
 
 ## Plugin Architecture
 
@@ -14,7 +14,7 @@ VeriDiff uses a modular plugin architecture that allows you to integrate new inf
 
 ### How It Works
 
-1. At startup, VeriDiff scans the `plugins/` directory
+1. At startup, Diffplane scans the `plugins/` directory
 2. For each subdirectory, it tries to import `plugins.{name}.plugin`
 3. It looks for a `plugin_class` export in that module
 4. The plugin class is registered and initialized
@@ -86,7 +86,7 @@ In `plugins/my_plugin/plugin.py`:
 
 ```python
 """
-My Plugin for VeriDiff
+My Plugin for Diffplane
 
 Description of what this plugin does.
 """
@@ -257,7 +257,7 @@ In `plugins/my_plugin/__init__.py`:
 """
 My Plugin
 
-My Infrastructure Tool integration for VeriDiff
+My Infrastructure Tool integration for Diffplane
 """
 from .plugin import MyPlugin, plugin_class
 
@@ -497,7 +497,7 @@ docker compose logs app | grep "Loaded plugin: my_plugin"
 curl http://localhost:8080/api/plugins/my_plugin/health
 
 # Test endpoints
-curl -H "Cookie: veridiff_auth=admin:admin:hash" \
+curl -H "Cookie: diffplane_auth=admin:admin:hash" \
   http://localhost:8080/api/plugins/my_plugin/resources
 ```
 
@@ -557,7 +557,7 @@ async function loadMyPluginResources() {
 }
 
 // Optional: redraw anything drawn with the theme's colours.
-document.addEventListener('veridiff:theme', e => redraw(e.detail.theme));
+document.addEventListener('diffplane:theme', e => redraw(e.detail.theme));
 ```
 
 `plugins/tfstate_parser/web/` is a complete example.

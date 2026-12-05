@@ -27,7 +27,7 @@ HTTP_METHODS = {"get", "put", "post", "delete", "patch", "options", "head", "tra
 # Both ways the API accepts a caller (core.security): the UI's session cookie, or a
 # Keycloak access token as a bearer token (scripts, CI).
 SECURITY_SCHEMES = {
-    "session": {"type": "apiKey", "in": "cookie", "name": "veridiff_auth",
+    "session": {"type": "apiKey", "in": "cookie", "name": "diffplane_auth",
                 "description": "Session cookie set by POST /login (the web UI)."},
     "bearer": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT",
                "description": "Keycloak access token, e.g. for CI jobs and scripts."},
@@ -77,12 +77,12 @@ def _endpoint_count(paths: Dict[str, Any]) -> int:
 
 def _describe(name: str) -> Dict[str, Any]:
     if name == CORE:
-        return {"title": "VeriDiff core API", "version": "1.0.0",
+        return {"title": "Diffplane core API", "version": "1.0.0",
                 "description": "Changes, approvals, plans, deployments, policies, audit and the platform itself."}
     plugin = plugin_registry.get_plugin(name)
     if plugin is None:
         raise HTTPException(status_code=404, detail="Plugin not found")
-    return {"title": f"VeriDiff plugin: {name}", "version": plugin.version, "description": plugin.description}
+    return {"title": f"Diffplane plugin: {name}", "version": plugin.version, "description": plugin.description}
 
 
 def build_spec(app, name: str) -> Dict[str, Any]:

@@ -1,7 +1,7 @@
 # Change Approval Policy
 # Determines whether a change requires approval and who can approve it
 
-package veridiff.approval
+package diffplane.approval
 
 import future.keywords.in
 
@@ -19,7 +19,7 @@ allow {
 }
 
 # There are no auto-approval exemptions. Every change needs two approvers other
-# than its author (four-eyes), which VeriDiff enforces whatever this policy says;
+# than its author (four-eyes), which Diffplane enforces whatever this policy says;
 # rules here may only add requirements. The low-risk development and staging
 # exemptions that used to live here were never honoured by the deploy gate and have
 # been removed so the policy and the enforcement agree.
@@ -85,7 +85,7 @@ is_authorized_approver(approver, change) {
 # reported the policy engine as unavailable.
 #
 # Two is the floor for every change: the author plus two other people is what
-# four-eyes means here, and VeriDiff enforces it even if this returns less. Add
+# four-eyes means here, and Diffplane enforces it even if this returns less. Add
 # rules yielding a higher number to raise it for riskier changes. Rules that can
 # match the same input must yield the same number, or OPA fails the whole package.
 default required_approvers = 2

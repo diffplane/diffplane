@@ -2,7 +2,7 @@
 
 ## Overview
 
-VeriDiff now integrates with **GitLab CI/CD** and **GitHub Actions** to provide pre-deployment visibility and approval gates.
+Diffplane now integrates with **GitLab CI/CD** and **GitHub Actions** to provide pre-deployment visibility and approval gates.
 
 ## Quick Setup (5 minutes)
 
@@ -121,9 +121,9 @@ wait-for-approval:
   stage: wait-approval
   script:
     - |
-      # Poll VeriDiff for approval
+      # Poll Diffplane for approval
       while true; do
-        STATUS=$(curl -s "http://veridiff/api/plugins/gitlab_cicd/pipelines?pipeline_id=$CI_PIPELINE_ID" | jq -r '.[0].approval_status')
+        STATUS=$(curl -s "http://diffplane/api/plugins/gitlab_cicd/pipelines?pipeline_id=$CI_PIPELINE_ID" | jq -r '.[0].approval_status')
         
         if [ "$STATUS" = "approved" ]; then
           echo "✅ Approved!"
@@ -170,7 +170,7 @@ jobs:
       - name: Wait for approval
         run: |
           while true; do
-            STATUS=$(curl -s "${{ secrets.VERIDIFF_URL }}/api/plugins/github_actions/runs?run_id=${{ github.run_id }}" | jq -r '.[0].approval_status')
+            STATUS=$(curl -s "${{ secrets.DIFFPLANE_URL }}/api/plugins/github_actions/runs?run_id=${{ github.run_id }}" | jq -r '.[0].approval_status')
             
             if [ "$STATUS" = "approved" ]; then
               echo "✅ Approved!"
@@ -263,15 +263,15 @@ curl -X POST "http://localhost:8080/api/plugins/github_actions/repositories/1/sy
 
 2. **Verify URL is accessible:**
    ```bash
-   curl http://your-veridiff-url/api/plugins/gitlab_cicd/webhook
+   curl http://your-diffplane-url/api/plugins/gitlab_cicd/webhook
    # Should return: {"detail":"Method Not Allowed"}
    # (POST is required, but this confirms URL works)
    ```
 
-3. **Check VeriDiff logs:**
+3. **Check Diffplane logs:**
    ```bash
-   docker logs veridiff-app | grep gitlab_cicd
-   docker logs veridiff-app | grep github_actions
+   docker logs diffplane-app | grep gitlab_cicd
+   docker logs diffplane-app | grep github_actions
    ```
 
 ### Pipeline Not Found
@@ -335,6 +335,6 @@ Full API reference available at:
 ## Support
 
 For issues or questions:
-1. Check logs: `docker logs veridiff-app`
+1. Check logs: `docker logs diffplane-app`
 2. Review documentation in `docs/`
 3. Verify database migrations applied: `psql -l`

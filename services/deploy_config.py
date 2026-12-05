@@ -82,7 +82,7 @@ class TaskSettings(BaseModel):
     taskfile: str = Field("Taskfile.yml", description="Taskfile path in the repository")
     dir: str = Field(".", description="Directory to run in, inside the repository")
     vars: Dict[str, Any] = Field({}, description="Task variables, passed as NAME=value")
-    # Taskfile prompts (`prompt:`) cannot be answered by a deployment. VeriDiff's
+    # Taskfile prompts (`prompt:`) cannot be answered by a deployment. Diffplane's
     # four-eyes approval is the confirmation, so they are answered yes by default.
     assume_yes: bool = True
     target_node_id: Optional[str] = Field(None, description="Receptor node; default node if empty")

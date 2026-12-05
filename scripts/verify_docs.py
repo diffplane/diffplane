@@ -202,9 +202,9 @@ def main():
         # through -- which is how a whole guide came to document /api/receptor/nodes
         # when the real route is /api/plugins/ansible_receptor/nodes.
         bad = []
-        # Only URLs pointing at VeriDiff itself; guides also curl GitLab, Vault and
+        # Only URLs pointing at Diffplane itself; guides also curl GitLab, Vault and
         # ArgoCD, whose APIs are not ours to validate.
-        OWN_HOST = re.compile(r"localhost:8080|127\.0\.0\.1:8080|veridiff[^/\s]*")
+        OWN_HOST = re.compile(r"localhost:8080|127\.0\.0\.1:8080|diffplane[^/\s]*")
         curl_url = re.compile(r'curl[^\n|]*?https?://([^/\s]+)(/api/[A-Za-z0-9_/{}$\-\.]+)')
         for d in docs():
             for m in curl_url.finditer(open(d, encoding="utf-8").read()):

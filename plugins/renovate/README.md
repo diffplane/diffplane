@@ -1,13 +1,13 @@
 # Renovate Dependency Governance Plugin
 
-This plugin integrates Renovate into VeriDiff, enabling automatic tracking, review, and policy-based auto-gating of dependency updates.
+This plugin integrates Renovate into Diffplane, enabling automatic tracking, review, and policy-based auto-gating of dependency updates.
 
 ## How It Works
 
 1.  **Connection Setup**: Operators register Renovate repository connections with optional HMAC signature verification webhook keys.
 2.  **Webhook Updates**: Renovate invokes the `/webhook` endpoint when a new dependency pull request is created or updated.
 3.  **Governance & Compliance Policies**: The incoming dependency update is run against security/compliance checks:
-    *   **OPA Policy (if configured)**: Evaluates the update against OPA policies at `veridiff/renovate`.
+    *   **OPA Policy (if configured)**: Evaluates the update against OPA policies at `diffplane/renovate`.
     *   **Default Fallback**: 
         *   **Patch Bumps**: Automatically approved.
         *   **Minor Bumps**: Flagged as pending operator review.
@@ -30,7 +30,7 @@ Add a generic webhook in your Renovate configuration (or configure a GitHub/GitL
 ```json
 {
   "webhook": {
-    "url": "http://veridiff-server:8080/api/plugins/renovate/webhook",
+    "url": "http://diffplane-server:8080/api/plugins/renovate/webhook",
     "secret": "my-secret-key"
   }
 }

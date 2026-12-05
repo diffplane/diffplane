@@ -1,7 +1,7 @@
 # Pulumi Executor Plugin
 
 This plugin integrates Pulumi stack deployment, execution tracking and health checking
-into VeriDiff.
+into Diffplane.
 
 > **Requires an executor you provide.** `docker-compose.yml` ships no
 > `pulumi-executor` service, so out of the box executor health reports `inactive` and
@@ -10,10 +10,10 @@ into VeriDiff.
 
 ## How It Works
 
-1.  **Executor Registration**: Remote Pulumi executor nodes (runners configured to execute Pulumi actions) register their details (such as host addresses) in VeriDiff's database.
-2.  **Execution Scheduling**: When an operator initiates a deploy or preview command, VeriDiff registers a `PulumiExecution` record and makes a request over HTTP to the target executor node's `/execute` endpoint.
+1.  **Executor Registration**: Remote Pulumi executor nodes (runners configured to execute Pulumi actions) register their details (such as host addresses) in Diffplane's database.
+2.  **Execution Scheduling**: When an operator initiates a deploy or preview command, Diffplane registers a `PulumiExecution` record and makes a request over HTTP to the target executor node's `/execute` endpoint.
 3.  **Command Execution**: The remote executor runs `pulumi preview` (for plan validation), `pulumi up` (for apply/deploy), or `pulumi destroy` (for tear-downs).
-4.  **Reporting**: Logs and exit codes are returned to VeriDiff and stored under the execution log, with an audit log trail recorded.
+4.  **Reporting**: Logs and exit codes are returned to Diffplane and stored under the execution log, with an audit log trail recorded.
 
 ## Endpoints
 

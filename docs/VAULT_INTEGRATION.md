@@ -1,4 +1,4 @@
-# HashiCorp Vault Integration with VeriDiff
+# HashiCorp Vault Integration with Diffplane
 
 ## Overview
 
@@ -6,7 +6,7 @@
 > [Quick Start](SECRETS_MANAGEMENT_QUICKSTART.md)). Vault is no longer started by
 > default; run `docker compose --profile vault up -d vault` to use what follows.
 
-VeriDiff includes a pre-configured HashiCorp Vault instance, behind the `vault` Compose profile. The integration allows you to:
+Diffplane includes a pre-configured HashiCorp Vault instance, behind the `vault` Compose profile. The integration allows you to:
 
 - 🔐 **Store secrets securely** in Vault
 - 🔍 **Discover secret references** in Helm charts and Terraform code
@@ -56,7 +56,7 @@ vault kv list secret/
 vault kv get secret/myapp/db-password
 ```
 
-### 4. Register Vault Backend in VeriDiff
+### 4. Register Vault Backend in Diffplane
 
 ```bash
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
@@ -105,7 +105,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
 │              Docker Compose Stack                    │
 │                                                      │
 │  ┌────────────────┐       ┌──────────────────┐     │
-│  │ VeriDiff│◄──────┤ HashiCorp Vault  │     │
+│  │ Diffplane│◄──────┤ HashiCorp Vault  │     │
 │  │   (FastAPI)    │       │   (Dev Mode)     │     │
 │  │  Port: 8080    │       │   Port: 8200     │     │
 │  └────────────────┘       └──────────────────┘     │
@@ -156,7 +156,7 @@ vault:
 - Enable audit logging
 - Configure auto-unseal
 
-### VeriDiff Configuration
+### Diffplane Configuration
 
 The app service has these Vault-related environment variables:
 
@@ -168,7 +168,7 @@ environment:
   VAULT_NAMESPACE: ""
 ```
 
-These environment variables allow VeriDiff to:
+These environment variables allow Diffplane to:
 - Automatically connect to the Vault instance
 - Use the dev root token for authentication
 - Access secrets in the `secret/` mount point
@@ -177,7 +177,7 @@ These environment variables allow VeriDiff to:
 
 | Service | URL | Credentials |
 |---------|-----|-------------|
-| VeriDiff | http://localhost:8080 | admin / adminpass |
+| Diffplane | http://localhost:8080 | admin / adminpass |
 | Vault UI | http://localhost:8200/ui | Token: `root` |
 | Vault API | http://localhost:8200 | Token: `root` |
 
@@ -301,7 +301,7 @@ spec:
 
 1. **Store secrets in Vault** (manually or via API)
 2. **Reference secrets in IaC** (Helm charts, Terraform)
-3. **Discover references** using VeriDiff
+3. **Discover references** using Diffplane
 4. **Link discovered secrets** to Vault backend
 5. **Rotate secrets** as needed (write-only, no exposure)
 6. **Audit history** via rotation logs
@@ -389,6 +389,6 @@ vault token lookup
 
 ---
 
-**🎉 Vault is now integrated with VeriDiff!**
+**🎉 Vault is now integrated with Diffplane!**
 
 You can manage secrets securely across your infrastructure with complete audit trails and zero secret exposure.

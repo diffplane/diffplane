@@ -1,6 +1,6 @@
 # Tamper-Evident Ledger
 
-How VeriDiff makes the audit log and the compliance attestation ledger trustworthy, what
+How Diffplane makes the audit log and the compliance attestation ledger trustworthy, what
 that does and does not guarantee, and how to operate it.
 
 Before this existed, both claimed properties they did not have. The audit log was
@@ -18,10 +18,10 @@ nothing.
 | **Applies to** | `audit_log`, `compliance_attestations` | `compliance_attestations` |
 | **Answers** | "has this sequence been altered?" | "who attested this, verifiably?" |
 | **Key** | `LEDGER_HMAC_KEY` (symmetric) | `ATTESTATION_SIGNING_KEY` (private) |
-| **Verified by** | VeriDiff, holding the key | anyone, holding only the public key |
+| **Verified by** | Diffplane, holding the key | anyone, holding only the public key |
 
 They are complementary. Chaining detects that *something* changed. A signature
-establishes *who* asserted a sign-off, to someone who does not trust VeriDiff.
+establishes *who* asserted a sign-off, to someone who does not trust Diffplane.
 
 ### Why the chain hash is keyed
 
@@ -170,7 +170,7 @@ independent of the chain: a record can break the chain, fail its signature, or b
 cannot do so invisibly. For prevention, combine with:
 
 ```sql
-REVOKE UPDATE, DELETE ON audit_log FROM veridiff;
+REVOKE UPDATE, DELETE ON audit_log FROM diffplane;
 ```
 
 and ship records to append-only (WORM) storage.

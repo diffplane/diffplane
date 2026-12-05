@@ -1,5 +1,5 @@
 """
-Pulumi Executor Plugin for VeriDiff
+Pulumi Executor Plugin for Diffplane
 
 Integrates Pulumi Executor for infrastructure-as-code stack management.
 """

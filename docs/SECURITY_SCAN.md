@@ -1,6 +1,6 @@
 # Security Scan Plugin
 
-`plugins/security_scan` collects security results for the commits VeriDiff governs
+`plugins/security_scan` collects security results for the commits Diffplane governs
 and compares them with what official sources say is being exploited now. The result
 is **advice, not a veto**: a commit above the usual gets a higher risk score and needs
 an extra approver. Once approved, it deploys.
@@ -43,7 +43,7 @@ version (Trivy, OSV, Snyk, Grype). Findings keep the CWE ids their tool gives, a
 change's Security section lists the weaknesses found (`by_cwe`), so the same weakness
 reported by Veracode and Semgrep reads as one kind of problem.
 
-A Veracode customer can therefore keep Veracode as the scanner and use VeriDiff as the
+A Veracode customer can therefore keep Veracode as the scanner and use Diffplane as the
 gate: run the Pipeline Scan in CI, keep `results.json` as an artifact (or post it to
 `/reports`), and its findings take part in the advice, mitigations and fix deadlines.
 
@@ -172,7 +172,7 @@ someone does.
 
 ## Grace periods
 
-Each severity has a number of days to fix a finding in, counted from when VeriDiff
+Each severity has a number of days to fix a finding in, counted from when Diffplane
 **first saw it in the repository** (any commit, any tool):
 
 | Severity | Default |

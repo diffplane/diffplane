@@ -149,7 +149,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 
 **Using the provided example file:**
 
-VeriDiff includes a sample Helm values file with Vault secrets:
+Diffplane includes a sample Helm values file with Vault secrets:
 
 ```bash
 # Discover secrets from the example file

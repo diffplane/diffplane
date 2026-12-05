@@ -2,7 +2,7 @@
 
 ## Overview
 
-VeriDiff uses Red Hat Receptor for distributed Ansible playbook execution across multiple datacenters and environments. Receptor creates a secure mesh network that allows you to execute automation tasks on remote nodes without direct network connectivity.
+Diffplane uses Red Hat Receptor for distributed Ansible playbook execution across multiple datacenters and environments. Receptor creates a secure mesh network that allows you to execute automation tasks on remote nodes without direct network connectivity.
 
 ## What is Receptor?
 
@@ -17,7 +17,7 @@ Receptor is an overlay network system designed to ease the distribution of work 
 ## Architecture
 
 ```
-VeriDiff (Controller)
+Diffplane (Controller)
         |
         | receptorctl work submit
         |
@@ -216,12 +216,12 @@ creates the `alice` / `bob` / `charlie` users:
 ```bash
 scripts/setup-keycloak.sh
 
-TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/veridiff/protocol/openid-connect/token' \
+TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'username=alice' \
   -d 'password=admin123' \
   -d 'grant_type=password' \
-  -d 'client_id=veridiff-api' | jq -r '.access_token')
+  -d 'client_id=diffplane-api' | jq -r '.access_token')
 
 # then pass -H "Authorization: Bearer $TOKEN" instead of -b cookies.txt
 ```
@@ -388,7 +388,7 @@ sudo iptables -A INPUT -p tcp --dport 8888 -j ACCEPT
 
 ```bash
 # Register the remote receptor node
-curl -X POST http://veridiff.example.com/api/plugins/ansible_receptor/nodes \
+curl -X POST http://diffplane.example.com/api/plugins/ansible_receptor/nodes \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -d '{
@@ -418,7 +418,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: receptor-config
-  namespace: veridiff
+  namespace: diffplane
 data:
   receptor.conf: |
     ---
@@ -452,7 +452,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: receptor-node
-  namespace: veridiff
+  namespace: diffplane
 spec:
   replicas: 1
   selector:
@@ -502,7 +502,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: receptor-node
-  namespace: veridiff
+  namespace: diffplane
 spec:
   type: LoadBalancer
   ports:
@@ -521,7 +521,7 @@ kubectl apply -f receptor-deployment.yaml
 kubectl apply -f receptor-service.yaml
 
 # Get the external IP
-kubectl get svc receptor-node -n veridiff
+kubectl get svc receptor-node -n diffplane
 
 # Register via API (use the external IP)
 curl -X POST http://localhost:8080/api/plugins/ansible_receptor/nodes \
@@ -531,7 +531,7 @@ curl -X POST http://localhost:8080/api/plugins/ansible_receptor/nodes \
     "node_id": "receptor-node-k8s-01",
     "node_name": "Kubernetes Receptor Node",
     "datacenter": "k8s-cluster-01",
-    "address": "receptor-node.veridiff.svc.cluster.local:8888",
+    "address": "receptor-node.diffplane.svc.cluster.local:8888",
     "status": "active",
     "capabilities": ["ansible-playbook", "ansible-runner"],
     "node_metadata": {
@@ -612,9 +612,9 @@ docker compose exec receptor-node-01 receptorctl --socket /tmp/receptor.sock \
   --payload "-i localhost, -e ansible_connection=local /app/ansible/test.yml"
 ```
 
-### Test 4: Deploy via VeriDiff
+### Test 4: Deploy via Diffplane
 
-1. Create a change in VeriDiff
+1. Create a change in Diffplane
 2. Click "Deploy Change" button
 3. Select receptor node: `receptor-node-01`
 4. Select datacenter: `dc1-local`
@@ -625,7 +625,7 @@ docker compose exec receptor-node-01 receptorctl --socket /tmp/receptor.sock \
 
 ### Node Not Reachable
 
-**Problem**: VeriDiff can't connect to receptor node
+**Problem**: Diffplane can't connect to receptor node
 
 **Solutions**:
 ```bash
@@ -803,4 +803,4 @@ Limit who can submit work:
 - [Receptor Documentation](https://receptor.readthedocs.io/)
 - [Ansible Documentation](https://docs.ansible.com/)
 - [Ansible Runner](https://ansible-runner.readthedocs.io/)
-- [VeriDiff API Docs](../README.md)
+- [Diffplane API Docs](../README.md)

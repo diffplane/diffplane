@@ -1,14 +1,14 @@
 # Ansible facts
 
-For every Ansible deployment, VeriDiff records the **complete facts of every host,
+For every Ansible deployment, Diffplane records the **complete facts of every host,
 just before and just after the playbook**. They're kept in a Postgres instance of
 their own. What gets gathered is worked out from **the repository's code at the
-deployed commit**. VeriDiff draws the results as Mermaid graphs: what a deployment
+deployed commit**. Diffplane draws the results as Mermaid graphs: what a deployment
 changed, what reverting it would change, what a release will change in an
 environment it hasn't reached yet, and how each host is cabled (LLDP).
 
 ```
- VeriDiff (executor)                     Receptor node                         facts-db (Postgres)
+ Diffplane (executor)                     Receptor node                         facts-db (Postgres)
  ───────────────────                     ─────────────                         ───────────────────
  fetch archive @ approved commit ──┐
  factplan: read the playbook code  │     before: setup + plan ──┐
@@ -28,14 +28,14 @@ with every deployment, and they have their own retention, backup and access need
 
 **Schema.** The store has its own Alembic history in
 `plugins/ansible_facts/migrations`, with its own version table
-(`facts_alembic_version`). `migrate.py` applies it after VeriDiff's own migrations,
+(`facts_alembic_version`). `migrate.py` applies it after Diffplane's own migrations,
 so the container start migrates both databases. To run it by hand:
 
 ```bash
 alembic -c plugins/ansible_facts/migrations/alembic.ini upgrade head
 ```
 
-**Self-contained.** Nothing in the store joins VeriDiff's tables. When facts are
+**Self-contained.** Nothing in the store joins Diffplane's tables. When facts are
 stored, the deployment's details (change, repository, environment, commit, outcome,
 who and when) are copied into `fact_runs`.
 
@@ -53,7 +53,7 @@ Its health check reports `degraded`.
 
 ## What is gathered: worked out from the code
 
-Before submitting the job, VeriDiff reads the playbook from the archive of the
+Before submitting the job, Diffplane reads the playbook from the archive of the
 approved commit (`plugins/ansible_facts/factplan.py`). It reads the archive the node
 will run, but never extracts or executes anything from it.
 
@@ -139,7 +139,7 @@ of them can fail the capture:
 
 **The after pass also runs when the playbook fails.**
 
-**Size and timing.** `VERIDIFF_FACTS_TIMEOUT` on the node (default 900 s) bounds each
+**Size and timing.** `DIFFPLANE_FACTS_TIMEOUT` on the node (default 900 s) bounds each
 pass. Results come back as framed, gzipped blocks in the job output, and are taken
 out of the logs before the logs are stored.
 
@@ -196,7 +196,7 @@ entity syntax before the UI renders it.
 ## Check runs (`--check --diff`)
 
 A check run is Ansible's own prediction: per host and task, what *would* change,
-with file diffs. Send VeriDiff the **log of `ansible-playbook --check --diff`** and it
+with file diffs. Send Diffplane the **log of `ansible-playbook --check --diff`** and it
 is drawn in the change's **Fact graphs → Check run** view:
 
 - **Nodes.** Each task that would change something, fail, or not reach its host is
@@ -224,15 +224,15 @@ ansible-playbook -i inventory/prod site.yml --check --diff \
 
 ```bash
 curl --data-binary @check.log -H 'Content-Type: text/plain' -H "Authorization: Bearer $TOKEN" \
-     "$VERIDIFF/api/plugins/ansible_facts/changes/REL-42/check-runs/log?environment=prod&commit_sha=$CI_COMMIT_SHA"
+     "$DIFFPLANE/api/plugins/ansible_facts/changes/REL-42/check-runs/log?environment=prod&commit_sha=$CI_COMMIT_SHA"
 ```
 
 **From the UI:** in **Check run**, choose the log file, type the environment, and
 click **Upload**.
 
 `push_check_run.py` uses only the Python standard library. It authenticates with
-`VERIDIFF_TOKEN` (a Keycloak bearer token) or with `VERIDIFF_USER` /
-`VERIDIFF_PASSWORD`, needs an editor, and picks up `CI_COMMIT_SHA` / `CI_JOB_URL`.
+`DIFFPLANE_TOKEN` (a Keycloak bearer token) or with `DIFFPLANE_USER` /
+`DIFFPLANE_PASSWORD`, needs an editor, and picks up `CI_COMMIT_SHA` / `CI_JOB_URL`.
 It also accepts the `json` stdout callback's output
 (`ANSIBLE_STDOUT_CALLBACK=json`) or an ansible-runner artifacts directory. Each
 check run is audited as `plan.ingest` with `plan_type: ansible-check`.

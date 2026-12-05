@@ -4,11 +4,11 @@ flattening them into one value per fact path.
 The Receptor wrapper (examples/ansible/ansible_runner_wrapper.py) gathers facts
 before and after the playbook and prints each pass as a framed block:
 
-    VERIDIFF-FACTS-BEGIN before
+    DIFFPLANE-FACTS-BEGIN before
     <base64 of gzipped JSON, wrapped>
-    VERIDIFF-FACTS-END before
+    DIFFPLANE-FACTS-END before
 
-so nodes need no route back to VeriDiff. The blocks are taken out of the logs
+so nodes need no route back to Diffplane. The blocks are taken out of the logs
 before the logs are stored.
 
 Paths read like Hiera keys: `distribution_version`, `default_ipv4.address`,
@@ -25,7 +25,7 @@ import os
 import re
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-BEGIN, END = "VERIDIFF-FACTS-BEGIN", "VERIDIFF-FACTS-END"
+BEGIN, END = "DIFFPLANE-FACTS-BEGIN", "DIFFPLANE-FACTS-END"
 _BLOCK = re.compile(rf"^{BEGIN} (\w+)[ \t]*\r?\n(.*?)^{END} \1[ \t]*\r?$\n?", re.M | re.S)
 
 # Keys tried, in order, to identify an item in a list of objects.
@@ -48,7 +48,7 @@ DEFAULT_VOLATILE = (
 )
 
 # Ansible bookkeeping, not facts about the host.
-_INTERNAL = {"gather_subset", "module_setup", "veridiff_groups", "veridiff_commands", "veridiff_files"}
+_INTERNAL = {"gather_subset", "module_setup", "diffplane_groups", "diffplane_commands", "diffplane_files"}
 
 
 def _patterns(env_var: str, defaults) -> List[re.Pattern]:
@@ -87,9 +87,9 @@ def split_logs(logs: str) -> Tuple[str, Dict[str, Dict[str, Any]]]:
             raw = base64.b64decode("".join(m.group(2).split()))
             blocks[phase] = json.loads(gzip.decompress(raw))
         except (ValueError, OSError) as e:
-            return f"[veridiff] facts ({phase}) could not be read: {e}\n"
+            return f"[diffplane] facts ({phase}) could not be read: {e}\n"
         hosts = blocks[phase].get("hosts") or {}
-        return f"[veridiff] facts ({phase}) captured for {len(hosts)} host(s)\n"
+        return f"[diffplane] facts ({phase}) captured for {len(hosts)} host(s)\n"
 
     return _BLOCK.sub(take, logs or ""), blocks
 
@@ -205,11 +205,11 @@ def normalize(facts: Dict[str, Any]) -> Dict[str, Any]:
         if key in _INTERNAL or key.startswith("discovered_interpreter_"):
             continue
         out[key[len("ansible_"):] if key.startswith("ansible_") else key] = value
-    commands = facts.get("veridiff_commands")
+    commands = facts.get("diffplane_commands")
     if isinstance(commands, dict) and commands:
         out["commands"] = {name: _command_value(r) for name, r in commands.items()}
-    if "veridiff_files" in facts:
-        out["files"] = _files(facts["veridiff_files"])
+    if "diffplane_files" in facts:
+        out["files"] = _files(facts["diffplane_files"])
     if "packages" in out:
         out["packages"] = _packages(out["packages"])
     if "services" in out:

@@ -1,5 +1,5 @@
 """
-ArgoCD Plugin for VeriDiff
+ArgoCD Plugin for Diffplane
 
 Integrates ArgoCD for GitOps-based continuous delivery.
 Provides application management, sync operations, and repository management.
@@ -288,7 +288,7 @@ class ArgoCDPlugin(BasePlugin):
     name = "argocd"
     version = "1.0.0"
     description = "ArgoCD integration for GitOps-based continuous delivery"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()

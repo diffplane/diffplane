@@ -20,7 +20,7 @@ would fail partway and leave it in an unknown state.
 
 The ansible_facts plugin keeps its facts in a database of its own
 (FACTS_DATABASE_URL), with its own Alembic history in
-plugins/ansible_facts/migrations. It is upgraded after VeriDiff's, when configured.
+plugins/ansible_facts/migrations. It is upgraded after Diffplane's, when configured.
 """
 
 import os

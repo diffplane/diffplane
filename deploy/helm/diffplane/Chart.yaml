@@ -1,14 +1,14 @@
 apiVersion: v2
-name: veridiff
+name: diffplane
 description: Infrastructure change governance control plane
 type: application
 version: 0.4.0
 appVersion: "1.0.0"
-home: https://github.com/pid1-cloud/veridiff
+home: https://github.com/diffplane/diffplane
 sources:
-  - https://github.com/pid1-cloud/veridiff
+  - https://github.com/diffplane/diffplane
 maintainers:
-  - name: VeriDiff
+  - name: Diffplane
 annotations:
   artifacthub.io/license: GPL-3.0-or-later
 keywords:

@@ -2,10 +2,10 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "veridiff.fullname" . }}
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  name: {{ include "diffplane.fullname" . }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
 spec:
   minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
   selector:
-    matchLabels: {{- include "veridiff.selectorLabels" . | nindent 6 }}
+    matchLabels: {{- include "diffplane.selectorLabels" . | nindent 6 }}
 {{- end }}

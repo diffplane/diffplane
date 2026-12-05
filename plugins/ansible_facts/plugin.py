@@ -140,7 +140,7 @@ class AnsibleFactsPlugin(BasePlugin):
     version = "2.0.0"
     description = ("Ansible facts before and after each deployment, in a store of their own: "
                    "Mermaid graphs of applied, planned and revert changes, LLDP topology, Hiera-like hierarchy")
-    author = "VeriDiff"
+    author = "Diffplane"
 
     def setup(self):
         if not facts_db.configured():

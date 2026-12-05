@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('VeriDiff UI Navigation', () => {
+test.describe('Diffplane UI Navigation', () => {
   test('should login and navigate through all sidebar sections without console errors', async ({ page }) => {
     // Collect console errors
     const consoleErrors: string[] = [];

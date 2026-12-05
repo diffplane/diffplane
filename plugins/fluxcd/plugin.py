@@ -1,5 +1,5 @@
 """
-FluxCD Plugin for VeriDiff
+FluxCD Plugin for Diffplane
 
 Integrates FluxCD for GitOps-based delivery tracking and alert ingestion.
 """
@@ -88,7 +88,7 @@ class FluxCDPlugin(BasePlugin):
     
     name = "fluxcd"
     version = "0.1.0"
-    description = "FluxCD GitOps integration for VeriDiff"
+    description = "FluxCD GitOps integration for Diffplane"
     
     def setup(self):
         """Setup routing and configurations"""
@@ -168,7 +168,7 @@ class FluxCDPlugin(BasePlugin):
             """
             audit = AuditLogger(db)
 
-            # Flux has no native signing scheme; VeriDiff expects the forwarder
+            # Flux has no native signing scheme; Diffplane expects the forwarder
             # to send an HMAC-SHA256 of the body in X-Flux-Signature, keyed on
             # FLUX_WEBHOOK_SECRET. FluxConnection carries no per-connection
             # secret column yet, so the environment secret is the only source.

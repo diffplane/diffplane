@@ -1,6 +1,6 @@
 # Third-party licenses
 
-VeriDiff itself is licensed under `GPL-3.0-or-later` (see [LICENSE](LICENSE)).
+Diffplane itself is licensed under `GPL-3.0-or-later` (see [LICENSE](LICENSE)).
 It depends on the third-party packages below, which keep their own licenses.
 None of them is vendored into this repository; they are installed from PyPI or
 npm, or loaded from their upstream locations at runtime.
@@ -62,12 +62,12 @@ were read from the PyPI and npm registry metadata for those versions.
 | mermaid | cdn.jsdelivr.net | MIT |
 | keycloak-js | served by the Keycloak instance | Apache-2.0 |
 
-## Services run alongside VeriDiff
+## Services run alongside Diffplane
 
 The Docker Compose stack and Helm chart also start separate programs, such as
 PostgreSQL, Keycloak, Open Policy Agent, Redis, Argo CD and HashiCorp Vault.
 They run as their own processes, pulled from their own upstream images, and are
-not part of VeriDiff's source; each is distributed under its own license. Note
+not part of Diffplane's source; each is distributed under its own license. Note
 that recent HashiCorp Vault releases are under the Business Source License 1.1,
 which is source-available rather than open source. That does not affect
-VeriDiff's license, because VeriDiff only talks to Vault over its API.
+Diffplane's license, because Diffplane only talks to Vault over its API.

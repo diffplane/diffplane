@@ -1,4 +1,4 @@
-# VeriDiff Quick Start
+# Diffplane Quick Start
 
 From a clean checkout to a working control plane.
 
@@ -69,7 +69,7 @@ Eight services report health: `app`, `db`, `keycloak`, `opa`, `vault`,
 The real `argocd-repo-server` and `argocd-application-controller` sit behind the
 `argocd-real` profile and do not start by default: they were never fully configured
 and the controller exits on startup. The plugin talks to the `argocd-server` mock.
-`redis` is present for those components only — VeriDiff itself does not connect to it.
+`redis` is present for those components only — Diffplane itself does not connect to it.
 
 The authoritative check is the readiness endpoint:
 

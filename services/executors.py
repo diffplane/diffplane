@@ -75,13 +75,13 @@ async def fetch_source(config: Dict[str, Any]) -> bytes:
 
 # --- Ansible and Taskfile via Receptor ---------------------------------------
 
-def _veridiff_vars(deployment, config: Dict[str, Any]) -> Dict[str, str]:
+def _diffplane_vars(deployment, config: Dict[str, Any]) -> Dict[str, str]:
     """What is running, for playbooks and tasks that want to record it."""
     return {
-        "veridiff_change_id": deployment.change_id,
-        "veridiff_deployment_id": deployment.deployment_id,
-        "veridiff_environment": deployment.environment,
-        "veridiff_commit_sha": config["commit_sha"],
+        "diffplane_change_id": deployment.change_id,
+        "diffplane_deployment_id": deployment.deployment_id,
+        "diffplane_environment": deployment.environment,
+        "diffplane_commit_sha": config["commit_sha"],
     }
 
 
@@ -96,7 +96,7 @@ async def run_ansible(deployment, config: Dict[str, Any], db) -> Outcome:
         "inventory": s.get("inventory"),
         "limit": s.get("limit"),
         "requirements": s.get("galaxy_requirements"),
-        "extravars": {**s.get("extra_vars", {}), **_veridiff_vars(deployment, config)},
+        "extravars": {**s.get("extra_vars", {}), **_diffplane_vars(deployment, config)},
         "capture_facts": capture_facts,
         "fact_commands": s.get("fact_commands", DEFAULT_FACT_COMMANDS) if capture_facts else {},
         # "repository": also gather what the playbook's code manages (factplan).
@@ -119,7 +119,7 @@ def _take_facts(deployment, config: Dict[str, Any], db, logs: str, status: Optio
     Facts are a record of the deployment, not part of its outcome: a failure to
     store them is logged and the deployment's result stands."""
     facts_plugin = plugin_registry.get_plugin("ansible_facts")
-    if facts_plugin is None or "VERIDIFF-FACTS-BEGIN" not in (logs or ""):
+    if facts_plugin is None or "DIFFPLANE-FACTS-BEGIN" not in (logs or ""):
         return logs, None
     from plugins.ansible_facts.capture import split_logs
     logs, blocks = split_logs(logs)
@@ -141,8 +141,8 @@ async def run_task(deployment, config: Dict[str, Any], db) -> Outcome:
         "vars": s.get("vars", {}),
         "assume_yes": s.get("assume_yes", True),
         "requirements": s.get("galaxy_requirements"),
-        # Exposed to the task as environment variables (VERIDIFF_COMMIT_SHA, ...).
-        "env": {k.upper(): v for k, v in _veridiff_vars(deployment, config).items()},
+        # Exposed to the task as environment variables (DIFFPLANE_COMMIT_SHA, ...).
+        "env": {k.upper(): v for k, v in _diffplane_vars(deployment, config).items()},
     })
 
 
@@ -166,7 +166,7 @@ async def _run_on_receptor(deployment, config: Dict[str, Any], db, job: Dict[str
                 logger.error("Could not work out the fact plan for %s: %s", deployment.deployment_id, e, exc_info=True)
         # One base64 parameter: Receptor splits runtime parameters on whitespace.
         job_b64 = base64.b64encode(json.dumps(job).encode()).decode()
-        with tempfile.NamedTemporaryFile(prefix="veridiff-src-", suffix=".tar.gz") as f:
+        with tempfile.NamedTemporaryFile(prefix="diffplane-src-", suffix=".tar.gz") as f:
             f.write(archive)
             f.flush()
             job_id = await client.submit_job(

@@ -1,12 +1,12 @@
 """The facts store: a Postgres instance of its own, at FACTS_DATABASE_URL.
 
-Facts are kept apart from VeriDiff's database: they are bulky (thousands of rows
+Facts are kept apart from Diffplane's database: they are bulky (thousands of rows
 per host and deployment), grow with every deployment, and have their own retention,
 backup and access needs. Its schema has its own declarative base and its own Alembic
 history (plugins/ansible_facts/migrations), applied by migrate.py, so nothing here
-enters VeriDiff's metadata or migrations.
+enters Diffplane's metadata or migrations.
 
-Nothing in the store refers to VeriDiff's tables: what is known about a deployment
+Nothing in the store refers to Diffplane's tables: what is known about a deployment
 is copied into fact_runs when its facts are stored.
 """
 

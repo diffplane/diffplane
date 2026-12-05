@@ -1,4 +1,4 @@
-"""VeriDiff application entry point.
+"""Diffplane application entry point.
 
 This module composes the application and nothing else: configuration and logging,
 middleware, the router table, and the startup/shutdown lifecycle. Request handling
@@ -62,7 +62,7 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-app = FastAPI(title="VeriDiff", version="1.0.0")
+app = FastAPI(title="Diffplane", version="1.0.0")
 
 # CORS. Credentialed cross-origin requests require an explicit allowlist: with
 # allow_origins=["*"] Starlette echoes the caller's own Origin whenever the request
@@ -141,7 +141,7 @@ app.include_router(compliance.router, prefix=compliance.LEGACY_PREFIX, include_i
 
 
 async def _startup() -> None:
-    logger.info(f"Starting VeriDiff (auth_mode={settings.auth_mode}, log_level={_log_level_name})")
+    logger.info(f"Starting Diffplane (auth_mode={settings.auth_mode}, log_level={_log_level_name})")
     logger.info(f"Database: {redact_dsn(database_url)}")
     logger.info(f"Available users: {', '.join(basic_users.keys())}")
     if not settings.cookie_secure:
@@ -189,7 +189,7 @@ async def lifespan(_app: FastAPI):
                 plugin.shutdown()
             except Exception as e:
                 logger.error(f"Error shutting down plugin {plugin_name}: {e}")
-        logger.info("VeriDiff shutdown complete")
+        logger.info("Diffplane shutdown complete")
 
 
 app.router.lifespan_context = lifespan

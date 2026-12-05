@@ -1,6 +1,6 @@
 # OPA Policy Engine Integration
 
-This guide shows how to integrate Open Policy Agent (OPA) with VeriDiff for policy-based change governance.
+This guide shows how to integrate Open Policy Agent (OPA) with Diffplane for policy-based change governance.
 
 ## Overview
 
@@ -49,7 +49,7 @@ curl -X PUT http://localhost:8181/v1/data/freeze_periods \
   -d '["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"]'
 ```
 
-### 4. Configure VeriDiff
+### 4. Configure Diffplane
 
 ```bash
 export OPA_SERVER=http://localhost:8181
@@ -72,7 +72,7 @@ Location: `policies/change_approval.rego`
 
 ```bash
 # Check if change requires approval
-curl -X POST http://localhost:8181/v1/data/veridiff/approval/requires_approval \
+curl -X POST http://localhost:8181/v1/data/diffplane/approval/requires_approval \
   -d '{
     "input": {
       "change": {
@@ -94,7 +94,7 @@ curl -X POST http://localhost:8181/v1/data/veridiff/approval/requires_approval \
 **Check if approver is authorized:**
 
 ```bash
-curl -X POST http://localhost:8181/v1/data/veridiff/approval/allow \
+curl -X POST http://localhost:8181/v1/data/diffplane/approval/allow \
   -d '{
     "input": {
       "change": {
@@ -132,7 +132,7 @@ Location: `policies/risk_assessment.rego`
 **Test risk assessment:**
 
 ```bash
-curl -X POST http://localhost:8181/v1/data/veridiff/risk \
+curl -X POST http://localhost:8181/v1/data/diffplane/risk \
   -d '{
     "input": {
       "change": {
@@ -183,7 +183,7 @@ Location: `policies/deployment_window.rego`
 
 ```bash
 # Check if deployment is allowed now
-curl -X POST http://localhost:8181/v1/data/veridiff/deployment_window/allow \
+curl -X POST http://localhost:8181/v1/data/diffplane/deployment_window/allow \
   -d '{
     "input": {
       "deployment": {
@@ -197,7 +197,7 @@ curl -X POST http://localhost:8181/v1/data/veridiff/deployment_window/allow \
 # Result: { "result": true } (Wednesday at 2:30 PM UTC)
 ```
 
-## Integration with VeriDiff
+## Integration with Diffplane
 
 ### Using OPA Client
 
@@ -270,7 +270,7 @@ async def evaluate_change_policy(
 ### Example: Team-Specific Approval
 
 ```rego
-package veridiff.approval
+package diffplane.approval
 
 # Team-specific approval requirements
 is_authorized_approver(approver, change) {
@@ -299,7 +299,7 @@ curl -X PUT http://localhost:8181/v1/data/teams \
 ### Example: Resource-Specific Rules
 
 ```rego
-package veridiff.risk
+package diffplane.risk
 
 # Extra risk for specific resource types
 resource_specific_risk = risk {
@@ -324,7 +324,7 @@ OPA's convention is a `_test.rego` suffix and rules named `test_*`, run with
 `opa test policies/`:
 
 ```rego
-package veridiff.approval
+package diffplane.approval
 
 test_low_risk_dev_auto_approved {
     requires_approval with input as {

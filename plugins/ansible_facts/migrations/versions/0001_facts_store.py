@@ -1,6 +1,6 @@
 """facts store: runs, snapshots, values and the views over them
 
-fact_runs: deployments whose facts were captured (copied from VeriDiff).
+fact_runs: deployments whose facts were captured (copied from Diffplane).
 fact_snapshots: one host's complete facts, before or after one deployment.
 fact_values: every leaf of a snapshot, one row per fact path.
 

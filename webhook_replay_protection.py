@@ -1,10 +1,10 @@
 """
-Webhook Replay Protection for VeriDiff
+Webhook Replay Protection for Diffplane
 
 Prevents duplicate webhook event processing using nonce tracking and timestamp validation.
 Implements idempotency for GitLab, ArgoCD, and other webhook sources.
 
-Author: VeriDiff
+Author: Diffplane
 """
 
 import hashlib

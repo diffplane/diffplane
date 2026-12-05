@@ -15,7 +15,7 @@ from .db import FactsBase
 
 
 class FactRun(FactsBase):
-    """One deployment whose facts were captured, as VeriDiff knew it then."""
+    """One deployment whose facts were captured, as Diffplane knew it then."""
     __tablename__ = "fact_runs"
 
     deployment_id = Column(String, primary_key=True)

@@ -12,7 +12,7 @@ terraform {
 
 # Simple example: Create a local file
 resource "local_file" "example" {
-  content  = "Hello from VeriDiff Terraform Executor!"
+  content  = "Hello from Diffplane Terraform Executor!"
   filename = "${path.module}/hello.txt"
 }
 

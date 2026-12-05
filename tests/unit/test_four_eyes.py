@@ -114,7 +114,7 @@ class _FakeDB:
         self.mappings = mappings
 
     def query(self, model):
-        return _FakeQuery([SimpleNamespace(external_username=k, veridiff_username=v)
+        return _FakeQuery([SimpleNamespace(external_username=k, diffplane_username=v)
                            for k, v in self.mappings.items()])
 
 

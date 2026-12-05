@@ -1,4 +1,4 @@
-# Contributing to VeriDiff
+# Contributing to Diffplane
 
 Thanks for taking the time. Bug reports, documentation fixes, new plugins and
 policy examples are all welcome.
@@ -12,7 +12,7 @@ policy examples are all welcome.
 * **Security vulnerabilities:** do **not** open a public issue. Follow
   [SECURITY.md](SECURITY.md).
 * **First contribution?** Look for issues labelled
-  [`good first issue`](https://github.com/pid1-cloud/veridiff/labels/good%20first%20issue).
+  [`good first issue`](https://github.com/diffplane/diffplane/labels/good%20first%20issue).
 
 ## Development setup
 
@@ -34,7 +34,7 @@ You need Python 3.11, 3.12 or 3.13 and a PostgreSQL 14+ database.
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 
-export DATABASE_URL=postgresql://veridiff:veridiff@localhost:5432/veridiff
+export DATABASE_URL=postgresql://diffplane:diffplane@localhost:5432/diffplane
 export SESSION_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))")
 export COOKIE_SECURE=false
 python migrate.py
@@ -88,7 +88,7 @@ Run autogenerate against a database built from the baseline; see
 
 ## Licence of contributions
 
-VeriDiff is licensed under GPL-3.0-or-later. By submitting a contribution you agree
+Diffplane is licensed under GPL-3.0-or-later. By submitting a contribution you agree
 that it is licensed under the same terms.
 
 ## Conduct

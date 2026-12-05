@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.source="https://github.com/pid1-cloud/veridiff"
+      org.opencontainers.image.source="https://github.com/diffplane/diffplane"
 
 WORKDIR /app
 
@@ -28,9 +28,9 @@ COPY . .
 # the owner of that directory on the host or the write is denied. Defaults to
 # 1000, the usual first non-root uid on Linux.
 ARG APP_UID=1000
-RUN useradd --create-home --uid ${APP_UID} veridiff \
-    && chown -R veridiff:veridiff /app
-USER veridiff
+RUN useradd --create-home --uid ${APP_UID} diffplane \
+    && chown -R diffplane:diffplane /app
+USER diffplane
 
 EXPOSE 8080
 

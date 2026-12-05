@@ -17,8 +17,8 @@
     --color-text-muted: #64748b;
 
     /* Primary/accent colors matching the shield logo */
-    --color-brand: #2378c2;          /* VeriDiff blue: title and logo tile (web/icon.svg) */
-    --color-primary: #1d64a8;        /* VeriDiff blue: the one accent colour */
+    --color-brand: #2378c2;          /* Diffplane blue: title and logo tile (web/icon.svg) */
+    --color-primary: #1d64a8;        /* Diffplane blue: the one accent colour */
     --color-primary-hover: #17528b;
     --color-primary-light: rgba(29, 100, 168, 0.09);
     --color-accent: #7c3aed;         /* Purple */

@@ -1,6 +1,6 @@
-"""Links between VCS accounts and VeriDiff users (core.models.VcsIdentity).
+"""Links between VCS accounts and Diffplane users (core.models.VcsIdentity).
 
-Used by four-eyes on synced changes: a GitLab username matches the VeriDiff user
+Used by four-eyes on synced changes: a GitLab username matches the Diffplane user
 of the same name unless mapped here. Changing a mapping changes who may approve,
 so it is admin-only and audited.
 """
@@ -23,9 +23,9 @@ router = APIRouter(tags=["identities"])
 class IdentityInput(BaseModel):
     platform: str = "gitlab"
     external_username: str
-    veridiff_username: str
+    diffplane_username: str
 
-    @field_validator("platform", "external_username", "veridiff_username")
+    @field_validator("platform", "external_username", "diffplane_username")
     @classmethod
     def not_blank(cls, v: str) -> str:
         v = v.strip()
@@ -36,7 +36,7 @@ class IdentityInput(BaseModel):
 
 def _summary(row: VcsIdentity) -> Dict:
     return {"id": row.id, "platform": row.platform, "external_username": row.external_username,
-            "veridiff_username": row.veridiff_username, "created_by": row.created_by,
+            "diffplane_username": row.diffplane_username, "created_by": row.created_by,
             "created_at": row.created_at}
 
 
@@ -53,16 +53,16 @@ async def save_identity(
     user: Dict = Depends(require_role("admin")),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Map a VCS username to a VeriDiff user (replacing any existing mapping)."""
+    """Map a VCS username to a Diffplane user (replacing any existing mapping)."""
     row = db.query(VcsIdentity).filter(
         VcsIdentity.platform == data.platform,
         VcsIdentity.external_username == data.external_username,
     ).first()
-    previous = row.veridiff_username if row else None
+    previous = row.diffplane_username if row else None
     if row is None:
         row = VcsIdentity(platform=data.platform, external_username=data.external_username)
         db.add(row)
-    row.veridiff_username = data.veridiff_username
+    row.diffplane_username = data.diffplane_username
     row.created_by = user["username"]
     db.commit()
     db.refresh(row)
@@ -72,7 +72,7 @@ async def save_identity(
         actor_role=user["role"],
         resource_type="vcs_identity",
         resource_id=f"{row.platform}:{row.external_username}",
-        details={"veridiff_username": row.veridiff_username, "previous": previous},
+        details={"diffplane_username": row.diffplane_username, "previous": previous},
     )
     return _summary(row)
 
@@ -96,6 +96,6 @@ async def delete_identity(
         actor_role=user["role"],
         resource_type="vcs_identity",
         resource_id=f"{summary['platform']}:{summary['external_username']}",
-        details={"deleted": summary["veridiff_username"]},
+        details={"deleted": summary["diffplane_username"]},
     )
     return None

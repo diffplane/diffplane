@@ -1,7 +1,7 @@
 # Secret scanning for this repository: gitleaks' default rules, minus the
 # documented placeholders and fixed local-development values listed below.
 # Add to this list only values that are public on purpose, with a comment.
-title = "VeriDiff gitleaks config"
+title = "Diffplane gitleaks config"
 
 [extend]
 useDefault = true

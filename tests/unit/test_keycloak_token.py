@@ -11,8 +11,8 @@ from jwt.algorithms import RSAAlgorithm
 from core import security
 from core.settings import settings
 
-ISSUER = "https://sso.example.test/realms/veridiff"
-CLIENT = "veridiff"
+ISSUER = "https://sso.example.test/realms/diffplane"
+CLIENT = "diffplane"
 
 
 def _keypair(kid):
@@ -61,7 +61,7 @@ def test_client_role_counts(realm):
 
 @pytest.mark.parametrize("overrides", [
     {"exp": int(time.time()) - 10},
-    {"iss": "https://evil.example.test/realms/veridiff"},
+    {"iss": "https://evil.example.test/realms/diffplane"},
     {"aud": "some-other-client"},
     {"exp": None},
     {"iss": None},

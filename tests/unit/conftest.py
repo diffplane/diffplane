@@ -10,7 +10,7 @@ import os
 import sys
 
 os.environ.setdefault("SESSION_SECRET", "unit-test-session-secret")
-os.environ.setdefault("DATABASE_URL", "postgresql://veridiff:veridiff@localhost:5432/veridiff")
+os.environ.setdefault("DATABASE_URL", "postgresql://diffplane:diffplane@localhost:5432/diffplane")
 os.environ.setdefault("WEBHOOK_REQUIRE_SIGNATURE", "true")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))

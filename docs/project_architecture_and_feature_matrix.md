@@ -1,4 +1,4 @@
-# VeriDiff — Architecture & Feature Matrix
+# Diffplane — Architecture & Feature Matrix
 
 Reflects the code as it stands. Where something is partially implemented or absent,
 it says so; this document is meant to be trustworthy about gaps rather than
@@ -184,7 +184,7 @@ Schema is managed by **Alembic** (`alembic/versions/`). Plugin tables are ordina
 ORM models on the shared `Base`, so autogenerate covers them along with everything
 else; plugins no longer ship their own SQL.
 
-`alembic/env.py` restricts comparison to tables VeriDiff declares. That restriction is
+`alembic/env.py` restricts comparison to tables Diffplane declares. That restriction is
 not optional: Keycloak shares this database, and without it autogenerate would emit
 DROP statements for its ~89 tables. It also refuses to run at all if any plugin fails
 to import, since a missing plugin's tables would otherwise look extraneous.
@@ -195,8 +195,8 @@ baseline). The superseded SQL is archived under `migrations/legacy/` with notes 
 transition.
 
 > **Keycloak shares this database.** `docker-compose.yml` points `KC_DB_URL` at the same
-> `veridiff` database, so of the ~125 tables in the `public` schema only ~36 are
-> VeriDiff's; the rest are Keycloak's. Nothing separates them by schema or role. Queries
+> `diffplane` database, so of the ~125 tables in the `public` schema only ~36 are
+> Diffplane's; the rest are Keycloak's. Nothing separates them by schema or role. Queries
 > that enumerate tables, and any backup or retention policy, need to account for that.
 
 
@@ -224,7 +224,7 @@ transition.
 | ~~Two migration systems~~ | Resolved. Consolidated onto Alembic; the per-plugin SQL runner is removed and the legacy SQL archived. |
 | ~~No durable job queue~~ | Resolved. The `deployments` table is the queue; workers claim with `SELECT ... FOR UPDATE SKIP LOCKED`, hold a heartbeat lease, and reclaim **and resume** work from a dead worker by attaching to its existing Receptor job. This also lifted the single-replica cap. |
 | Frontend has no build step | 2.5k lines of global-scope `app.js` wired to `onclick` attributes. Output is escaped, but there is no module system or bundler. |
-| ~~Helm chart is minimal~~ | Resolved. Probes, resources, non-root + read-only-root securityContext, ServiceAccount, Ingress, a pre-install/pre-upgrade migration hook that works on a first install, an optional standalone worker Deployment, and every environment variable the app reads. Guards refuse to render an unsafe configuration. See [deploy/helm/veridiff/README.md](../deploy/helm/veridiff/README.md). |
+| ~~Helm chart is minimal~~ | Resolved. Probes, resources, non-root + read-only-root securityContext, ServiceAccount, Ingress, a pre-install/pre-upgrade migration hook that works on a first install, an optional standalone worker Deployment, and every environment variable the app reads. Guards refuse to render an unsafe configuration. See [deploy/helm/diffplane/README.md](../deploy/helm/diffplane/README.md). |
 | Change history is not modelled | `status` is overwritten in place; transitions are only recoverable from the audit log. |
 | ~~No `author` on a change~~ | Resolved. The author is always the submitter and cannot be changed (ORM check and database trigger). Every change needs two approvers other than its author. |
 | Redis is unused by the app | It backs `argocd-repo-server` only. |
@@ -251,7 +251,7 @@ curl -s localhost:8080/openapi.json | python3 -c "import json,sys; print('\n'.jo
 curl -s localhost:8080/api/health/ready | python3 -m json.tool
 
 # Applied migrations
-docker compose exec -T db psql -U veridiff -d veridiff -c "SELECT filename, applied_at FROM schema_migrations ORDER BY filename;"
+docker compose exec -T db psql -U diffplane -d diffplane -c "SELECT filename, applied_at FROM schema_migrations ORDER BY filename;"
 
 # No plugin imports the application
 grep -rn "from main import" plugins/*/plugin.py

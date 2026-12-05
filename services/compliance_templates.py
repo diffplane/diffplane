@@ -2,7 +2,7 @@
 
 Built-in formats are Markdown files in templates/compliance; admins can add their
 own, kept in the database. Every format is filled from the same values: a
-placeholder such as [CHANGE_ID] is replaced by what VeriDiff has on record. A
+placeholder such as [CHANGE_ID] is replaced by what Diffplane has on record. A
 repository can name the format its release notes are generated in by default.
 """
 
@@ -47,7 +47,7 @@ BUILTIN: Dict[str, Dict[str, str]] = {
 
 # What each placeholder is filled with (services.release_notes.build_content).
 PLACEHOLDERS: Dict[str, str] = {
-    "CHANGE_ID": "VeriDiff change ID",
+    "CHANGE_ID": "Diffplane change ID",
     "DATE": "Date the notes are generated (UTC)",
     "ENVIRONMENT": "Target environment(s)",
     "REQUESTER": "Author of the change",

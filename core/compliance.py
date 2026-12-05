@@ -1,7 +1,7 @@
 """Compliance controls, evidence and the signed attestation ledger.
 
 This was the `attestation_ledged_soc2` plugin. It moved into core because it is the
-place every other part of VeriDiff files evidence: a drift detector, an access review
+place every other part of Diffplane files evidence: a drift detector, an access review
 or a scan gate needs somewhere to submit to, and if that store lived in an optional
 plugin, disabling the plugin would silently break all of them.
 

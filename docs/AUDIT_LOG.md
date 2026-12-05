@@ -4,7 +4,7 @@ Comprehensive audit logging for compliance, security, and troubleshooting.
 
 ## Overview
 
-VeriDiff's audit log system tracks:
+Diffplane's audit log system tracks:
 - All user actions (create, read, update, delete)
 - Authentication events (login, logout, failures)
 - Policy evaluations and decisions
@@ -198,7 +198,7 @@ audit_logger.log_success(
     resource_type="change",
     resource_id="CHG-001",
     details={
-        "policy": "veridiff.approval",
+        "policy": "diffplane.approval",
         "decision": "requires_approval",
         "required_approvers": 2
     }

@@ -1,7 +1,7 @@
 """
 ArgoCD Plugin
 
-ArgoCD GitOps integration for VeriDiff
+ArgoCD GitOps integration for Diffplane
 """
 from .plugin import ArgoCDPlugin, plugin_class
 

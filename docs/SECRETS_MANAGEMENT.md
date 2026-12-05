@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Secrets Management plugin provides a critical security layer for VeriDiff by:
+The Secrets Management plugin provides a critical security layer for Diffplane by:
 
 1. **Discovering secret references** in Helm charts and Terraform code
 2. **Managing secrets** in AWS Secrets Manager (also supported: Vault, Azure, GCP)
@@ -23,7 +23,7 @@ The Secrets Management plugin provides a critical security layer for VeriDiff by
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                   VeriDiff                           │
+│                   Diffplane                           │
 │                                                             │
 │  ┌────────────────────────────────────────────────────┐    │
 │  │         Secret Discovery Engine                    │    │
@@ -105,7 +105,7 @@ pip install google-cloud-secret-manager
 ### Database Migration
 
 ```bash
-psql -U postgres -d veridiff < migrations/009_secrets_manager.sql
+psql -U postgres -d diffplane < migrations/009_secrets_manager.sql
 ```
 
 ## Usage
@@ -534,7 +534,7 @@ ORDER BY sr.rotated_at DESC;
 
 ```bash
 # Cron job for monthly rotation
-0 0 1 * * curl -X POST http://veridiff/api/plugins/secrets_manager/rotate-bulk \
+0 0 1 * * curl -X POST http://diffplane/api/plugins/secrets_manager/rotate-bulk \
   -d '{"backend_id": 1, "secret_paths": ["secret/data/prod/*"]}'
 ```
 
@@ -681,7 +681,7 @@ GROUP BY secret_type, secret_path, source_type;
 
 ```bash
 # Alert on failed rotations
-FAILED_COUNT=$(curl -s "http://veridiff/api/plugins/secrets_manager/rotations?success=false&limit=10" | jq 'length')
+FAILED_COUNT=$(curl -s "http://diffplane/api/plugins/secrets_manager/rotations?success=false&limit=10" | jq 'length')
 
 if [ "$FAILED_COUNT" -gt 0 ]; then
   echo "ALERT: $FAILED_COUNT failed secret rotations"

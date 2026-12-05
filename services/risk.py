@@ -1,7 +1,7 @@
 """Risk assessment of a change, with the reasons behind the score.
 
 The score comes from the policy engine (policies/risk_assessment.rego, package
-veridiff.risk): the sum of the *_risk terms below. Evaluating the whole package
+diffplane.risk): the sum of the *_risk terms below. Evaluating the whole package
 returns each term too, so a score can be explained term by term instead of shown
 as a bare number.
 """
@@ -81,7 +81,7 @@ async def assess(change) -> Optional[Dict[str, Any]]:
     if client is None:
         return None
     change_input = core_policy.risk_input_for_change(change)
-    result = await client.evaluate_policy("veridiff.risk", {"change": change_input})
+    result = await client.evaluate_policy("diffplane.risk", {"change": change_input})
     score = int(result.get("risk_score") or 0)
     level = result.get("risk_level")
     if not level or level == "unknown":

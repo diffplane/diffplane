@@ -16,13 +16,13 @@ exists, so it is used directly.
 migrate.py distinguishes a fresh database, a pre-Alembic one (stamped, not rebuilt)
 and one already on Alembic.
 */}}
-{{- $migrateName := printf "%s-migrate" (include "veridiff.fullname" .) }}
+{{- $migrateName := printf "%s-migrate" (include "diffplane.fullname" .) }}
 {{- $secretName := .Values.existingSecret | default $migrateName }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ $migrateName }}
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-10"
@@ -37,7 +37,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: {{ $migrateName }}
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-10"
@@ -53,7 +53,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: {{ $migrateName }}
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-5"
@@ -62,7 +62,7 @@ spec:
   backoffLimit: {{ .Values.migrations.backoffLimit }}
   template:
     metadata:
-      labels: {{- include "veridiff.componentSelectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+      labels: {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
     spec:
       restartPolicy: Never
       {{- /* The default ServiceAccount: the chart's own does not exist yet on first install. */}}
@@ -77,7 +77,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
           command: ["python", "migrate.py"]
-          {{- include "veridiff.envFrom" (dict "ctx" . "configName" $migrateName "secretName" $secretName) | nindent 10 }}
+          {{- include "diffplane.envFrom" (dict "ctx" . "configName" $migrateName "secretName" $secretName) | nindent 10 }}
           resources: {{- toYaml .Values.migrations.resources | nindent 12 }}
           volumeMounts:
             - name: tmp

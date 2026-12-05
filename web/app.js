@@ -1,4 +1,4 @@
-// VeriDiff - Simple application logic
+// Diffplane - Simple application logic
 
 // Performance tracking - Mark when script starts executing
 performance.mark('script-start');
@@ -298,7 +298,7 @@ async function openRiskModal(changeId) {
         <h3 style="margin:16px 0 6px;">How the score is made</h3>
         <table style="width:100%; border-collapse:collapse; font-size:0.85rem;"><tbody>${components}</tbody></table>
         ${r.recommendations.length ? `<h3 style="margin:16px 0 6px;">Recommendations</h3><ul style="margin:0 0 0 18px;">${r.recommendations.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-        <p class="text-muted" style="font-size:0.8rem; margin-top:16px;">Assessed just now by the policy engine (${esc(r.policy)}, package veridiff.risk). Inputs: environment <code>${esc(r.input.environment)}</code>, ${esc((r.input.resources_affected || []).length)} resource(s) listed, plan summary ${esc(['add', 'change', 'destroy', 'replace'].map(k => `${k} ${(r.input.plan_summary[k] || []).length}`).join(', '))}.</p>`;
+        <p class="text-muted" style="font-size:0.8rem; margin-top:16px;">Assessed just now by the policy engine (${esc(r.policy)}, package diffplane.risk). Inputs: environment <code>${esc(r.input.environment)}</code>, ${esc((r.input.resources_affected || []).length)} resource(s) listed, plan summary ${esc(['add', 'change', 'destroy', 'replace'].map(k => `${k} ${(r.input.plan_summary[k] || []).length}`).join(', '))}.</p>`;
     loadChanges();  // the stored score may have been refreshed
 }
 
@@ -321,7 +321,7 @@ function utcDate(value) {
 // Last release sync result (GET/POST /api/plugins/gitlab_cicd/release-sync).
 let lastReleaseSync = null;
 // Per viewer: {repo: open?} for sections opened or closed by hand.
-const REPO_GROUPS_KEY = 'veridiff.repoGroups';
+const REPO_GROUPS_KEY = 'diffplane.repoGroups';
 
 function changeRepo(change) {
     return isReleaseChange(change) ? change.payload.project_path : (change.repository || 'Unknown repository');
@@ -1102,7 +1102,7 @@ function showChangeDetails(changeId, focus = null) {
         currentChangeCommit = approvals ? approvals.commit_sha : null;
         if (approvals) {
             // approvals.authors: the recorded author plus, for release Changes, the
-            // VeriDiff users of the merged MRs' authors. None of them may approve.
+            // Diffplane users of the merged MRs' authors. None of them may approve.
             isAuthor = (approvals.authors || [approvals.author]).includes(currentUsername);
             const releaseAuthors = isReleaseChange(change) ? (change.payload.authors || []) : null;
             const done = approvals.approvals_collected;
@@ -1621,13 +1621,13 @@ function applyTheme(theme) {
         btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
     }
     // Pages drawn with the theme's colours (plugin diagrams) redraw on this.
-    document.dispatchEvent(new CustomEvent('veridiff:theme', { detail: { theme: dark ? 'dark' : 'light' } }));
+    document.dispatchEvent(new CustomEvent('diffplane:theme', { detail: { theme: dark ? 'dark' : 'light' } }));
 }
 
 function toggleTheme() {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     applyTheme(next);
-    try { localStorage.setItem('veridiff-theme', next); } catch (e) {}
+    try { localStorage.setItem('diffplane-theme', next); } catch (e) {}
 }
 
 // --- Resizable sidebar ---------------------------------------------------------------
@@ -1641,7 +1641,7 @@ function setSidebarWidth(px, save = true) {
     if (sidebar) sidebar.classList.toggle('compact', w < SIDEBAR_COMPACT);
     const handle = document.getElementById('sidebar-resizer');
     if (handle) handle.setAttribute('aria-valuenow', String(w));
-    if (save) { try { localStorage.setItem('veridiff-sidebar-width', String(w)); } catch (e) {} }
+    if (save) { try { localStorage.setItem('diffplane-sidebar-width', String(w)); } catch (e) {} }
 }
 
 function setupSidebarResizer() {
@@ -2915,7 +2915,7 @@ async function deleteDeployConfig(id) {
     await loadDeployConfigs();
 }
 
-// --- GitLab user -> VeriDiff user mapping (four-eyes on release Changes) ------
+// --- GitLab user -> Diffplane user mapping (four-eyes on release Changes) ------
 
 async function loadIdentityLinks() {
     const container = document.getElementById('identity-links-container');
@@ -2923,19 +2923,19 @@ async function loadIdentityLinks() {
     const response = await fetch('/api/vcs-identities');
     const rows = response.ok ? await response.json() : [];
     container.innerHTML = `
-        <p style="color:var(--text-muted); margin-top:0;">Authors of MRs merged into a release may not approve it. A GitLab username matches the VeriDiff user with the same name; map it here when they differ.</p>
+        <p style="color:var(--text-muted); margin-top:0;">Authors of MRs merged into a release may not approve it. A GitLab username matches the Diffplane user with the same name; map it here when they differ.</p>
         ${rows.length ? `<table style="width:100%; border-collapse:collapse; font-size:0.85rem; margin-bottom:12px;">
             <thead><tr style="border-bottom:1px solid var(--border);">
-                <th style="padding:6px; text-align:left;">GitLab user</th><th style="padding:6px; text-align:left;">VeriDiff user</th><th></th></tr></thead>
+                <th style="padding:6px; text-align:left;">GitLab user</th><th style="padding:6px; text-align:left;">Diffplane user</th><th></th></tr></thead>
             <tbody>${rows.map(r => `<tr style="border-bottom:1px solid var(--border);">
                 <td style="padding:6px; font-family:monospace;">${esc(r.external_username)}</td>
-                <td style="padding:6px; font-family:monospace;">${esc(r.veridiff_username)}</td>
+                <td style="padding:6px; font-family:monospace;">${esc(r.diffplane_username)}</td>
                 <td style="padding:6px; text-align:right;">${currentUserRole === 'admin' ? `<button class="btn-secondary" style="padding:2px 6px; font-size:0.75rem; color:#dc2626; border-color:#dc2626;" onclick="deleteIdentityLink(${esc(r.id)})">Remove</button>` : ''}</td>
             </tr>`).join('')}</tbody></table>` : '<p style="color:var(--text-muted);">No mappings.</p>'}
         ${currentUserRole !== 'admin' ? '' : `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <input type="text" id="identity-gitlab" placeholder="GitLab username" style="flex:1; min-width:160px;">
             <span>→</span>
-            <input type="text" id="identity-veridiff" placeholder="VeriDiff username" style="flex:1; min-width:160px;">
+            <input type="text" id="identity-diffplane" placeholder="Diffplane username" style="flex:1; min-width:160px;">
             <button class="btn-primary-small" onclick="saveIdentityLink()">Map</button>
         </div>
         <div id="identity-error" style="color:#dc2626; font-size:0.85rem; margin-top:6px;"></div>`}`;
@@ -2943,11 +2943,11 @@ async function loadIdentityLinks() {
 
 async function saveIdentityLink() {
     const external_username = document.getElementById('identity-gitlab').value.trim();
-    const veridiff_username = document.getElementById('identity-veridiff').value.trim();
+    const diffplane_username = document.getElementById('identity-diffplane').value.trim();
     const response = await fetch('/api/vcs-identities', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: 'gitlab', external_username, veridiff_username })
+        body: JSON.stringify({ platform: 'gitlab', external_username, diffplane_username })
     });
     if (!response.ok) {
         const err = await response.json().catch(() => ({}));
@@ -3276,7 +3276,7 @@ async function loadNotificationsConfig() {
             document.getElementById('smtp-port').value = data.smtp_port;
             document.getElementById('smtp-user').value = data.smtp_user || '';
             document.getElementById('smtp-password').value = data.smtp_password || '';
-            document.getElementById('email-from').value = data.email_from || 'veridiff@example.com';
+            document.getElementById('email-from').value = data.email_from || 'diffplane@example.com';
             document.getElementById('email-to').value = data.email_to || '';
             document.getElementById('smtp-use-tls').checked = data.smtp_use_tls;
             document.getElementById('email-enabled').checked = data.email_enabled;
@@ -3307,7 +3307,7 @@ async function saveNotificationsConfig() {
         smtp_port: parseInt(document.getElementById('smtp-port').value) || 587,
         smtp_user: document.getElementById('smtp-user').value.trim() || null,
         smtp_password: document.getElementById('smtp-password').value.trim() || null,
-        email_from: document.getElementById('email-from').value.trim() || 'veridiff@example.com',
+        email_from: document.getElementById('email-from').value.trim() || 'diffplane@example.com',
         email_to: document.getElementById('email-to').value.trim() || null,
         smtp_use_tls: document.getElementById('smtp-use-tls').checked,
         email_enabled: document.getElementById('email-enabled').checked
@@ -4155,7 +4155,7 @@ function renderReleaseNotesSignoff() {
     const picker = `
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 10px;">
             <span>Signing as <strong>${esc(me.name || me.username || 'unknown')}</strong>${me.name && me.name !== me.username ? ` <span class="approval-detail">(${esc(me.username)})</span>` : ''}
-                <span class="approval-detail">· VeriDiff role: ${esc(me.role || 'unknown')}</span></span>
+                <span class="approval-detail">· Diffplane role: ${esc(me.role || 'unknown')}</span></span>
             ${open.length ? `<label for="${roleSelect}" class="approval-detail" style="margin-left:8px;">Sign-off role</label>
             <select id="${roleSelect}" class="filter-select">${options}</select>
             <button class="btn-primary btn-sm" ${blocker ? 'disabled' : ''} onclick="signReleaseNotes(document.getElementById('${roleSelect}').value, this)">Sign with security key</button>` : ''}
@@ -4394,10 +4394,10 @@ async function loadSecurityKeys(testResult = null) {
         <td><button class="btn-secondary btn-sm" onclick="removeSecurityKey(${Number(k.id)}, '${escJs(k.name)}')">Remove</button></td></tr>`).join('');
     box.innerHTML = `
         <p style="margin-top:0;">A security key (YubiKey or another FIDO2 key) signs release notes in place of a handwritten signature.
-            The key keeps its private key; VeriDiff stores only the public key. Each use asks you to touch the key, and to enter its PIN if it has one.</p>
+            The key keeps its private key; Diffplane stores only the public key. Each use asks you to touch the key, and to enter its PIN if it has one.</p>
         ${problem ? `<div class="security-advice"><strong>${esc(problem)}</strong></div>` : ''}
-        ${!problem && !originOk ? `<div class="security-advice"><strong>This address (${esc(location.origin)}) is not one VeriDiff accepts keys from.</strong>
-            Open VeriDiff at ${(data.origins || []).map(o => `<a href="${esc(o + location.pathname + location.search + location.hash)}">${esc(o)}</a>`).join(' or ')} (you will need to log in again there),
+        ${!problem && !originOk ? `<div class="security-advice"><strong>This address (${esc(location.origin)}) is not one Diffplane accepts keys from.</strong>
+            Open Diffplane at ${(data.origins || []).map(o => `<a href="${esc(o + location.pathname + location.search + location.hash)}">${esc(o)}</a>`).join(' or ')} (you will need to log in again there),
             or set WEBAUTHN_ORIGINS and WEBAUTHN_RP_ID. ${/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname) ? 'Browsers never allow security keys on an IP address, so use a host name such as localhost.' : ''}</div>` : ''}
         ${testResult ? testResult : ''}
         ${data.keys.length ? `<div style="overflow-x:auto;"><table class="security-table"><thead><tr><th>Key</th><th>Reported by the key</th><th>Added</th><th>Last used</th><th></th></tr></thead>
@@ -4428,7 +4428,7 @@ async function addSecurityKey(button) {
     }
 }
 
-// Asks the key to sign a fresh challenge: proves VeriDiff can use it through the browser.
+// Asks the key to sign a fresh challenge: proves Diffplane can use it through the browser.
 async function testSecurityKey(button) {
     button.disabled = true; button.textContent = 'Touch your key…';
     try {
@@ -4441,7 +4441,7 @@ async function testSecurityKey(button) {
             body: JSON.stringify({ request_id: opts.request_id, credential: credentialToJSON(credential) }) });
         const r = await done.json().catch(() => ({}));
         if (!done.ok) throw new Error(r.detail || `HTTP ${done.status}`);
-        loadSecurityKeys(`<div class="key-result ok">✔ VeriDiff sees your key: <strong>${esc(r.key.name)}</strong>${r.key.maker ? ` (${esc(r.key.maker)})` : ''} signed a test challenge and the signature checks out.
+        loadSecurityKeys(`<div class="key-result ok">✔ Diffplane sees your key: <strong>${esc(r.key.name)}</strong>${r.key.maker ? ` (${esc(r.key.maker)})` : ''} signed a test challenge and the signature checks out.
             ${r.user_verified ? 'PIN verified.' : 'Touch only: the key has no PIN set, or did not ask for it.'}</div>`);
     } catch (e) {
         loadSecurityKeys(`<div class="key-result bad">✖ The key did not answer: ${esc(webauthnError(e))}</div>`);

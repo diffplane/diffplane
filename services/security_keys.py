@@ -3,7 +3,7 @@
 
 A web page only reaches a security key when it asks the browser to create or use a
 credential; the browser then asks the user to touch the key (and enter its PIN).
-The private key never leaves the device: VeriDiff keeps the public key and checks
+The private key never leaves the device: Diffplane keeps the public key and checks
 signatures with it.
 
 Challenges are stored (webauthn_challenges), bound to one user and one purpose,
@@ -40,7 +40,7 @@ from core.models import SecurityKey, WebAuthnChallenge
 from core.settings import settings
 
 CHALLENGE_TTL = timedelta(minutes=5)
-SIGNING_DOMAIN = b"veridiff/release-notes/v1"
+SIGNING_DOMAIN = b"diffplane/release-notes/v1"
 
 
 class SecurityKeyError(ValueError):
@@ -99,7 +99,7 @@ def registration_options(db, username: str) -> Dict[str, Any]:
         rp_id=settings.webauthn_rp_id,
         rp_name=settings.webauthn_rp_name,
         user_name=username,
-        user_id=hashlib.sha256(f"veridiff-user:{username}".encode()).digest(),
+        user_id=hashlib.sha256(f"diffplane-user:{username}".encode()).digest(),
         user_display_name=username,
         # "direct": the key says what it is (e.g. a YubiKey 5); the browser may ask
         # the user to allow that.

@@ -2,8 +2,8 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "veridiff.fullname" . }}
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  name: {{ include "diffplane.fullname" . }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations: {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -24,7 +24,7 @@ spec:
             pathType: {{ .pathType }}
             backend:
               service:
-                name: {{ include "veridiff.fullname" $ }}
+                name: {{ include "diffplane.fullname" $ }}
                 port:
                   number: {{ $.Values.service.port }}
           {{- end }}

@@ -2,7 +2,7 @@
 #
 # Run with:  opa test policies/
 
-package veridiff.risk
+package diffplane.risk
 
 base := {"change": {
 	"change_id": "c1",

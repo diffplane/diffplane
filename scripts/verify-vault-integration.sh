@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "🔍 Verifying Vault Integration with VeriDiff"
+echo "🔍 Verifying Vault Integration with Diffplane"
 echo "=================================================="
 echo ""
 
@@ -47,18 +47,18 @@ else
 fi
 echo ""
 
-# Check VeriDiff
-echo "4️⃣ Checking VeriDiff..."
+# Check Diffplane
+echo "4️⃣ Checking Diffplane..."
 if ! curl -sf http://localhost:8080/health > /dev/null 2>&1; then
-    echo "⚠️  VeriDiff may not be running or still starting"
+    echo "⚠️  Diffplane may not be running or still starting"
     echo "   Wait a moment and check: docker compose ps app"
 else
-    echo "✅ VeriDiff is accessible"
+    echo "✅ Diffplane is accessible"
 fi
 echo ""
 
 # Check environment variables
-echo "5️⃣ Checking VeriDiff Vault configuration..."
+echo "5️⃣ Checking Diffplane Vault configuration..."
 VAULT_ENV=$(docker compose exec -T app env | grep VAULT_ || echo "")
 if [ -z "$VAULT_ENV" ]; then
     echo "❌ Vault environment variables not set in app"
@@ -76,8 +76,8 @@ echo "Vault URL: http://localhost:8200"
 echo "Vault UI:  http://localhost:8200/ui"
 echo "Vault Token: root"
 echo ""
-echo "VeriDiff URL: http://localhost:8080"
-echo "VeriDiff Credentials: admin / adminpass"
+echo "Diffplane URL: http://localhost:8080"
+echo "Diffplane Credentials: admin / adminpass"
 echo ""
 
 if [ "$SECRET_COUNT" -eq "0" ]; then
@@ -87,7 +87,7 @@ else
     echo "✅ All checks passed! Vault integration is ready."
     echo ""
     echo "🚀 Next steps:"
-    echo "   1. Register Vault backend in VeriDiff:"
+    echo "   1. Register Vault backend in Diffplane:"
     echo "      curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \\"
     echo "        -H 'Content-Type: application/json' \\"
     echo "        -d '{\"backend_name\": \"vault-local\", \"backend_type\": \"vault\", "

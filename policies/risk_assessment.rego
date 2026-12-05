@@ -1,7 +1,7 @@
 # Risk Assessment Policy
 # Calculates risk level and score for infrastructure changes
 
-package veridiff.risk
+package diffplane.risk
 
 import future.keywords.in
 

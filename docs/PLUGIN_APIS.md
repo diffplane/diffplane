@@ -20,15 +20,15 @@ plugin has none. They need the viewer role, like the rest of the API.
 Use either the session cookie of the web UI (`POST /login`) or a Keycloak access token:
 
 ```bash
-curl -H "Authorization: Bearer $VERIDIFF_TOKEN" \
-     https://veridiff.example.com/api/plugins/ansible_facts/changes/REL-42/check-runs
+curl -H "Authorization: Bearer $DIFFPLANE_TOKEN" \
+     https://diffplane.example.com/api/plugins/ansible_facts/changes/REL-42/check-runs
 ```
 
 ## Generating a client for one plugin
 
 ```bash
-curl -s -H "Authorization: Bearer $VERIDIFF_TOKEN" \
-     https://veridiff.example.com/api/plugins/gitlab_cicd/openapi.json > gitlab_cicd.json
+curl -s -H "Authorization: Bearer $DIFFPLANE_TOKEN" \
+     https://diffplane.example.com/api/plugins/gitlab_cicd/openapi.json > gitlab_cicd.json
 npx @openapitools/openapi-generator-cli generate -i gitlab_cicd.json -g python -o clients/gitlab_cicd
 ```
 

@@ -1,12 +1,12 @@
-# VeriDiff Smoke & Integration Tests
+# Diffplane Smoke & Integration Tests
 
-This document describes the design, implementation, and execution of the end-to-end integration smoke tests for VeriDiff.
+This document describes the design, implementation, and execution of the end-to-end integration smoke tests for Diffplane.
 
 ---
 
 ## 1. Overview & Objective
 
-The integration test suite verifies that every plugin in VeriDiff works properly with its real-world backing service inside the Docker Compose stack. Rather than mocking components at the application level, the tests invoke the HTTP API of VeriDiff directly, triggers pipelines, webhooks, and playbooks, and validates side-effects in the containers.
+The integration test suite verifies that every plugin in Diffplane works properly with its real-world backing service inside the Docker Compose stack. Rather than mocking components at the application level, the tests invoke the HTTP API of Diffplane directly, triggers pipelines, webhooks, and playbooks, and validates side-effects in the containers.
 
 ---
 
@@ -16,7 +16,7 @@ To test each plugin "with the real deal" in a local development environment, the
 
 ### A. Secrets Manager Plugin (HashiCorp Vault)
 - **Service**: Runs against a real `hashicorp/vault` container in dev mode.
-- **Action**: Initializes Vault secrets via `scripts/init-vault.sh`, registers the backend in VeriDiff, and runs a real secret rotation command.
+- **Action**: Initializes Vault secrets via `scripts/init-vault.sh`, registers the backend in Diffplane, and runs a real secret rotation command.
 
 ### B. ArgoCD Plugin (Mock Server)
 - **Problem**: The official ArgoCD server container crashes in standalone mode without access to a live Kubernetes API.
@@ -33,7 +33,7 @@ To test each plugin "with the real deal" in a local development environment, the
 ### D. Terraform Executor Plugin
 - **Dockerfile**: Created `Dockerfile.terraform` to build a custom Terraform image with `python3` installed.
 - **Service**: Developed a lightweight HTTP listener (`examples/terraform/terraform_server.py`) inside the Alpine-based `terraform-executor` container. It listens on port `8080` and runs real `terraform init` and `terraform plan` commands on copied work configurations.
-- **Action**: Registers the executor in VeriDiff, verifies its health status, and triggers a real `terraform plan` run.
+- **Action**: Registers the executor in Diffplane, verifies its health status, and triggers a real `terraform plan` run.
 
 ### E. GitLab CI/CD & GitHub Actions Plugins
 - **Action**: Simulates webhook events by sending POST requests to `/api/plugins/gitlab_cicd/webhook` and `/api/plugins/github_actions/webhook` containing GitLab/GitHub-formatted JSON payloads, verifying signature headers and event ingestion.
@@ -62,13 +62,13 @@ python3 scripts/smoke_test.py
 A successful smoke test run yields the following execution summary:
 
 ```text
-🚀 Starting VeriDiff Integration Smoke Tests...
+🚀 Starting Diffplane Integration Smoke Tests...
 
 1️⃣ Initializing Vault secrets...
 Running command: bash scripts/init-vault.sh
 ✅ PASS - Vault Initialization
 
-2️⃣ Authenticating with VeriDiff...
+2️⃣ Authenticating with Diffplane...
 ✅ PASS - Login Authentication
 
 3️⃣ Creating a Change...

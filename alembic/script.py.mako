@@ -7,7 +7,7 @@ Create Date: ${create_date}
 from alembic import op
 import sqlalchemy as sa
 
-# VeriDiff custom column types (EncryptedString). Autogenerate renders the type but
+# Diffplane custom column types (EncryptedString). Autogenerate renders the type but
 # not its import, so it is always available here.
 import core.crypto
 ${imports if imports else ""}

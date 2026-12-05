@@ -1,6 +1,6 @@
 # Signed Release Notes
 
-Release notes (Settings → Templates) are generated from VeriDiff's records, in a
+Release notes (Settings → Templates) are generated from Diffplane's records, in a
 compliance format, and signed with **hardware security keys** (YubiKey or any FIDO2
 key) instead of handwritten signatures. They export to PDF.
 
@@ -38,11 +38,11 @@ changed.
 ## Security keys
 
 Each user adds their key under **Settings → 🔑 Security Keys**. The browser asks
-them to touch the key (and enter its PIN, if it has one). VeriDiff stores only
+them to touch the key (and enter its PIN, if it has one). Diffplane stores only
 the public key; the private key never leaves the device.
 
 - **Test my key** asks the key to sign a fresh challenge and checks the signature.
-  This is how to confirm that VeriDiff, through the browser, can use the key.
+  This is how to confirm that Diffplane, through the browser, can use the key.
 - "Reported by the key" shows the key's attestation certificate (a YubiKey says
   *Yubico*). It is what the key reports, and is not checked against Yubico's root
   certificate.
@@ -54,9 +54,9 @@ at another host name, and the other way round.
 
 | Variable | Default | |
 |---|---|---|
-| `WEBAUTHN_RP_ID` | `localhost` | Host name users open VeriDiff at |
+| `WEBAUTHN_RP_ID` | `localhost` | Host name users open Diffplane at |
 | `WEBAUTHN_ORIGINS` | `http://localhost:8080` | Comma-separated `scheme://host:port` |
-| `WEBAUTHN_RP_NAME` | `VeriDiff` | Shown by the browser |
+| `WEBAUTHN_RP_NAME` | `Diffplane` | Shown by the browser |
 
 ## Release notes
 
@@ -65,7 +65,7 @@ SHA-256 are stored and never edited. Generating again with unchanged content ret
 the same document, so signatures already given still apply. If anything changed
 (an approval, a deployment, the date), it is a new document to sign.
 
-The notes state what VeriDiff has records for, and say "not evidenced" where it has
+The notes state what Diffplane has records for, and say "not evidenced" where it has
 none:
 
 - approvals per target for the current commit;
@@ -124,12 +124,12 @@ filter by status; tick **Include unsigned** to see the drafts too. Click a row t
 see its sign-off, add a missing signature, read the text, or export the PDF or
 evidence.
 
-## What a signature proves, and how to check it without VeriDiff
+## What a signature proves, and how to check it without Diffplane
 
 The key signs a challenge derived from the document:
 
 ```
-challenge = SHA-256("veridiff/release-notes/v1" \n <sha256 of the content> \n <role> \n <nonce>)
+challenge = SHA-256("diffplane/release-notes/v1" \n <sha256 of the content> \n <role> \n <nonce>)
 ```
 
 The signature, made with the key's private key, is over

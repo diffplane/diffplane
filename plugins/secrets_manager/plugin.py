@@ -1,5 +1,5 @@
 """
-Secrets Manager Plugin for VeriDiff
+Secrets Manager Plugin for Diffplane
 
 Discovers secrets from Helm charts and Terraform code.
 Integrates with AWS Secrets Manager (primary), Vault, Azure and GCP.
@@ -149,7 +149,7 @@ class SecretsManagerPlugin(BasePlugin):
     name = "secrets_manager"
     version = "1.0.0"
     description = "Discover secrets from IaC and manage them across multiple backends (write-only)"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()

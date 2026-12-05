@@ -8,12 +8,12 @@ is safe, because claiming a deployment is exclusive.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "veridiff.fullname" . }}-worker
-  labels: {{- include "veridiff.labels" . | nindent 4 }}
+  name: {{ include "diffplane.fullname" . }}-worker
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.worker.replicaCount }}
   selector:
-    matchLabels: {{- include "veridiff.componentSelectorLabels" (dict "ctx" . "component" "worker") | nindent 6 }}
+    matchLabels: {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "worker") | nindent 6 }}
   template:
     metadata:
       annotations:
@@ -25,14 +25,14 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "veridiff.componentSelectorLabels" (dict "ctx" . "component" "worker") | nindent 8 }}
+        {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "worker") | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
       {{- /* A worker finishes its in-flight deployment before exiting, as the web pods do. */}}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
-      serviceAccountName: {{ include "veridiff.serviceAccountName" . }}
+      serviceAccountName: {{ include "diffplane.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
@@ -44,13 +44,13 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
           command: ["python", "-m", "services.worker"]
-          {{- include "veridiff.env" . | nindent 10 }}
+          {{- include "diffplane.env" . | nindent 10 }}
           resources: {{- toYaml .Values.worker.resources | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
             - name: state
-              mountPath: /var/lib/veridiff
+              mountPath: /var/lib/diffplane
       volumes:
         - name: tmp
           emptyDir: {}

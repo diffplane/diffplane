@@ -9,7 +9,7 @@ counts, or the policy input. Accepted risks and compensating controls must expir
 (at most SECURITY_MITIGATION_MAX_DAYS); a false positive may not.
 
 Grace periods. Each severity has a number of days to fix a finding in, counted from
-when VeriDiff first saw it in the repository (SECURITY_GRACE_DAYS). Within it the
+when Diffplane first saw it in the repository (SECURITY_GRACE_DAYS). Within it the
 finding is "in grace"; past it, "overdue", and an overdue finding makes the level
 elevated. The repository's commits pass, pass conditionally (open findings, none
 overdue) or fail (something overdue): grace_status().

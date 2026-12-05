@@ -1,6 +1,6 @@
 # FluxCD GitOps Integration Plugin
 
-This plugin integrates FluxCD into VeriDiff, enabling GitOps delivery tracking, state visualization, and webhook alert ingestion.
+This plugin integrates FluxCD into Diffplane, enabling GitOps delivery tracking, state visualization, and webhook alert ingestion.
 
 ## How It Works
 
@@ -26,17 +26,17 @@ This plugin integrates FluxCD into VeriDiff, enabling GitOps delivery tracking, 
 
 ## Webhook Setup in Flux
 
-Configure a Flux `Provider` and `Alert` in your cluster to send alerts to VeriDiff:
+Configure a Flux `Provider` and `Alert` in your cluster to send alerts to Diffplane:
 
 ```yaml
 apiVersion: notification.toolkit.fluxcd.io/v1beta1
 kind: Provider
 metadata:
-  name: veridiff
+  name: diffplane
   namespace: flux-system
 spec:
   type: generic
-  address: http://veridiff-server:8080/api/plugins/fluxcd/webhook
+  address: http://diffplane-server:8080/api/plugins/fluxcd/webhook
 ---
 apiVersion: notification.toolkit.fluxcd.io/v1beta1
 kind: Alert
@@ -45,7 +45,7 @@ metadata:
   namespace: flux-system
 spec:
   providerRef:
-    name: veridiff
+    name: diffplane
   eventSeverity: info
   eventSources:
     - kind: Kustomization

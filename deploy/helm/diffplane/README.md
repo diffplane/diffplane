@@ -1,21 +1,21 @@
-# VeriDiff Helm chart
+# Diffplane Helm chart
 
 The chart installs the image published by each release,
-`ghcr.io/pid1-cloud/veridiff:<appVersion>`. Override `image.repository` and
+`ghcr.io/diffplane/diffplane:<appVersion>`. Override `image.repository` and
 `image.tag` to use your own build.
 
 ```bash
 # ATTESTATION_SIGNING_KEY: generate with scripts/generate_signing_key.py
 # BASIC_AUTH_USERS: hash each password with scripts/hash_password.py
-kubectl create secret generic veridiff-secrets \
-  --from-literal=DATABASE_URL='postgresql://veridiff:…@postgres:5432/veridiff' \
+kubectl create secret generic diffplane-secrets \
+  --from-literal=DATABASE_URL='postgresql://diffplane:…@postgres:5432/diffplane' \
   --from-literal=SESSION_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
   --from-literal=LEDGER_HMAC_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
   --from-literal=ATTESTATION_SIGNING_KEY='…' \
   --from-literal=BASIC_AUTH_USERS='admin:scrypt.…:admin'
 
-helm install veridiff deploy/helm/veridiff \
-  --set existingSecret=veridiff-secrets \
+helm install diffplane deploy/helm/diffplane \
+  --set existingSecret=diffplane-secrets \
   --set config.OPA_SERVER=http://opa:8181
 ```
 
@@ -83,14 +83,14 @@ The root filesystem is read-only, so three paths are mounted `emptyDir`:
 |---|---|---|
 | `/tmp` | scratch | irrelevant |
 | `/app/policies` | policies written by the import endpoint | yes |
-| `/var/lib/veridiff` | notification settings saved through the admin UI | yes |
+| `/var/lib/diffplane` | notification settings saved through the admin UI | yes |
 
 Imported policies are usually fine to lose, because OPA loads from its own volume —
 mount the same volume here if the import endpoint is the source of truth. Notification
 settings are better supplied through environment variables than the UI, which avoids
 the question.
 
-> `NOTIFICATIONS_CONFIG_PATH` is overridden to `/var/lib/veridiff/...` for this
+> `NOTIFICATIONS_CONFIG_PATH` is overridden to `/var/lib/diffplane/...` for this
 > reason. Its default is a relative path that resolves inside `/app`, which is
 > read-only here — saving notification settings would fail with a permission error.
 
@@ -125,6 +125,6 @@ and Vault sit.
 ## Verifying a render
 
 ```bash
-helm lint deploy/helm/veridiff
-helm template veridiff deploy/helm/veridiff -f your-values.yaml | kubectl apply --dry-run=client -f -
+helm lint deploy/helm/diffplane
+helm template diffplane deploy/helm/diffplane -f your-values.yaml | kubectl apply --dry-run=client -f -
 ```

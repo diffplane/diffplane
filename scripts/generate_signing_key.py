@@ -5,7 +5,7 @@
 
 Prints the private key for ATTESTATION_SIGNING_KEY and the matching public key.
 Publish the public key: it is what lets an auditor verify an attestation without
-access to VeriDiff. Keep the private key outside the database's blast radius -- an
+access to Diffplane. Keep the private key outside the database's blast radius -- an
 attacker who holds both the database and the signing key can forge a sign-off.
 """
 

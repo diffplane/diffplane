@@ -1,8 +1,8 @@
-# VeriDiff
+# Diffplane
 
 **Modern infrastructure change management platform built with Python/FastAPI**
 
-VeriDiff is an open-source control plane for reviewing delivery changes across Git, IaC, and GitOps. Built with Python, FastAPI, and PostgreSQL, it provides a comprehensive platform for infrastructure change governance with policy enforcement, audit logging, and real-time notifications.
+Diffplane is an open-source control plane for reviewing delivery changes across Git, IaC, and GitOps. Built with Python, FastAPI, and PostgreSQL, it provides a comprehensive platform for infrastructure change governance with policy enforcement, audit logging, and real-time notifications.
 
 ## 🚀 Quick Start
 
@@ -46,13 +46,13 @@ vault kv list secret/
 
 ## 📦 What's Included
 
-VeriDiff comes with a complete stack:
+Diffplane comes with a complete stack:
 
 - **App** (FastAPI): Main application on port 8080
 - **PostgreSQL 16**: Primary database on port 5432  
 - **HashiCorp Vault**: Secret management on port 8200 (dev mode, token: `root`)
 - **Keycloak 23**: Identity provider on port 8180 (optional)
-- **Redis 7**: Port 6379. Used only by `argocd-repo-server`; VeriDiff itself does not connect to it.
+- **Redis 7**: Port 6379. Used only by `argocd-repo-server`; Diffplane itself does not connect to it.
 - **ArgoCD**: GitOps controller for Kubernetes deployments
 - **Receptor Nodes**: Distributed Ansible execution across datacenters
 - **Terraform Executor**: Managed Terraform/OpenTofu execution
@@ -132,7 +132,7 @@ VeriDiff comes with a complete stack:
 ## 📁 Repository Structure
 
 ```
-veriDiff/
+Diffplane/
 ├── main.py                    # FastAPI application core
 ├── requirements.txt           # Python dependencies
 ├── Dockerfile                 # Python 3.13-slim image
@@ -213,7 +213,7 @@ export BASIC_AUTH_USERS='admin:adminpass:admin,editor:editorpass:editor,reviewer
 ### Database Setup
 
 ```bash
-export DATABASE_URL='postgresql://veridiff:veridiff@localhost:5432/veridiff?sslmode=disable'
+export DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane?sslmode=disable'
 ```
 
 PostgreSQL is required. There is no SQLite fallback: the schema uses `JSONB` and
@@ -234,7 +234,7 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
 # Set environment variables
-export DATABASE_URL='postgresql://veridiff:veridiff@localhost:5432/veridiff'
+export DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane'
 export BASIC_AUTH_USERS='admin:adminpass:admin'
 export SESSION_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export COOKIE_SECURE=false   # local HTTP only
@@ -372,7 +372,7 @@ pytest --cov=. --cov-report=html
 ### Build Image
 
 ```bash
-docker build -t veridiff:latest .
+docker build -t diffplane:latest .
 ```
 
 ### Run Container
@@ -381,7 +381,7 @@ docker build -t veridiff:latest .
 docker run -p 8080:8080 \
   -e DATABASE_URL='postgresql://user:pass@host:5432/db' \
   -e BASIC_AUTH_USERS='admin:admin:admin' \
-  veridiff:latest
+  diffplane:latest
 ```
 
 ### Docker Compose Services
@@ -435,12 +435,12 @@ Three roles with hierarchical permissions:
 
 ```bash
 # Install Helm chart
-helm install veridiff ./deploy/helm/veridiff \
+helm install diffplane ./deploy/helm/diffplane \
   --set database.url="postgresql://user:pass@host:5432/db" \
   --set auth.users="admin:adminpass:admin"
 
 # Upgrade
-helm upgrade veridiff ./deploy/helm/veridiff
+helm upgrade diffplane ./deploy/helm/diffplane
 ```
 
 ### Environment Requirements
@@ -484,7 +484,7 @@ See [LICENSE](../LICENSE) file for details.
 
 ## 🆘 Support
 
-- **Issues**: [GitHub Issues](https://github.com/yourusername/veriDiff/issues)
+- **Issues**: [GitHub Issues](https://github.com/yourusername/Diffplane/issues)
 - **Documentation**: See `/docs` directory
 - **Examples**: See `/examples` directory
 

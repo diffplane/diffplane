@@ -1,5 +1,5 @@
 """
-Terraform State Parser & Bookkeeper Plugin for VeriDiff
+Terraform State Parser & Bookkeeper Plugin for Diffplane
 
 Parses Terraform tfstate JSON files, stores state versions and resources in the database,
 and provides APIs for auditing, visualization, and environment comparison.
@@ -181,7 +181,7 @@ class TerraformStateParserPlugin(BasePlugin):
     name = "tfstate_parser"
     version = "1.0.0"
     description = "Parses and stores Terraform state files for visualization, diffing, and environment auditing"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()

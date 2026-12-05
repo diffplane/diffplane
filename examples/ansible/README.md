@@ -1,12 +1,12 @@
 # Ansible Integration Testing
 
-This directory contains sample Ansible playbooks and roles for testing the VeriDiff + Receptor integration.
+This directory contains sample Ansible playbooks and roles for testing the Diffplane + Receptor integration.
 
 ## Structure
 
 ```
 examples/ansible/
-├── deploy-change.yml          # Main playbook called by VeriDiff
+├── deploy-change.yml          # Main playbook called by Diffplane
 ├── inventory/
 │   └── hosts                  # Inventory file with target hosts
 └── roles/
@@ -29,9 +29,9 @@ ansible-playbook -i inventory/hosts deploy-change.yml \
   -e "target_hosts=localhost"
 ```
 
-### Via VeriDiff
+### Via Diffplane
 
-1. Create a change in VeriDiff
+1. Create a change in Diffplane
 2. Click "Deploy Change" button
 3. Configure deployment:
    - Playbook: `/app/examples/ansible/deploy-change.yml`

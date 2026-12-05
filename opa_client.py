@@ -1,10 +1,10 @@
 """
-OPA (Open Policy Agent) Client Integration for VeriDiff
+OPA (Open Policy Agent) Client Integration for Diffplane
 
 This module provides integration with OPA for policy-based decision making.
 Policies control change approval, risk assessment, and deployment windows.
 
-Author: VeriDiff
+Author: Diffplane
 """
 
 import os
@@ -46,7 +46,7 @@ class OPAClient:
         Evaluate a policy with given input data
         
         Args:
-            policy_path: Policy path (e.g., "veridiff/approval")
+            policy_path: Policy path (e.g., "diffplane/approval")
             input_data: Input data for policy evaluation
             rule: Specific rule to evaluate (optional, defaults to entire policy)
             
@@ -104,7 +104,7 @@ class OPAClient:
             "approved_by": approved_by
         }
         
-        result = await self.evaluate_policy("veridiff.approval", input_data)
+        result = await self.evaluate_policy("diffplane.approval", input_data)
         
         return {
             "allow": result.get("allow", False),
@@ -134,7 +134,7 @@ class OPAClient:
         """
         input_data = {"change": change}
         
-        result = await self.evaluate_policy("veridiff.risk", input_data)
+        result = await self.evaluate_policy("diffplane.risk", input_data)
         
         return {
             "risk_level": result.get("risk_level", "unknown"),
@@ -162,7 +162,7 @@ class OPAClient:
         """
         input_data = {"deployment": deployment}
         
-        result = await self.evaluate_policy("veridiff.deployment_window", input_data)
+        result = await self.evaluate_policy("diffplane.deployment_window", input_data)
         
         return {
             "allow": result.get("allow", False),
@@ -236,7 +236,7 @@ class OPAClient:
         Uploads under a scratch id (OPA compiles on PUT and rejects invalid
         Rego), then removes it. Returns (ok, error_message).
         """
-        scratch_id = f"__veridiff_validate__{os.getpid()}"
+        scratch_id = f"__diffplane_validate__{os.getpid()}"
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.put(

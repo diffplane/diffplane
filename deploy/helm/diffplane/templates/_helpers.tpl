@@ -1,8 +1,8 @@
-{{- define "veridiff.name" -}}
+{{- define "diffplane.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "veridiff.fullname" -}}
+{{- define "diffplane.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -15,35 +15,35 @@
 {{- end }}
 {{- end }}
 
-{{- define "veridiff.chart" -}}
+{{- define "diffplane.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "veridiff.labels" -}}
-helm.sh/chart: {{ include "veridiff.chart" . }}
-{{ include "veridiff.selectorLabels" . }}
+{{- define "diffplane.labels" -}}
+helm.sh/chart: {{ include "diffplane.chart" . }}
+{{ include "diffplane.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{- define "veridiff.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "veridiff.name" . }}
+{{- define "diffplane.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "diffplane.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
-{{- define "veridiff.serviceAccountName" -}}
+{{- define "diffplane.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
-{{- default (include "veridiff.fullname" .) .Values.serviceAccount.name }}
+{{- default (include "diffplane.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
 
 {{/* The Secret holding credentials: either one you manage, or one this chart creates. */}}
-{{- define "veridiff.secretName" -}}
-{{- if .Values.existingSecret }}{{ .Values.existingSecret }}{{ else }}{{ include "veridiff.fullname" . }}-secrets{{ end }}
+{{- define "diffplane.secretName" -}}
+{{- if .Values.existingSecret }}{{ .Values.existingSecret }}{{ else }}{{ include "diffplane.fullname" . }}-secrets{{ end }}
 {{- end }}
 
 {{/*
@@ -51,8 +51,8 @@ Pods other than the web tier get their own `name` label. The web Deployment, Ser
 and PodDisruptionBudget select on the plain selector labels, so a worker or migration
 pod carrying them would receive Service traffic and count toward the PDB.
 */}}
-{{- define "veridiff.componentSelectorLabels" -}}
-app.kubernetes.io/name: {{ include "veridiff.name" .ctx }}-{{ .component }}
+{{- define "diffplane.componentSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "diffplane.name" .ctx }}-{{ .component }}
 app.kubernetes.io/instance: {{ .ctx.Release.Name }}
 {{- end }}
 
@@ -62,7 +62,7 @@ drift. Takes the ConfigMap and Secret names because the migration job, a
 pre-install hook, runs before the release's own ConfigMap and Secret exist and so
 reads hook-scoped copies of them.
 */}}
-{{- define "veridiff.envFrom" -}}
+{{- define "diffplane.envFrom" -}}
 envFrom:
   - configMapRef:
       name: {{ .configName }}
@@ -74,12 +74,12 @@ env:
 {{- end }}
 {{- end }}
 
-{{- define "veridiff.env" -}}
-{{ include "veridiff.envFrom" (dict "ctx" . "configName" (printf "%s-config" (include "veridiff.fullname" .)) "secretName" (include "veridiff.secretName" .)) }}
+{{- define "diffplane.env" -}}
+{{ include "diffplane.envFrom" (dict "ctx" . "configName" (printf "%s-config" (include "diffplane.fullname" .)) "secretName" (include "diffplane.secretName" .)) }}
 {{- end }}
 
 {{/* Whether the web pods run the deployment worker in-process. */}}
-{{- define "veridiff.embeddedWorker" -}}
+{{- define "diffplane.embeddedWorker" -}}
 {{/*
 Read the flag without `default`: sprig treats boolean false as empty, so
 `false | default "true"` yields "true" and the guard would never fire.
@@ -95,8 +95,8 @@ Read the flag without `default`: sprig treats boolean false as empty, so
 Guards that fail rendering rather than producing a deployment that misbehaves.
 Helm surfaces these at install/upgrade time, before anything reaches the cluster.
 */}}
-{{- define "veridiff.validate" -}}
-{{- if and (eq (include "veridiff.embeddedWorker" .) "false") (not .Values.worker.enabled) }}
+{{- define "diffplane.validate" -}}
+{{- if and (eq (include "diffplane.embeddedWorker" .) "false") (not .Values.worker.enabled) }}
 {{- fail "\n\nRUN_EMBEDDED_WORKER=false with worker.enabled=false means no pod will run deployments.\n\nEither leave the embedded worker on, or set worker.enabled=true to run a separate\nworker Deployment (`python -m services.worker`) that consumes the same queue.\n" }}
 {{- end }}
 {{- if and (not .Values.existingSecret) (not .Values.secrets) }}

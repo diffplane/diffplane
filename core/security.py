@@ -35,7 +35,7 @@ from core.settings import settings
 
 logger = logging.getLogger(__name__)
 
-AUTH_COOKIE_NAME = "veridiff_auth"
+AUTH_COOKIE_NAME = "diffplane_auth"
 
 # Role ordering, shared by the cookie validator and the RBAC dependency so the
 # two can never disagree about which role names are legitimate.
@@ -303,7 +303,7 @@ def verify_keycloak_token(token: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 def get_current_user_from_cookie(
     request: Request,
-    veridiff_auth: Optional[str] = Cookie(None),
+    diffplane_auth: Optional[str] = Cookie(None),
 ) -> Optional[Dict[str, Any]]:
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.startswith("Bearer "):
@@ -313,8 +313,8 @@ def get_current_user_from_cookie(
             return user
 
     if settings.auth_mode in ("basic", "hybrid") or not auth_header:
-        if veridiff_auth:
-            user = verify_auth_cookie(veridiff_auth)
+        if diffplane_auth:
+            user = verify_auth_cookie(diffplane_auth)
             if user:
                 return user
     return None

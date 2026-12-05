@@ -232,16 +232,16 @@ async def plugin_health(plugin_name: str, user: Dict = Depends(require_role("vie
     return plugin.health_check()
 
 @router.get("/", response_class=HTMLResponse)
-async def root(request: Request, veridiff_auth: Optional[str] = Cookie(None)):
+async def root(request: Request, diffplane_auth: Optional[str] = Cookie(None)):
     """Serve the main HTML page"""
     index_path = Path("web/index.html")
     if not index_path.exists():
-        return HTMLResponse(content="<h1>VeriDiff</h1><p>Web interface not found</p>", status_code=404)
+        return HTMLResponse(content="<h1>Diffplane</h1><p>Web interface not found</p>", status_code=404)
     
     html_content = index_path.read_text()
     
     # Check if user is authenticated
-    user = verify_auth_cookie(veridiff_auth) if veridiff_auth else None
+    user = verify_auth_cookie(diffplane_auth) if diffplane_auth else None
     
     if user:
         # User is logged in - show main app, hide login

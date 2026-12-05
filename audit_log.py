@@ -1,10 +1,10 @@
 """
-Audit Log System for VeriDiff
+Audit Log System for Diffplane
 
 Provides comprehensive audit logging for compliance, security, and troubleshooting.
 All user actions and system events are logged immutably.
 
-Author: VeriDiff
+Author: Diffplane
 """
 
 import logging

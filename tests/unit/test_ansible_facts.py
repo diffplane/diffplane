@@ -29,7 +29,7 @@ FACTS = {
     "ansible_date_time": {"epoch": "1761000000"},
     "gather_subset": ["all"],
     "discovered_interpreter_python": "/usr/bin/python3",
-    "veridiff_commands": {
+    "diffplane_commands": {
         "ip_addr": {"rc": 0, "stdout": json.dumps([
             {"ifname": "eth0", "mtu": 1500, "addr_info": [
                 {"local": "10.0.0.5", "prefixlen": 24, "valid_life_time": 3599}]}])},
@@ -51,12 +51,12 @@ def test_blocks_are_taken_out_of_the_logs():
     clean, blocks = split_logs(logs)
     assert set(blocks) == {"before", "after"}
     assert blocks["before"]["hosts"]["web1"]["facts"] == FACTS
-    assert "VERIDIFF-FACTS" not in clean
-    assert clean.startswith("PLAY [deploy]\n[veridiff] facts (before) captured for 1 host(s)\nok: [web1]\n")
+    assert "DIFFPLANE-FACTS" not in clean
+    assert clean.startswith("PLAY [deploy]\n[diffplane] facts (before) captured for 1 host(s)\nok: [web1]\n")
 
 
 def test_a_corrupt_block_is_noted_not_raised():
-    clean, blocks = split_logs("VERIDIFF-FACTS-BEGIN after\nnot base64!!\nVERIDIFF-FACTS-END after\n")
+    clean, blocks = split_logs("DIFFPLANE-FACTS-BEGIN after\nnot base64!!\nDIFFPLANE-FACTS-END after\n")
     assert blocks == {}
     assert "facts (after) could not be read" in clean
 
@@ -67,7 +67,7 @@ def test_paths_read_like_ansible_facts():
     assert r["default_ipv4.address"] == ("10.0.0.5", False)
     # A list of scalars is one value; order is kept.
     assert r["dns.nameservers"] == ('["10.0.0.1", "10.0.0.2"]', False)
-    assert not any(p.startswith(("gather_subset", "discovered_interpreter", "veridiff_")) for p in r)
+    assert not any(p.startswith(("gather_subset", "discovered_interpreter", "diffplane_")) for p in r)
 
 
 def test_lists_of_objects_are_keyed_by_a_natural_key():
@@ -116,7 +116,7 @@ def test_fact_play_runs_the_plan_without_a_shell_and_never_fails():
     assert command["failed_when"] is False and "become" not in command
     assert by_name["Fact command ufw"]["become"] is True
     record = play["tasks"][-1]["ansible.builtin.set_fact"]
-    assert record["cacheable"] is True and set(record["veridiff_commands"]) == {"lldp", "ufw"}
+    assert record["cacheable"] is True and set(record["diffplane_commands"]) == {"lldp", "ufw"}
 
 
 def test_settings_default_to_capturing_with_the_default_commands():
@@ -143,10 +143,10 @@ def test_plan_outputs_are_normalized_for_diffing():
     facts = {
         "packages": {"openssl": [{"name": "openssl", "version": "3.0.13", "release": "1", "arch": "amd64"}]},
         "services": {"ntp.service": {"name": "ntp.service", "state": "running", "status": "enabled"}},
-        "veridiff_files": {"/etc/ntp.conf": {"exists": True, "checksum": "ab", "mode": "0644", "pw_name": "root",
+        "diffplane_files": {"/etc/ntp.conf": {"exists": True, "checksum": "ab", "mode": "0644", "pw_name": "root",
                                               "gr_name": "root", "size": 10, "mtime": 1.5},
                            "/etc/motd": {"exists": False}, "/root/secret": {}},
-        "veridiff_commands": {
+        "diffplane_commands": {
             "sysctl": {"rc": 0, "stdout": "net.ipv4.ip_forward = 1\nkernel.panic = 0", "parse": "kv"},
             "users": {"rc": 2, "stdout": "", "parse": "colon"},
             "groups": {"rc": 0, "stdout": "web:x:1001:deploy", "parse": "colon"},

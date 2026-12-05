@@ -4,14 +4,14 @@ metadata:
   name: argocd-notifications-cm
   namespace: argocd
 data:
-  service.webhook.veridiff: |
-    url: http://veridiff.default.svc.cluster.local:8080/api/webhooks/argocd
+  service.webhook.diffplane: |
+    url: http://diffplane.default.svc.cluster.local:8080/api/webhooks/argocd
     headers:
     - name: Content-Type
       value: application/json
-  template.veridiff-app-status: |
+  template.diffplane-app-status: |
     webhook:
-      veridiff:
+      diffplane:
         method: POST
         body: |
           {

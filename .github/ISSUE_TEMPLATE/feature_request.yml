@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: What you would like
-      description: How VeriDiff could solve it. For an integration, name the tool and what VeriDiff should read from it or do with it.
+      description: How Diffplane could solve it. For an integration, name the tool and what Diffplane should read from it or do with it.
     validations:
       required: true
   - type: textarea

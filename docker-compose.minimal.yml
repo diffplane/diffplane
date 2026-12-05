@@ -1,4 +1,4 @@
-# VeriDiff, minimal stack: the app, its database and OPA. Nothing else.
+# Diffplane, minimal stack: the app, its database and OPA. Nothing else.
 #
 #   docker compose -f docker-compose.minimal.yml up -d --build
 #   open http://localhost:8080   (admin / adminpass)
@@ -12,19 +12,19 @@
 #
 # Every secret below is a fixed development value. Do not use this file anywhere
 # but your own machine.
-name: veridiff-minimal
+name: diffplane-minimal
 
 services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: veridiff
-      POSTGRES_PASSWORD: veridiff
-      POSTGRES_DB: veridiff
+      POSTGRES_USER: diffplane
+      POSTGRES_PASSWORD: diffplane
+      POSTGRES_DB: diffplane
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U veridiff -d veridiff"]
+      test: ["CMD-SHELL", "pg_isready -U diffplane -d diffplane"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -46,7 +46,7 @@ services:
       dockerfile: Dockerfile
     environment:
       PORT: 8080
-      DATABASE_URL: postgresql://veridiff:veridiff@db:5432/veridiff?sslmode=disable
+      DATABASE_URL: postgresql://diffplane:diffplane@db:5432/diffplane?sslmode=disable
       SESSION_SECRET: local-development-session-secret-do-not-use-in-production
       ENCRYPTION_KEY: local-development-encryption-key-do-not-use-in-production
       LEDGER_HMAC_KEY: local-development-ledger-key-do-not-use-in-production

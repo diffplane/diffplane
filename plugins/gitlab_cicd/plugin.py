@@ -1,5 +1,5 @@
 """
-GitLab CI/CD Plugin for VeriDiff
+GitLab CI/CD Plugin for Diffplane
 
 Integrates GitLab CI/CD for pipeline monitoring, webhook notifications, and approval gates.
 Provides visibility into pre-deployment CI/CD processes and change governance.
@@ -55,7 +55,7 @@ class GitLabProject(Base):
     project_path = Column(String, nullable=False)
     web_url = Column(String, nullable=True)
     default_branch = Column(String, default="main")
-    require_approval = Column(Boolean, default=False)  # Require VeriDiff approval
+    require_approval = Column(Boolean, default=False)  # Require Diffplane approval
     auto_approve_patterns = Column(JSONB, default=[])  # Branches that auto-approve
     project_metadata = Column(JSONB, default={})
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -603,7 +603,7 @@ class GitLabCICDPlugin(BasePlugin):
     name = "gitlab_cicd"
     version = "1.0.0"
     description = "GitLab CI/CD pipeline monitoring, webhooks, and approval gates"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()
@@ -655,7 +655,7 @@ class GitLabCICDPlugin(BasePlugin):
     def _start_release_watch(self, loop):
         """Sync a project as soon as its MRs or release branches change.
 
-        Works without webhooks (GitLab may not reach VeriDiff): every few seconds it
+        Works without webhooks (GitLab may not reach Diffplane): every few seconds it
         lists the release branches and open MRs, and syncs only when they differ.
         """
         from . import release_sync
@@ -741,7 +741,7 @@ class GitLabCICDPlugin(BasePlugin):
 
     def _client_for(self, gitlab_project_id: int) -> "GitLabAPIClient":
         """A client with the token of the connection a monitored project is tracked
-        through; refuses projects VeriDiff does not track."""
+        through; refuses projects Diffplane does not track."""
         db = self.db_session()
         try:
             project = (
@@ -761,7 +761,7 @@ class GitLabCICDPlugin(BasePlugin):
         """Source code for a deployment: a monitored project at one commit.
 
         Uses the token of the connection the project is monitored through, so a
-        deployment can only fetch code VeriDiff already tracks.
+        deployment can only fetch code Diffplane already tracks.
         """
         return await self._client_for(gitlab_project_id).get_archive(gitlab_project_id, sha, max_bytes)
 
@@ -1116,7 +1116,7 @@ class GitLabCICDPlugin(BasePlugin):
             if approval_status:
                 query = query.filter(GitLabPipeline.approval_status == approval_status)
             
-            # GitLab's creation time, not when VeriDiff first saw the pipeline.
+            # GitLab's creation time, not when Diffplane first saw the pipeline.
             pipelines = query.order_by(
                 GitLabPipeline.created_at_gitlab.desc().nullslast(), GitLabPipeline.id.desc()
             ).limit(limit).all()
@@ -1253,7 +1253,7 @@ class GitLabCICDPlugin(BasePlugin):
                     }
                 }
                 try:
-                    allowed = await opa_client.evaluate_policy("veridiff/approval/allow", input_data)
+                    allowed = await opa_client.evaluate_policy("diffplane/approval/allow", input_data)
                     if not allowed:
                         audit.log_failure(
                             actor=user.get("username"),

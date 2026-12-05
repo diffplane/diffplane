@@ -8,7 +8,7 @@
   "smtp_port": 587,
   "smtp_user": "",
   "smtp_password": "",
-  "email_from": "veridiff@example.com",
+  "email_from": "diffplane@example.com",
   "email_to": "",
   "smtp_use_tls": true,
   "email_enabled": true

@@ -1,7 +1,7 @@
 """
 Ansible Receptor Plugin
 
-Ansible Receptor integration for VeriDiff
+Ansible Receptor integration for Diffplane
 """
 from .plugin import AnsibleReceptorPlugin, plugin_class
 

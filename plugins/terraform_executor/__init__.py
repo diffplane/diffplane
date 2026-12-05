@@ -1,7 +1,7 @@
 """
 Terraform Executor Plugin
 
-GitLab CI Terraform Executor integration for VeriDiff
+GitLab CI Terraform Executor integration for Diffplane
 """
 from .plugin import TerraformExecutorPlugin, plugin_class
 

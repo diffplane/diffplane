@@ -1,5 +1,5 @@
 """
-Terraform Executor Plugin for VeriDiff
+Terraform Executor Plugin for Diffplane
 
 Integrates GitLab CI Terraform Executor for infrastructure-as-code deployments.
 Based on: https://github.com/osbuild/gitlab-ci-terraform-executor
@@ -98,7 +98,7 @@ class TerraformExecutorPlugin(BasePlugin):
     name = "terraform_executor"
     version = "1.0.0"
     description = "GitLab CI Terraform Executor integration for infrastructure-as-code deployments"
-    author = "VeriDiff"
+    author = "Diffplane"
     
     def __init__(self):
         super().__init__()

@@ -17,7 +17,7 @@ blast radius.
 **Ed25519 signatures** make an attestation attributable. HMAC would prove only that
 *someone with the key* signed it, which for a compliance sign-off is too weak: the
 application holds that key. An Ed25519 signature can be verified by anyone holding
-only the public key, which VeriDiff publishes, so an auditor can check an attestation
+only the public key, which Diffplane publishes, so an auditor can check an attestation
 without trusting the system that produced it.
 
 Both degrade rather than fail when unconfigured, and both say so loudly. An unkeyed

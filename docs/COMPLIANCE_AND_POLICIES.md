@@ -1,16 +1,16 @@
 # Compliance & Policy Management Guide
 
-This guide explains how **VeriDiff** handles Open Policy Agent (OPA) integration, details the API routes for managing policies dynamically, and provides production-ready Rego policy examples tailored for financial and regulatory compliance (SOX, PCI-DSS).
+This guide explains how **Diffplane** handles Open Policy Agent (OPA) integration, details the API routes for managing policies dynamically, and provides production-ready Rego policy examples tailored for financial and regulatory compliance (SOX, PCI-DSS).
 
 ---
 
 ## 1. Compliance Architecture
 
-VeriDiff uses Open Policy Agent (OPA) as a decoupled policy engine. When changes are requested or pipelines are triggered, the VeriDiff control plane forwards the metadata to OPA.
+Diffplane uses Open Policy Agent (OPA) as a decoupled policy engine. When changes are requested or pipelines are triggered, the Diffplane control plane forwards the metadata to OPA.
 
 ```
 ┌─────────────────┐       (1) Import Policy       ┌───────────────┐
-│  VeriDiff Web   ├──────────────────────────────►│ FastAPI App   │
+│  Diffplane Web   ├──────────────────────────────►│ FastAPI App   │
 │  Control Panel  │◄──────────────────────────────┤  (main.py)    │
 └─────────────────┘       (4) Render Details      └───────┬───────┘
                                                           │
@@ -37,7 +37,7 @@ VeriDiff uses Open Policy Agent (OPA) as a decoupled policy engine. When changes
    > `--watch` is required for this and is set in `docker-compose.yml`. Without it OPA reads
    > `/policies` once at boot and imported policies silently never take effect. If you run OPA
    > yourself, carry that flag across.
-4. **Automated Audit**: During change review, VeriDiff evaluates the OPA policy payload and includes compliance decision checklists inside the auto-generated **SOX/PCI Release Notes**.
+4. **Automated Audit**: During change review, Diffplane evaluates the OPA policy payload and includes compliance decision checklists inside the auto-generated **SOX/PCI Release Notes**.
 
 ---
 
@@ -52,7 +52,7 @@ VeriDiff uses Open Policy Agent (OPA) as a decoupled policy engine. When changes
     [
       {
         "name": "change_approval.rego",
-        "content": "package veridiff.approval\n..."
+        "content": "package diffplane.approval\n..."
       }
     ]
     ```
@@ -65,7 +65,7 @@ VeriDiff uses Open Policy Agent (OPA) as a decoupled policy engine. When changes
     ```json
     {
       "name": "sox_compliance.rego",
-      "content": "package veridiff.compliance\n\ndefault allow = false..."
+      "content": "package diffplane.compliance\n\ndefault allow = false..."
     }
     ```
 
@@ -78,20 +78,20 @@ VeriDiff uses Open Policy Agent (OPA) as a decoupled policy engine. When changes
 
 ## 3. Financial Compliance Policy Examples
 
-> **Read this before importing.** VeriDiff queries exactly three policy packages:
+> **Read this before importing.** Diffplane queries exactly three policy packages:
 >
 > | Package | Queried for | Rules read |
 > |---|---|---|
-> | `veridiff.approval` | change approval | `allow`, `requires_approval`, `approval_reason`, `deny`, `required_approvers` |
-> | `veridiff.risk` | risk scoring | `risk_score`, `risk_level`, `risk_factors`, `recommendations` |
-> | `veridiff.deployment_window` | deployment timing | `allow`, `deny`, `warnings` |
+> | `diffplane.approval` | change approval | `allow`, `requires_approval`, `approval_reason`, `deny`, `required_approvers` |
+> | `diffplane.risk` | risk scoring | `risk_score`, `risk_level`, `risk_factors`, `recommendations` |
+> | `diffplane.deployment_window` | deployment timing | `allow`, `deny`, `warnings` |
 >
-> The examples below declare `veridiff.compliance.sox` and `veridiff.compliance.pci`.
+> The examples below declare `diffplane.compliance.sox` and `diffplane.compliance.pci`.
 > **Nothing evaluates those packages** — importing them as written has no effect on any
 > decision. They are illustrations of the controls, not drop-in policies.
 >
-> To make them enforce something, move the rules into `veridiff.approval` (see
-> `policies/change_approval.rego`) and check they only reference fields VeriDiff actually
+> To make them enforce something, move the rules into `diffplane.approval` (see
+> `policies/change_approval.rego`) and check they only reference fields Diffplane actually
 > sends. `input.change` currently carries `change_id`, `environment`, `risk_level`,
 > `plan_summary` and `resources_affected`. The examples reference `input.change.author`
 > and `input.change.security_scan_completed`, neither of which exists — a rule that
@@ -131,7 +131,7 @@ This policy describes Sarbanes-Oxley controls:
 3. **Off-Hours Guard**: High-risk deployments during trading freeze periods are blocked.
 
 ```rego
-package veridiff.compliance.sox
+package diffplane.compliance.sox
 
 import future.keywords.in
 
@@ -179,7 +179,7 @@ This policy enforces PCI-DSS Requirement 6.4.3:
 2. **Secrets Rotation Check**: Verifies that security scanner checks were performed.
 
 ```rego
-package veridiff.compliance.pci
+package diffplane.compliance.pci
 
 import future.keywords.in
 
@@ -216,7 +216,7 @@ deny[msg] {
 
 ## 4. Release Notes Templates
 
-VeriDiff comes loaded with blank and pre-filled release notes templates matching compliance audits.
+Diffplane comes loaded with blank and pre-filled release notes templates matching compliance audits.
 
 ### Generating SOX Release Notes:
 1. Go to **Settings & Compliance** -> **Compliance Templates**.

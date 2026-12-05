@@ -1,6 +1,6 @@
 # Security policy
 
-VeriDiff gates and records changes to infrastructure, so security reports get
+Diffplane gates and records changes to infrastructure, so security reports get
 priority.
 
 ## Reporting a vulnerability
@@ -8,7 +8,7 @@ priority.
 **Please do not open a public issue for a vulnerability.**
 
 Report it privately through GitHub:
-[**Report a vulnerability**](https://github.com/pid1-cloud/veridiff/security/advisories/new)
+[**Report a vulnerability**](https://github.com/diffplane/diffplane/security/advisories/new)
 (Security tab → Advisories → Report a vulnerability).
 
 Please include:
@@ -43,7 +43,7 @@ Out of scope:
   `docker-compose.minimal.yml`. They are documented as local-only.
 * Deployments that disable a safety default (`OPA_FAIL_OPEN=true`,
   `WEBHOOK_REQUIRE_SIGNATURE=false`, `COOKIE_SECURE=false` over HTTPS).
-* Vulnerabilities in third-party services VeriDiff integrates with; report those
+* Vulnerabilities in third-party services Diffplane integrates with; report those
   upstream.
 
 Known limitations are listed in the

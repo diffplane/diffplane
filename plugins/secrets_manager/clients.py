@@ -97,7 +97,7 @@ class VaultClient(SecretManagerClient):
             "data": {
                 "value": new_value,
                 "rotated_at": datetime.utcnow().isoformat(),
-                "rotated_by": "veridiff"
+                "rotated_by": "diffplane"
             }
         }
         

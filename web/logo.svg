@@ -53,7 +53,7 @@
     <path d="M 80 105 L 95 120 L 125 85" fill="none" stroke="url(#greenGrad)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)" />
   </g>
 
-  <!-- Right: Typography "VeriDiff" -->
+  <!-- Right: Typography "Diffplane" -->
   <text x="210" y="130" font-family="'Segoe UI', 'Roboto', 'Inter', Arial, sans-serif" 
         font-size="85" font-weight="700" fill="white" letter-spacing="-1">
     Veri<tspan fill="#00f5ff">Diff</tspan>

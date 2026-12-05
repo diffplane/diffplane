@@ -1,5 +1,5 @@
 """
-GitHub Actions Plugin for VeriDiff
+GitHub Actions Plugin for Diffplane
 """
 from .plugin import GitHubActionsPlugin
 

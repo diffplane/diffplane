@@ -1,6 +1,6 @@
 ---
 # Sample Ansible playbook for deploying infrastructure changes
-# This playbook is called by VeriDiff via Receptor
+# This playbook is called by Diffplane via Receptor
 - name: Deploy Infrastructure Change
   hosts: "{{ target_hosts | default('localhost') }}"
   gather_facts: yes

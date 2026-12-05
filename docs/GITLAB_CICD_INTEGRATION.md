@@ -2,10 +2,10 @@
 
 ## Overview
 
-The GitLab CI/CD plugin integrates VeriDiff with GitLab pipelines to provide:
+The GitLab CI/CD plugin integrates Diffplane with GitLab pipelines to provide:
 
 - **Pre-deployment visibility** - Monitor CI/CD pipelines before deployment
-- **Approval gates** - Require VeriDiff approval before pipelines proceed
+- **Approval gates** - Require Diffplane approval before pipelines proceed
 - **Webhook notifications** - Real-time updates from GitLab
 - **Pipeline monitoring** - Track pipeline and job status
 - **Change governance** - Link infrastructure changes to CI/CD executions
@@ -26,7 +26,7 @@ The GitLab CI/CD plugin integrates VeriDiff with GitLab pipelines to provide:
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────┐
-│              VeriDiff (GitLab Plugin)                │
+│              Diffplane (GitLab Plugin)                │
 │                                                             │
 │  ┌─────────────────┐       ┌──────────────────┐           │
 │  │ Webhook Handler │       │  API Client      │           │
@@ -90,11 +90,11 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
 
 ### 3. Webhook Integration
 
-GitLab automatically notifies VeriDiff of pipeline events:
+GitLab automatically notifies Diffplane of pipeline events:
 
 **Setup in GitLab:**
 1. Go to **Project → Settings → Webhooks**
-2. Add webhook URL: `https://veridiff.example.com/api/plugins/gitlab_cicd/webhook`
+2. Add webhook URL: `https://diffplane.example.com/api/plugins/gitlab_cicd/webhook`
 3. Set secret token (matches `webhook_secret` in connection)
 4. Enable events:
    - ✅ Pipeline events
@@ -114,7 +114,7 @@ GitLab automatically notifies VeriDiff of pipeline events:
 Events of one burst (an MR opened plus its push) share one sync. The Changes page
 reloads by itself when a sync finishes. Polling (`GITLAB_RELEASE_SYNC_INTERVAL_SECONDS`)
 stays on as the fallback for missed deliveries, and is the only route when GitLab
-cannot reach VeriDiff (e.g. gitlab.com and a VeriDiff on a laptop).
+cannot reach Diffplane (e.g. gitlab.com and a Diffplane on a laptop).
 
 ### 4. Approval Gates
 
@@ -136,11 +136,11 @@ Control which pipelines require manual approval:
 **Approval Workflow:**
 
 1. **Pipeline Triggered** - Developer pushes to GitLab
-2. **Webhook Received** - VeriDiff receives event
+2. **Webhook Received** - Diffplane receives event
 3. **Approval Check**:
    - If branch matches `auto_approve_patterns` → **Auto-approved**
    - Otherwise → **Pending approval**
-4. **Manual Review** - Approver reviews in VeriDiff UI
+4. **Manual Review** - Approver reviews in Diffplane UI
 5. **Approval Decision** - Approve or reject with comment
 
 ```bash
@@ -271,7 +271,7 @@ Required GitLab access token scopes:
 1. Go to **User Settings → Access Tokens**
 2. Create token with `api` scope
 3. Copy token (shown only once)
-4. Use in VeriDiff connection
+4. Use in Diffplane connection
 
 ## Usage Examples
 
@@ -351,14 +351,14 @@ curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?approval_status=pe
 ]
 ```
 
-## Integration with VeriDiff
+## Integration with Diffplane
 
 ### Linking Pipelines to Changes
 
 ```python
 # In your deployment flow:
 # 1. GitLab pipeline completes
-# 2. Webhook notifies VeriDiff
+# 2. Webhook notifies Diffplane
 # 3. Create change record linked to pipeline
 
 {
@@ -396,9 +396,9 @@ All approvals are logged:
    - Check SSL/TLS settings
    - Test webhook delivery in GitLab UI
 
-2. **Check VeriDiff logs**
+2. **Check Diffplane logs**
    ```bash
-   docker logs veridiff-app | grep gitlab_cicd
+   docker logs diffplane-app | grep gitlab_cicd
    ```
 
 3. **Verify webhook secret** (if configured)
@@ -409,7 +409,7 @@ All approvals are logged:
 # Test GitLab API connectivity
 curl -H "PRIVATE-TOKEN: your-token" https://gitlab.com/api/v4/version
 
-# Check connection in VeriDiff
+# Check connection in Diffplane
 curl http://localhost:8080/api/plugins/gitlab_cicd/connections/1
 ```
 
@@ -427,7 +427,7 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit
    connection's `webhook_secret`, falling back to `GITLAB_WEBHOOK_SECRET`, using a
    constant-time comparison. Requests with no token are rejected with 401 unless
    `WEBHOOK_REQUIRE_SIGNATURE=false`.
-3. **RBAC**: Use VeriDiff roles:
+3. **RBAC**: Use Diffplane roles:
    - `viewer` - View pipelines
    - `editor` - Approve pipelines, sync projects
    - `admin` - Manage connections
@@ -450,4 +450,4 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit
 - [GitLab CI/CD Documentation](https://docs.gitlab.com/ee/ci/)
 - [GitLab Webhooks](https://docs.gitlab.com/ee/user/project/integrations/webhooks.html)
 - [GitLab API](https://docs.gitlab.com/ee/api/)
-- [VeriDiff Plugin Architecture](PLUGIN_ARCHITECTURE.md)
+- [Diffplane Plugin Architecture](PLUGIN_ARCHITECTURE.md)

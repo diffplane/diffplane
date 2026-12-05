@@ -2,7 +2,7 @@
 
 ## Complete Setup Example
 
-This example demonstrates setting up GitLab CI/CD integration with VeriDiff for a production deployment workflow.
+This example demonstrates setting up GitLab CI/CD integration with Diffplane for a production deployment workflow.
 
 ## Scenario
 
@@ -17,12 +17,12 @@ This example demonstrates setting up GitLab CI/CD integration with VeriDiff for 
 1. Login to GitLab
 2. Go to **User Settings → Access Tokens**
 3. Create token:
-   - Name: `veridiff-integration`
+   - Name: `diffplane-integration`
    - Scopes: `api`, `read_repository`
    - Expiration: 90 days (set reminder to rotate)
 4. Copy token: `glpat-xyz123abc456...`
 
-## Step 2: Configure VeriDiff Connection
+## Step 2: Configure Diffplane Connection
 
 ```bash
 # Create GitLab connection
@@ -86,7 +86,7 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
 
 1. Navigate to **Project → Settings → Webhooks**
 2. Add new webhook:
-   - **URL**: `https://veridiff.acmecorp.com/api/plugins/gitlab_cicd/webhook`
+   - **URL**: `https://diffplane.acmecorp.com/api/plugins/gitlab_cicd/webhook`
    - **Secret token**: `super-secret-webhook-token-12345`
    - **Trigger events**:
      - ✅ Push events
@@ -138,8 +138,8 @@ stages:
   - apply
 
 variables:
-  VERIDIFF_URL: "https://veridiff.acmecorp.com"
-  VERIDIFF_PLUGIN: "gitlab_cicd"
+  DIFFPLANE_URL: "https://diffplane.acmecorp.com"
+  DIFFPLANE_PLUGIN: "gitlab_cicd"
 
 build:
   stage: build
@@ -168,23 +168,23 @@ deploy-staging:
   environment:
     name: staging
 
-# Wait for VeriDiff approval (main branch only)
+# Wait for Diffplane approval (main branch only)
 wait-approval:
   stage: wait-approval
   script:
     - |
-      echo "Waiting for VeriDiff approval..."
+      echo "Waiting for Diffplane approval..."
       PIPELINE_ID=$CI_PIPELINE_ID
       PROJECT_ID=$CI_PROJECT_ID
       
-      # Poll VeriDiff for approval status
+      # Poll Diffplane for approval status
       MAX_WAIT=3600  # 1 hour timeout
       ELAPSED=0
       INTERVAL=30
       
       while [ $ELAPSED -lt $MAX_WAIT ]; do
-        # Query VeriDiff API
-        STATUS=$(curl -s "$VERIDIFF_URL/api/plugins/$VERIDIFF_PLUGIN/pipelines?pipeline_id=$PIPELINE_ID" \
+        # Query Diffplane API
+        STATUS=$(curl -s "$DIFFPLANE_URL/api/plugins/$DIFFPLANE_PLUGIN/pipelines?pipeline_id=$PIPELINE_ID" \
           | jq -r '.[0].approval_status')
         
         echo "Approval status: $STATUS"
@@ -193,7 +193,7 @@ wait-approval:
           echo "✅ Pipeline approved! Proceeding with deployment."
           exit 0
         elif [ "$STATUS" = "rejected" ]; then
-          echo "❌ Pipeline rejected by VeriDiff."
+          echo "❌ Pipeline rejected by Diffplane."
           exit 1
         fi
         
@@ -230,7 +230,7 @@ deploy-production:
 
 1. **Push**: Alice pushes commit to `develop`
 2. **GitLab**: Pipeline starts automatically
-3. **VeriDiff**: 
+3. **Diffplane**: 
    - Receives webhook
    - Checks branch: `develop`
    - Matches `auto_approve_patterns`
@@ -242,13 +242,13 @@ deploy-production:
 
 1. **Push**: Bob pushes commit to `main`
 2. **GitLab**: Pipeline starts
-3. **VeriDiff**:
+3. **Diffplane**:
    - Receives webhook
    - Checks branch: `main`
    - Does NOT match auto-approve patterns
    - Sets `approval_status = "pending"` ⏳
 4. **GitLab**: Pipeline reaches `wait-approval` stage and **waits**
-5. **Approver**: Carol reviews in VeriDiff UI
+5. **Approver**: Carol reviews in Diffplane UI
 6. **Approval**: Carol approves with comment: "CHANGE-1234 approved"
 7. **GitLab**: `wait-approval` job detects approval and succeeds
 8. **Deployment**: Production deployment proceeds
@@ -416,7 +416,7 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/42/refresh
 7. **Document approval criteria** in comments
 8. **Link to change tickets** (e.g., JIRA, ServiceNow)
 
-## Integration with Other VeriDiff Features
+## Integration with Other Diffplane Features
 
 ### Link to Change Records
 
@@ -444,7 +444,7 @@ deploy-argocd:
   stage: apply
   script:
     - |
-      curl -X POST "$VERIDIFF_URL/api/plugins/argocd/applications/myapp/sync"
+      curl -X POST "$DIFFPLANE_URL/api/plugins/argocd/applications/myapp/sync"
   only:
     - main
   needs:

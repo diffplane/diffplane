@@ -3,10 +3,10 @@
 Two things here are load-bearing and easy to get wrong.
 
 **Keycloak shares this database.** `docker-compose.yml` points KC_DB_URL at the same
-`veridiff` database, so roughly 89 of the ~125 tables in the public schema belong to
+`diffplane` database, so roughly 89 of the ~125 tables in the public schema belong to
 Keycloak. An unrestricted autogenerate would see them as tables absent from our
 metadata and emit DROP statements for all of them. `include_object` therefore limits
-Alembic to tables VeriDiff actually declares.
+Alembic to tables Diffplane actually declares.
 
 **Plugin models must be imported before comparison.** Plugin tables live with their
 plugins and only enter the metadata when the plugin module is imported. Without
@@ -59,7 +59,7 @@ UNMANAGED = {
 
 
 def include_object(obj, name, type_, reflected, compare_to):
-    """Restrict Alembic to tables VeriDiff declares.
+    """Restrict Alembic to tables Diffplane declares.
 
     Anything not in our metadata -- Keycloak's tables, and the legacy tables above --
     is invisible to autogenerate, so it can neither drop nor alter them.

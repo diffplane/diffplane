@@ -40,11 +40,11 @@ def is_current(decision, commit: Optional[str]) -> bool:
 
 
 def change_authors(db, change) -> Set[str]:
-    """VeriDiff users who may not approve this change because they authored it.
+    """Diffplane users who may not approve this change because they authored it.
 
     The recorded author, plus -- for synced changes -- the VCS users listed in the
     payload (release Changes: authors of the MRs merged into the branch), each
-    resolved through vcs_identities, or to the VeriDiff user of the same name.
+    resolved through vcs_identities, or to the Diffplane user of the same name.
     """
     from core.models import VcsIdentity
 
@@ -61,7 +61,7 @@ def change_authors(db, change) -> Set[str]:
     platform = (payload or {}).get("platform") or "gitlab"
     names = {a["username"] for a in external}
     mapped = {
-        row.external_username: row.veridiff_username
+        row.external_username: row.diffplane_username
         for row in db.query(VcsIdentity).filter(
             VcsIdentity.platform == platform, VcsIdentity.external_username.in_(names))
     }
@@ -92,7 +92,7 @@ async def required_approvers_for(change, environment: Optional[str] = None) -> i
     targets; by default its own environment).
 
     At least MIN_APPROVERS, raised by the policy engine (`required_approvers` in
-    veridiff.approval) when it asks for more. An unconfigured or unreachable engine
+    diffplane.approval) when it asks for more. An unconfigured or unreachable engine
     leaves the minimum in place rather than weakening the control.
     """
     opa_client = core_policy.get_opa_client()

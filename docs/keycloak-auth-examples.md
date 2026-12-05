@@ -1,6 +1,6 @@
 # Keycloak Authentication Examples
 
-This document provides practical examples for using Keycloak authentication with the Veridiff API.
+This document provides practical examples for using Keycloak authentication with the Diffplane API.
 
 ## Prerequisites
 
@@ -19,12 +19,12 @@ This document provides practical examples for using Keycloak authentication with
 ### Admin User (alice)
 
 ```bash
-TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/veridiff/protocol/openid-connect/token' \
+TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'username=alice' \
   -d 'password=admin123' \
   -d 'grant_type=password' \
-  -d 'client_id=veridiff-api' \
+  -d 'client_id=diffplane-api' \
   | jq -r '.access_token')
 
 echo "Admin Token: $TOKEN"
@@ -33,12 +33,12 @@ echo "Admin Token: $TOKEN"
 ### Editor User (bob)
 
 ```bash
-TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/veridiff/protocol/openid-connect/token' \
+TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'username=bob' \
   -d 'password=editor123' \
   -d 'grant_type=password' \
-  -d 'client_id=veridiff-api' \
+  -d 'client_id=diffplane-api' \
   | jq -r '.access_token')
 
 echo "Editor Token: $TOKEN"
@@ -47,12 +47,12 @@ echo "Editor Token: $TOKEN"
 ### Viewer User (charlie)
 
 ```bash
-TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/veridiff/protocol/openid-connect/token' \
+TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'username=charlie' \
   -d 'password=viewer123' \
   -d 'grant_type=password' \
-  -d 'client_id=veridiff-api' \
+  -d 'client_id=diffplane-api' \
   | jq -r '.access_token')
 
 echo "Viewer Token: $TOKEN"
@@ -124,12 +124,12 @@ Example payload:
   "exp": 1746246789,
   "iat": 1746243189,
   "jti": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "iss": "http://localhost:8180/realms/veridiff",
+  "iss": "http://localhost:8180/realms/diffplane",
   "sub": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
   "typ": "Bearer",
-  "azp": "veridiff-api",
+  "azp": "diffplane-api",
   "preferred_username": "alice",
-  "email": "alice@veridiff.local",
+  "email": "alice@diffplane.local",
   "name": "Alice Admin",
   "realm_access": {
     "roles": ["admin"]
@@ -212,12 +212,12 @@ curl -s http://localhost:8080/api/changes \
 If you get 401 errors, your token may have expired. Request a new one:
 
 ```bash
-TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/veridiff/protocol/openid-connect/token' \
+TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   -d 'username=alice' \
   -d 'password=admin123' \
   -d 'grant_type=password' \
-  -d 'client_id=veridiff-api' \
+  -d 'client_id=diffplane-api' \
   | jq -r '.access_token')
 ```
 
@@ -225,10 +225,10 @@ TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/veridiff/protocol/openid-c
 
 Check the token is valid:
 ```bash
-curl -s -X POST "http://localhost:8180/realms/veridiff/protocol/openid-connect/token/introspect" \
+curl -s -X POST "http://localhost:8180/realms/diffplane/protocol/openid-connect/token/introspect" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "token=$TOKEN" \
-  -d "client_id=veridiff-api"
+  -d "client_id=diffplane-api"
 ```
 
 ### Keycloak Not Ready

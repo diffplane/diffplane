@@ -1,8 +1,8 @@
-# VeriDiff Plugin Architecture
+# Diffplane Plugin Architecture
 
 ## Overview
 
-VeriDiff now features a modular plugin architecture that allows extending functionality without modifying the core application. This enables clean separation of concerns and makes it easy to add new integrations.
+Diffplane now features a modular plugin architecture that allows extending functionality without modifying the core application. This enables clean separation of concerns and makes it easy to add new integrations.
 
 ## Architecture
 
@@ -29,7 +29,7 @@ A disabled plugin is skipped before it is imported, so its dependencies need not
 installed. `GET /api/plugins` lists it under `disabled`. Its tables are left in place,
 and Alembic still loads it so migrations never propose dropping them.
 
-Features that other parts of VeriDiff depend on belong in core, not in a plugin,
+Features that other parts of Diffplane depend on belong in core, not in a plugin,
 because disabling the plugin would break its dependents. Compliance is the example:
 controls, evidence and attestations are core (`/api/compliance`), and each framework's
 control list is a plugin (`plugins/soc2`).
@@ -147,7 +147,7 @@ volumes:
 - Register and manage Terraform executor nodes
 - Execute Terraform commands (plan, apply, destroy)
 - Track execution history and status
-- Integration with VeriDiff change management
+- Integration with Diffplane change management
 
 #### API Endpoints
 

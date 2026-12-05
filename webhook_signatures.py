@@ -1,5 +1,5 @@
 """
-Webhook signature verification for VeriDiff.
+Webhook signature verification for Diffplane.
 
 Webhook endpoints are, by necessity, unauthenticated in the session sense: the
 caller is GitLab or GitHub, not a logged-in user. Their authenticity therefore
@@ -20,7 +20,7 @@ Two rules matter and are easy to get wrong:
 Signature schemes differ by provider:
   - GitHub  sends `X-Hub-Signature-256: sha256=<hex>`, an HMAC-SHA256 of the raw body.
   - GitLab  sends `X-Gitlab-Token: <secret>`, the shared secret verbatim (no HMAC).
-  - Flux    has no native scheme; VeriDiff accepts an HMAC-SHA256 token like GitHub's.
+  - Flux    has no native scheme; Diffplane accepts an HMAC-SHA256 token like GitHub's.
   - Renovate is driven by whatever forwards its output; HMAC-SHA256 is assumed.
 """
 

@@ -57,7 +57,7 @@ def run_task(job, project_dir):
         return 2
     cmd = ["task", "--taskfile", taskfile, "--dir", workdir]
     if job.get("assume_yes", True):
-        cmd.append("--yes")  # prompts are answered by VeriDiff's approval
+        cmd.append("--yes")  # prompts are answered by Diffplane's approval
     cmd.append(job["task"])
     cmd += ["%s=%s" % (k, v) for k, v in sorted((job.get("vars") or {}).items())]
     env = dict(os.environ, **(job.get("env") or {}))
@@ -66,14 +66,14 @@ def run_task(job, project_dir):
 
 
 # --- Facts before and after the playbook ---------------------------------------
-# Read by VeriDiff's ansible_facts plugin (plugins/ansible_facts/capture.py, which
+# Read by Diffplane's ansible_facts plugin (plugins/ansible_facts/capture.py, which
 # documents the block format). What to gather beyond Ansible's facts comes in the
-# job's fact_plan, worked out by VeriDiff from this repository's code
+# job's fact_plan, worked out by Diffplane from this repository's code
 # (plugins/ansible_facts/factplan.py). Gathering is read-only: setup,
 # package_facts, service_facts, stat, and commands run with the command module (no
 # shell); none of them can fail the capture.
 
-FACTS_TIMEOUT = int(os.getenv("VERIDIFF_FACTS_TIMEOUT", "900"))
+FACTS_TIMEOUT = int(os.getenv("DIFFPLANE_FACTS_TIMEOUT", "900"))
 _RECAP = re.compile(r"^(\S+)\s+:\s+ok=\d+\s+changed=\d+\s+unreachable=(\d+)\s+failed=(\d+)", re.M)
 _TOLERANT = {"changed_when": False, "failed_when": False, "check_mode": False}
 # Root-only reads (firewall rules, files only root can stat) escalate; where
@@ -94,34 +94,34 @@ def fact_playbook(plan):
         tasks.append({"name": "Files the deployment manages",
                       "ansible.builtin.stat": {"path": "{{ item }}", "checksum_algorithm": "sha256",
                                                "get_mime": False, "get_attributes": False},
-                      "loop": plan["files"], "register": "veridiff_stat", **_ESCALATED})
-        stat_files = ("{{ dict(veridiff_stat.results | map(attribute='item') "
-                      "| zip(veridiff_stat.results | map(attribute='stat', default={}))) }}")
+                      "loop": plan["files"], "register": "diffplane_stat", **_ESCALATED})
+        stat_files = ("{{ dict(diffplane_stat.results | map(attribute='item') "
+                      "| zip(diffplane_stat.results | map(attribute='stat', default={}))) }}")
     registered = {}
     for i, (name, command) in enumerate(sorted((plan.get("commands") or {}).items())):
         argv = command.get("argv") if isinstance(command, dict) else shlex.split(command)
         become = isinstance(command, dict) and command.get("become")
-        var = "veridiff_cmd_%d" % i
+        var = "diffplane_cmd_%d" % i
         tasks.append({"name": "Fact command %s" % name, "ansible.builtin.command": {"argv": argv},
                       "register": var, **(_ESCALATED if become else _TOLERANT)})
         registered[name] = "{{ %s }}" % var
     tasks.append({"name": "Record groups, files and command output",
-                  "ansible.builtin.set_fact": {"veridiff_groups": "{{ group_names }}",
-                                               "veridiff_files": stat_files,
-                                               "veridiff_commands": registered, "cacheable": True}})
-    return [{"name": "VeriDiff fact capture", "hosts": "all", "gather_facts": False, "tasks": tasks}]
+                  "ansible.builtin.set_fact": {"diffplane_groups": "{{ group_names }}",
+                                               "diffplane_files": stat_files,
+                                               "diffplane_commands": registered, "cacheable": True}})
+    return [{"name": "Diffplane fact capture", "hosts": "all", "gather_facts": False, "tasks": tasks}]
 
 
 def capture_facts(phase, job, project_dir, work_dir):
     """Gather facts from the job's inventory and print them as a framed block."""
-    # Older VeriDiff versions sent only fact_commands.
+    # Older Diffplane versions sent only fact_commands.
     plan = job.get("fact_plan") or {"commands": job.get("fact_commands") or {}}
     parse = {name: c.get("parse") for name, c in (plan.get("commands") or {}).items() if isinstance(c, dict)}
     cache = os.path.join(work_dir, "facts-%s" % phase)
     os.makedirs(cache)
     # Next to the deploy playbook, so playbook-level group_vars/host_vars apply.
     play_dir = os.path.dirname(os.path.join(project_dir, job["playbook"]))
-    play = os.path.join(play_dir, ".veridiff-facts-%s.yml" % phase)
+    play = os.path.join(play_dir, ".diffplane-facts-%s.yml" % phase)
     with open(play, "w") as f:
         json.dump(fact_playbook(plan), f)
 
@@ -152,9 +152,9 @@ def capture_facts(phase, job, project_dir, work_dir):
     for host in os.listdir(cache):
         with open(os.path.join(cache, host)) as f:
             facts = json.load(f)
-        groups = facts.pop("veridiff_groups", [])
-        commands = facts.get("veridiff_commands") or {}
-        facts["veridiff_commands"] = {
+        groups = facts.pop("diffplane_groups", [])
+        commands = facts.get("diffplane_commands") or {}
+        facts["diffplane_commands"] = {
             name: {"rc": r.get("rc", -1), "stdout": r.get("stdout", ""),
                    "stderr": r.get("stderr") or r.get("msg") or "", "parse": parse.get(name)}
             for name, r in commands.items() if isinstance(r, dict)}
@@ -166,13 +166,13 @@ def capture_facts(phase, job, project_dir, work_dir):
     print(recap.rstrip(), flush=True)
     data = base64.b64encode(gzip.compress(json.dumps(payload).encode())).decode()
     lines = [data[i:i + 76] for i in range(0, len(data), 76)]
-    print("\n".join(["VERIDIFF-FACTS-BEGIN %s" % phase] + lines + ["VERIDIFF-FACTS-END %s" % phase]),
+    print("\n".join(["DIFFPLANE-FACTS-BEGIN %s" % phase] + lines + ["DIFFPLANE-FACTS-END %s" % phase]),
           flush=True)
 
 
 def run_repository(job):
     """Run a playbook or a Taskfile task from the repository archive streamed on
-    stdin (the Receptor payload) -- the code at the commit VeriDiff approved, not
+    stdin (the Receptor payload) -- the code at the commit Diffplane approved, not
     what is on this node."""
     temp_dir = tempfile.mkdtemp(prefix="ansible-runner-")
     try:

@@ -77,13 +77,13 @@ def render(doc: Dict[str, Any], sigs: List[Dict[str, Any]], roles: List[Dict[str
         canvas.saveState()
         canvas.setFont("Helvetica", 7)
         canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(18 * mm, 10 * mm, f"VeriDiff release notes {doc['id']} - SHA-256 {sha}")
+        canvas.drawString(18 * mm, 10 * mm, f"Diffplane release notes {doc['id']} - SHA-256 {sha}")
         canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {d.page}")
         canvas.restoreState()
 
     pdf = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm,
                             bottomMargin=18 * mm, title=latin1(f"Release notes {doc['change_id']}"),
-                            author="VeriDiff", subject=f"SHA-256 {sha}")
+                            author="Diffplane", subject=f"SHA-256 {sha}")
     flow: List[Any] = _content(doc["content"], st)
 
     signed = {s["role"]: s for s in sigs}
@@ -116,7 +116,7 @@ def render(doc: Dict[str, Any], sigs: List[Dict[str, Any]], roles: List[Dict[str
     if evidence_sigs:
         flow += [Spacer(1, 10), Paragraph("Verification data", st["h2"]),
                  Paragraph(_inline(
-                     "Each signature can be checked without VeriDiff: challenge = SHA-256(\"veridiff/release-notes/v1\" "
+                     "Each signature can be checked without Diffplane: challenge = SHA-256(\"diffplane/release-notes/v1\" "
                      "\\n sha256 \\n role \\n nonce); clientDataJSON holds it; the signature, checked with the "
                      "COSE public key, is over authenticatorData || SHA-256(clientDataJSON). "
                      "The same data is in the evidence JSON."), st["small"])]

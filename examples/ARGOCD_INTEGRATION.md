@@ -1,6 +1,6 @@
-# Sample Repository Configuration for VeriDiff
+# Sample Repository Configuration for Diffplane
 
-This repository (veriDiff/VeriDiff) can be used as a test case for the ArgoCD integration.
+This repository (Diffplane/Diffplane) can be used as a test case for the ArgoCD integration.
 
 ## ArgoCD Application Example
 
@@ -10,23 +10,23 @@ Create an ArgoCD application that watches this repository:
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: veridiff-test
+  name: diffplane-test
   namespace: argocd
 spec:
   project: default
   
   # Source: This repository
   source:
-    repoURL: https://github.com/yourorg/veriDiff.git
+    repoURL: https://github.com/yourorg/Diffplane.git
     targetRevision: HEAD
-    path: deploy/helm/veridiff
+    path: deploy/helm/diffplane
   
   # Destination: Local Kubernetes cluster
   destination:
     server: https://kubernetes.default.svc
     namespace: default
   
-  # Sync policy: Manual sync triggered by VeriDiff
+  # Sync policy: Manual sync triggered by Diffplane
   syncPolicy:
     syncOptions:
     - CreateNamespace=true
@@ -38,10 +38,10 @@ spec:
 
 ```bash
 curl -X POST http://localhost:8080/api/plugins/argocd/repositories \
-  -H "Cookie: veridiff_auth=<your-auth-cookie>" \
+  -H "Cookie: diffplane_auth=<your-auth-cookie>" \
   -H "Content-Type: application/json" \
   -d '{
-    "repo_url": "https://github.com/yourorg/veriDiff.git",
+    "repo_url": "https://github.com/yourorg/Diffplane.git",
     "insecure": true
   }'
 ```
@@ -50,12 +50,12 @@ curl -X POST http://localhost:8080/api/plugins/argocd/repositories \
 
 ```bash
 curl -X POST http://localhost:8080/api/plugins/argocd/applications \
-  -H "Cookie: veridiff_auth=<your-auth-cookie>" \
+  -H "Cookie: diffplane_auth=<your-auth-cookie>" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "veridiff-test",
-    "repo_url": "https://github.com/yourorg/veriDiff.git",
-    "path": "deploy/helm/veridiff",
+    "name": "diffplane-test",
+    "repo_url": "https://github.com/yourorg/Diffplane.git",
+    "path": "deploy/helm/diffplane",
     "destination_namespace": "default",
     "auto_sync": false,
     "revision": "HEAD"
@@ -66,21 +66,21 @@ curl -X POST http://localhost:8080/api/plugins/argocd/applications \
 
 ```bash
 curl http://localhost:8080/api/plugins/argocd/applications \
-  -H "Cookie: veridiff_auth=<your-auth-cookie>"
+  -H "Cookie: diffplane_auth=<your-auth-cookie>"
 ```
 
 ### 4. Get application status
 
 ```bash
-curl http://localhost:8080/api/plugins/argocd/applications/veridiff-test/status \
-  -H "Cookie: veridiff_auth=<your-auth-cookie>"
+curl http://localhost:8080/api/plugins/argocd/applications/diffplane-test/status \
+  -H "Cookie: diffplane_auth=<your-auth-cookie>"
 ```
 
 ### 5. Trigger a sync (deployment)
 
 ```bash
-curl -X POST http://localhost:8080/api/plugins/argocd/applications/veridiff-test/sync \
-  -H "Cookie: veridiff_auth=<your-auth-cookie>" \
+curl -X POST http://localhost:8080/api/plugins/argocd/applications/diffplane-test/sync \
+  -H "Cookie: diffplane_auth=<your-auth-cookie>" \
   -H "Content-Type: application/json" \
   -d '{
     "revision": "HEAD",
@@ -91,7 +91,7 @@ curl -X POST http://localhost:8080/api/plugins/argocd/applications/veridiff-test
 
 ## Integration with Infrastructure Changes
 
-When a change is approved in VeriDiff, you can:
+When a change is approved in Diffplane, you can:
 
 1. **Ansible Deployment** (via Receptor): For configuration changes and ad-hoc tasks
 2. **ArgoCD Sync**: For Kubernetes manifests and GitOps workflows
@@ -99,13 +99,13 @@ When a change is approved in VeriDiff, you can:
 ### Workflow Example
 
 1. Engineer submits a merge request with infrastructure changes
-2. Change is ingested into VeriDiff
+2. Change is ingested into Diffplane
 3. Reviewer approves the change
 4. Engineer clicks "Deploy Change"
 5. Two deployment options:
    - **Ansible**: Run playbook via Receptor for config management
    - **ArgoCD**: Sync application for Kubernetes deployments
-6. Deployment logs shown in VeriDiff UI
+6. Deployment logs shown in Diffplane UI
 
 ## Local Testing
 
@@ -120,7 +120,7 @@ For local testing without a real Git repository:
    - Username: admin
    - Password: admin123
 
-3. Use VeriDiff API to:
+3. Use Diffplane API to:
    - Create applications
    - Trigger syncs
    - Monitor deployment status

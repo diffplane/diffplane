@@ -2,7 +2,7 @@
 
 ## Overview
 
-VeriDiff integrates with ArgoCD to provide GitOps-based deployment capabilities alongside Ansible/Receptor for infrastructure automation.
+Diffplane integrates with ArgoCD to provide GitOps-based deployment capabilities alongside Ansible/Receptor for infrastructure automation.
 
 ## Current Status
 
@@ -31,7 +31,7 @@ VeriDiff integrates with ArgoCD to provide GitOps-based deployment capabilities 
 
 2. **Create a local Kubernetes cluster:**
    ```bash
-   kind create cluster --name veridiff
+   kind create cluster --name diffplane
    ```
 
 3. **Install ArgoCD in the cluster:**
@@ -72,7 +72,7 @@ If you have an existing ArgoCD installation:
        ARGOCD_INSECURE: "false"
    ```
 
-2. **Restart VeriDiff:**
+2. **Restart Diffplane:**
    ```bash
    docker compose restart app
    ```
@@ -104,7 +104,7 @@ For testing the Ansible/Receptor integration without ArgoCD:
 
 ```bash
 curl http://localhost:8080/api/plugins/argocd/health \
-  -H "Cookie: veridiff_auth=<your-cookie>"
+  -H "Cookie: diffplane_auth=<your-cookie>"
 ```
 
 Expected response:
@@ -119,7 +119,7 @@ Expected response:
 
 ```bash
 curl http://localhost:8080/api/plugins/argocd/applications \
-  -H "Cookie: veridiff_auth=<your-cookie>"
+  -H "Cookie: diffplane_auth=<your-cookie>"
 ```
 
 ### 3. Test Ansible Integration
@@ -137,7 +137,7 @@ ansible-playbook -i examples/ansible/inventory/hosts \
 
 ```
 ┌─────────────────┐
-│ VeriDiff │
+│ Diffplane │
 │   (FastAPI)     │
 └────────┬────────┘
          │
@@ -190,7 +190,7 @@ ansible-playbook -i examples/ansible/inventory/hosts \
    - Ingest infrastructure changes
    - Approve changes
    - Deploy via Ansible or ArgoCD
-   - Monitor logs in VeriDiff UI
+   - Monitor logs in Diffplane UI
 
 4. **Add actual inventory:**
    - Register Receptor nodes in `/api/receptor/nodes`

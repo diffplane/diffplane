@@ -1,7 +1,7 @@
 """
-VeriDiff Plugin System
+Diffplane Plugin System
 
-This module provides a plugin architecture for extending VeriDiff
+This module provides a plugin architecture for extending Diffplane
 with new integrations and capabilities without modifying the core application.
 """
 import os
@@ -13,7 +13,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 class PluginRegistry:
-    """Registry for managing VeriDiff plugins"""
+    """Registry for managing Diffplane plugins"""
     
     def __init__(self):
         self.plugins: Dict[str, 'BasePlugin'] = {}

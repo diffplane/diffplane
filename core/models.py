@@ -175,10 +175,10 @@ class DeployConfig(Base):
 
 
 class VcsIdentity(Base):
-    """A VCS account linked to a VeriDiff user, for four-eyes on synced changes.
+    """A VCS account linked to a Diffplane user, for four-eyes on synced changes.
 
     The authors of a release Change are GitLab users (the authors of the MRs merged
-    into it). A GitLab username matches the VeriDiff user of the same name unless a
+    into it). A GitLab username matches the Diffplane user of the same name unless a
     row here maps it to someone else.
     """
 
@@ -187,7 +187,7 @@ class VcsIdentity(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     platform = Column(String, nullable=False, default="gitlab")
     external_username = Column(String, nullable=False)
-    veridiff_username = Column(String, nullable=False, index=True)
+    diffplane_username = Column(String, nullable=False, index=True)
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -280,7 +280,7 @@ class ReleaseNotesDocument(Base):
 class ReleaseNotesSignature(Base):
     """One sign-off (Developer, QA/Verifier, Compliance Officer) made with a
     security key. Everything needed to verify it again, offline, is kept here,
-    including the public key (the key may be removed from VeriDiff later)."""
+    including the public key (the key may be removed from Diffplane later)."""
 
     __tablename__ = "release_notes_signatures"
 

@@ -4,7 +4,7 @@ Send real-time notifications to Slack, Microsoft Teams, Email, and other channel
 
 ## Overview
 
-VeriDiff can notify your team about:
+Diffplane can notify your team about:
 - New infrastructure changes detected
 - High-risk changes requiring attention
 - Change approvals
@@ -37,7 +37,7 @@ export SMTP_HOST="smtp.gmail.com"
 export SMTP_PORT=587
 export SMTP_USER="your-email@example.com"
 export SMTP_PASSWORD="your-app-password"
-export EMAIL_FROM="veridiff@example.com"
+export EMAIL_FROM="diffplane@example.com"
 export EMAIL_TO="team@example.com,alerts@example.com"
 export EMAIL_ENABLED=true
 ```
@@ -260,7 +260,7 @@ export SMTP_PASSWORD="your-app-password"  # Use app password, not account passwo
 export SMTP_USE_TLS=true
 
 # From/To addresses
-export EMAIL_FROM="veridiff@example.com"
+export EMAIL_FROM="diffplane@example.com"
 export EMAIL_TO="team@example.com,alerts@example.com,oncall@example.com"
 export EMAIL_ENABLED=true
 ```
@@ -276,12 +276,12 @@ export EMAIL_ENABLED=true
 
 Emails are sent in both plain text and HTML formats:
 
-**Subject:** `[VeriDiff] Change Created - CHG-001`
+**Subject:** `[Diffplane] Change Created - CHG-001`
 
 **HTML Body:**
 ```html
 ┌─────────────────────────────┐
-│  VeriDiff            │
+│  Diffplane            │
 │  Change Created             │
 └─────────────────────────────┘
 
@@ -305,7 +305,7 @@ email = EmailNotificationClient(
     smtp_port=587,
     smtp_user="alerts@example.com",
     smtp_password="password",
-    from_address="veridiff@example.com",
+    from_address="diffplane@example.com",
     to_addresses=["team@example.com", "oncall@example.com"]
 )
 
@@ -316,7 +316,7 @@ await email.send({
 })
 ```
 
-## Integration with VeriDiff
+## Integration with Diffplane
 
 ### Add to Webhook Handlers
 
@@ -507,7 +507,7 @@ test_change = {
 results = await notifier.send_notification(
     notification_type="change_created",
     change=test_change,
-    message="Test notification from VeriDiff"
+    message="Test notification from Diffplane"
 )
 
 print("Notification results:")

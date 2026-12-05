@@ -8,7 +8,7 @@
 # deployment for every production change of non-low risk, while the API reported the
 # policy engine as simply unavailable.
 
-package veridiff.approval
+package diffplane.approval
 
 production_medium := {"change": {
 	"change_id": "c1",

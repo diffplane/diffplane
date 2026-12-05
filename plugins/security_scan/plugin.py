@@ -1,6 +1,6 @@
 """Security Scan plugin.
 
-Collects security results for the commits VeriDiff governs -- from GitLab CI job
+Collects security results for the commits Diffplane governs -- from GitLab CI job
 artifacts and/or its own scanner -- and compares them with what official sources
 say is being exploited now (CISA KEV, Exploit-DB, EPSS, OSV).
 
@@ -60,7 +60,7 @@ class SecurityScanPlugin(BasePlugin):
     name = "security_scan"
     version = "1.0.0"
     description = "Security results from CI and an own scanner, compared with KEV, Exploit-DB, EPSS and OSV"
-    author = "VeriDiff"
+    author = "Diffplane"
 
     def __init__(self):
         super().__init__()
@@ -197,7 +197,7 @@ class SecurityScanPlugin(BasePlugin):
         @router.post("/changes/{change_id}/reports")
         async def upload_report(change_id: str, report: Any = Body(...), name: str = "upload.json",
                                 db=Depends(get_db), user=Depends(require_role("editor"))):
-            """Add a report (any format VeriDiff reads, see POST /reports) for the
+            """Add a report (any format Diffplane reads, see POST /reports) for the
             change's current commit, e.g. pushed from a CI job. Uploaded results only
             ever add findings: they do not replace those from CI or the scanner."""
             change = load_change(db, change_id)
@@ -208,7 +208,7 @@ class SecurityScanPlugin(BasePlugin):
                 raise HTTPException(status_code=413, detail="Report too large")
             parsed = parse_report(name, report)
             if not parsed:
-                raise HTTPException(status_code=400, detail="Not a report format VeriDiff reads")
+                raise HTTPException(status_code=400, detail="Not a report format Diffplane reads")
             scans = [sync.store_scan(db, gitlab_project_id=target["project_id"], commit_sha=target["commit"],
                                      ref=target["ref"], source="upload", tool=tool, tool_version=version,
                                      findings=findings, packages=packages, report_name=name,
@@ -386,7 +386,7 @@ class SecurityScanPlugin(BasePlugin):
         async def upload_commit_report(report: Any = Body(...), project_id: int = 0, commit: str = "",
                                        ref: Optional[str] = None, name: str = "upload.json",
                                        db=Depends(get_db), user=Depends(require_role("editor"))):
-            """Add a report for a commit of a repository, from any tool VeriDiff reads
+            """Add a report for a commit of a repository, from any tool Diffplane reads
             (SARIF, GitLab, Trivy, Veracode Pipeline Scan, Snyk, Checkov, Semgrep, Grype,
             Gitleaks, CycloneDX, SPDX), without knowing which change it belongs to: a CI
             job posts what it has. Changes on that commit are re-evaluated."""
@@ -396,7 +396,7 @@ class SecurityScanPlugin(BasePlugin):
                 raise HTTPException(status_code=413, detail="Report too large")
             parsed = parse_report(name, report)
             if not parsed:
-                raise HTTPException(status_code=400, detail="Not a report format VeriDiff reads")
+                raise HTTPException(status_code=400, detail="Not a report format Diffplane reads")
             scans = [sync.store_scan(db, gitlab_project_id=project_id, commit_sha=commit, ref=ref, source="upload",
                                      tool=tool, tool_version=version, findings=findings, packages=packages,
                                      report_name=name, created_by=user["username"])

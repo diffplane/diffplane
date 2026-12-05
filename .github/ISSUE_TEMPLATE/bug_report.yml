@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. **Security vulnerabilities go through [SECURITY.md](https://github.com/pid1-cloud/veridiff/blob/main/SECURITY.md), not here.**
+        Thanks for reporting. **Security vulnerabilities go through [SECURITY.md](https://github.com/diffplane/diffplane/blob/main/SECURITY.md), not here.**
   - type: textarea
     id: what
     attributes:
@@ -25,7 +25,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: VeriDiff version or commit
+      label: Diffplane version or commit
       placeholder: v0.1.0, or the commit SHA
     validations:
       required: true

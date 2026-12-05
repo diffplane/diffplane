@@ -4,7 +4,7 @@
 // escJs and mermaidLabel, and the Mermaid library the core page loads.
 
 registerPluginPage('tfstate', { show: () => switchTFStateTab(currentTFStateTab) });
-document.addEventListener('veridiff:theme', () => tfRedrawForTheme());
+document.addEventListener('diffplane:theme', () => tfRedrawForTheme());
 
 let currentTFStateTab = 'history';
 let activeCompareFilters = { added: true, modified: true, removed: true };

@@ -1,10 +1,10 @@
-"""Release notes (SOX, PCI DSS, ...): generated from VeriDiff's records, frozen, and signed with
+"""Release notes (SOX, PCI DSS, ...): generated from Diffplane's records, frozen, and signed with
 hardware security keys (services.security_keys) instead of handwritten signatures.
 
 A document is generated once per distinct content (change_id + SHA-256) and never
 edited; a signature is over its SHA-256 and the role signed for. What the notes
 state comes from records: approvals, deployments, pipeline, policy and security
-results. Where VeriDiff has no record, they say so instead of asserting it.
+results. Where Diffplane has no record, they say so instead of asserting it.
 """
 
 import hashlib
@@ -30,7 +30,7 @@ from plugins import registry as plugin_registry
 # services.compliance_templates; a repository may have its own default.
 TEMPLATE = compliance_templates.DEFAULT
 
-# Who signs, in order. min_role: the VeriDiff role needed. author_ok: whether an
+# Who signs, in order. min_role: the Diffplane role needed. author_ok: whether an
 # author of the change (services.approvals.change_authors) may sign for the role;
 # everyone but the developer must be someone else (four eyes). required: the
 # sign-off is complete once every required role has signed; the others are
@@ -137,7 +137,7 @@ def _deployments(deps: List[Deployment]) -> str:
 def _rollback_tested(deps: List[Deployment]) -> str:
     done = [d for d in deps if d.deployment_id.startswith("dep-rb-") and d.status == "succeeded"]
     if not done:
-        return "Not evidenced: VeriDiff has no successful rollback recorded for this change."
+        return "Not evidenced: Diffplane has no successful rollback recorded for this change."
     d = done[0]
     return f"Yes: rollback {d.deployment_id} succeeded in {targets_service.label(d.environment)} on {(d.completed_at or d.triggered_at).strftime('%Y-%m-%d')}."
 
@@ -158,7 +158,7 @@ async def commit_history(payload: Dict[str, Any], mr: Optional[Dict[str, Any]]) 
     ref = (mr or {}).get("source_branch") or payload.get("branch")
     project_id = payload.get("project_id")
     if payload.get("platform") != "gitlab" or not project_id or not ref:
-        return {"error": "This change is not from a monitored GitLab project, so VeriDiff has no commit history for it."}
+        return {"error": "This change is not from a monitored GitLab project, so Diffplane has no commit history for it."}
     gitlab = plugin_registry.get_plugin("gitlab_cicd")
     if gitlab is None:
         return {"error": "The gitlab_cicd plugin is not loaded; commit history unavailable."}
@@ -322,13 +322,13 @@ def signature_info(doc, sig: ReleaseNotesSignature, check: bool = True) -> Dict[
 
 
 def evidence(doc, sigs: List[ReleaseNotesSignature]) -> Dict[str, Any]:
-    """Everything needed to verify the signatures without VeriDiff."""
+    """Everything needed to verify the signatures without Diffplane."""
     return {
         "document": {"id": doc.id, "change_id": doc.change_id, "sha256": doc.sha256, "commit": doc.commit_sha,
                      "created_at": doc.created_at.isoformat(), "created_by": doc.created_by,
                      "content": doc.content},
         "how_to_verify": (
-            "For each signature: challenge = SHA-256(b'veridiff/release-notes/v1' + b'\\n' + sha256 + b'\\n' "
+            "For each signature: challenge = SHA-256(b'diffplane/release-notes/v1' + b'\\n' + sha256 + b'\\n' "
             "+ role + b'\\n' + nonce), where sha256 is the hex SHA-256 of the UTF-8 content. clientDataJSON "
             "must hold that challenge (base64url) with type webauthn.get; the signature, checked with the COSE "
             "public key, is over authenticatorData || SHA-256(clientDataJSON) (WebAuthn Level 2, section 7.2)."),

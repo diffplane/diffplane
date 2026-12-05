@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keycloak Setup Script for VeriDiff
+# Keycloak Setup Script for Diffplane
 # This script configures Keycloak with a realm and client for the application
 
 set -e
@@ -7,8 +7,8 @@ set -e
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://localhost:8180}"
 ADMIN_USER="${KEYCLOAK_ADMIN:-admin}"
 ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD:-admin}"
-REALM_NAME="${KEYCLOAK_REALM:-veridiff}"
-CLIENT_ID="${KEYCLOAK_CLIENT_ID:-veridiff-api}"
+REALM_NAME="${KEYCLOAK_REALM:-diffplane}"
+CLIENT_ID="${KEYCLOAK_CLIENT_ID:-diffplane-api}"
 
 echo "==> Waiting for Keycloak to be ready..."
 for i in {1..30}; do
@@ -106,19 +106,19 @@ else
 fi
 
 echo ""
-echo "==> Creating web client 'veridiff-web'..."
+echo "==> Creating web client 'diffplane-web'..."
 # Delete existing web client if it exists
-EXISTING_WEB_CLIENT_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/clients?clientId=veridiff-web" \
+EXISTING_WEB_CLIENT_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/clients?clientId=diffplane-web" \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 
 if [ ! -z "$EXISTING_WEB_CLIENT_ID" ]; then
     curl -s -X DELETE "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/clients/${EXISTING_WEB_CLIENT_ID}" \
       -H "Authorization: Bearer ${ACCESS_TOKEN}"
-    echo "✓ Deleted existing web client 'veridiff-web'"
+    echo "✓ Deleted existing web client 'diffplane-web'"
 fi
 
 WEB_CLIENT_JSON='{
-  "clientId": "veridiff-web",
+  "clientId": "diffplane-web",
   "enabled": true,
   "publicClient": true,
   "bearerOnly": false,
@@ -150,7 +150,7 @@ fi
 echo ""
 echo "==> Creating realm roles..."
 for role in admin editor viewer; do
-    ROLE_JSON='{"name": "'${role}'", "description": "VeriDiff '${role}' role"}'
+    ROLE_JSON='{"name": "'${role}'", "description": "Diffplane '${role}' role"}'
     ROLE_RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles" \
       -H "Authorization: Bearer ${ACCESS_TOKEN}" \
       -H "Content-Type: application/json" \
@@ -170,7 +170,7 @@ echo "==> Creating test users..."
 # Admin user
 USER_ADMIN_JSON='{
   "username": "alice",
-  "email": "alice@veridiff.local",
+  "email": "alice@diffplane.local",
   "firstName": "Alice",
   "lastName": "Admin",
   "enabled": true,
@@ -202,7 +202,7 @@ fi
 # Editor user
 USER_EDITOR_JSON='{
   "username": "bob",
-  "email": "bob@veridiff.local",
+  "email": "bob@diffplane.local",
   "firstName": "Bob",
   "lastName": "Editor",
   "enabled": true,
@@ -233,7 +233,7 @@ fi
 # Viewer user
 USER_VIEWER_JSON='{
   "username": "charlie",
-  "email": "charlie@veridiff.local",
+  "email": "charlie@diffplane.local",
   "firstName": "Charlie",
   "lastName": "Viewer",
   "enabled": true,

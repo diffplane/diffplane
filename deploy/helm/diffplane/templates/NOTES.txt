@@ -1,4 +1,4 @@
-VeriDiff {{ .Chart.AppVersion }} installed as {{ .Release.Name }}.
+Diffplane {{ .Chart.AppVersion }} installed as {{ .Release.Name }}.
 
 {{- if .Values.ingress.enabled }}
 Reachable at:
@@ -7,7 +7,7 @@ Reachable at:
 {{- end }}
 {{- else }}
 No ingress. To reach it locally:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "veridiff.fullname" . }} 8080:{{ .Values.service.port }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "diffplane.fullname" . }} 8080:{{ .Values.service.port }}
 {{- end }}
 
 Check it is serving:
@@ -18,7 +18,7 @@ Notes for this release:
   * replicaCount is {{ .Values.replicaCount }}. Deployments are a durable queue, so
     replicas scale freely; each runs a worker unless RUN_EMBEDDED_WORKER=false.
 {{- if .Values.worker.enabled }}
-    Standalone workers: {{ .Values.worker.replicaCount }} ({{ include "veridiff.fullname" . }}-worker).
+    Standalone workers: {{ .Values.worker.replicaCount }} ({{ include "diffplane.fullname" . }}-worker).
 {{- end }}
 {{- if and (not .Values.existingSecret) (not .Values.secrets.LEDGER_HMAC_KEY) }}
 

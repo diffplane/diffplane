@@ -2,7 +2,7 @@
 
 ## Overview
 
-Successfully implemented comprehensive CI/CD integration plugins for VeriDiff, covering **GitLab CI/CD** and **GitHub Actions**. These plugins address the critical gap of pre-deployment visibility and governance, complementing the existing post-deployment integrations (ArgoCD, Terraform, Ansible).
+Successfully implemented comprehensive CI/CD integration plugins for Diffplane, covering **GitLab CI/CD** and **GitHub Actions**. These plugins address the critical gap of pre-deployment visibility and governance, complementing the existing post-deployment integrations (ArgoCD, Terraform, Ansible).
 
 ## What Was Implemented
 
@@ -105,7 +105,7 @@ Both migrations include:
          │
          ▼
 ┌─────────────────────────────────────────┐
-│  Webhook → VeriDiff              │
+│  Webhook → Diffplane              │
 │                                         │
 │  ✓ Receives pipeline event              │
 │  ✓ Checks branch against auto-approve  │
@@ -171,13 +171,13 @@ Both migrations include:
    - Admin creates GitLab connection with API token
    - Admin adds projects to monitor
    - Admin configures approval settings per project
-   - Admin sets up webhook in GitLab pointing to VeriDiff
+   - Admin sets up webhook in GitLab pointing to Diffplane
 
 2. **Runtime Phase:**
    - Developer pushes code to GitLab
    - GitLab triggers CI/CD pipeline
-   - GitLab sends webhook to VeriDiff
-   - VeriDiff:
+   - GitLab sends webhook to Diffplane
+   - Diffplane:
      - Receives webhook
      - Creates/updates pipeline record
      - Evaluates approval requirement
@@ -185,14 +185,14 @@ Both migrations include:
 
 3. **Approval Phase (if required):**
    - CI pipeline reaches approval gate
-   - Polls VeriDiff API for approval status
-   - Approver reviews in VeriDiff UI
+   - Polls Diffplane API for approval status
+   - Approver reviews in Diffplane UI
    - Approver approves/rejects with comment
    - CI pipeline detects approval and proceeds (or fails)
 
 4. **Deployment Phase:**
    - If approved, pipeline deploys
-   - Can trigger ArgoCD/Terraform via VeriDiff
+   - Can trigger ArgoCD/Terraform via Diffplane
    - Full audit trail maintained
 
 ### GitHub Actions Integration Flow
@@ -373,8 +373,8 @@ The plugin architecture makes adding these features straightforward - just creat
 
 ```bash
 # Using psql
-psql -U postgres -d veridiff < migrations/007_gitlab_cicd.sql
-psql -U postgres -d veridiff < migrations/008_github_actions.sql
+psql -U postgres -d diffplane < migrations/007_gitlab_cicd.sql
+psql -U postgres -d diffplane < migrations/008_github_actions.sql
 
 # Or via migrate.py (if configured)
 python migrate.py
@@ -393,8 +393,8 @@ python main.py
 
 ```bash
 # Check logs
-docker logs veridiff-app | grep gitlab_cicd
-docker logs veridiff-app | grep github_actions
+docker logs diffplane-app | grep gitlab_cicd
+docker logs diffplane-app | grep github_actions
 
 # Expected output:
 # INFO - Setting up gitlab_cicd plugin v1.0.0
@@ -411,12 +411,12 @@ See documentation:
 
 **GitLab:**
 - Project → Settings → Webhooks
-- URL: `https://your-veridiff.com/api/plugins/gitlab_cicd/webhook`
+- URL: `https://your-diffplane.com/api/plugins/gitlab_cicd/webhook`
 - Events: Pipeline events, Job events
 
 **GitHub:**
 - Repository → Settings → Webhooks
-- URL: `https://your-veridiff.com/api/plugins/github_actions/webhook`
+- URL: `https://your-diffplane.com/api/plugins/github_actions/webhook`
 - Events: Workflow runs, Workflow jobs
 
 ## Integration with Existing Features
@@ -428,12 +428,12 @@ See documentation:
 deploy-argocd:
   stage: deploy
   script:
-    # Wait for VeriDiff approval
+    # Wait for Diffplane approval
     - wait-for-approval.sh
     
-    # Trigger ArgoCD sync via VeriDiff
+    # Trigger ArgoCD sync via Diffplane
     - |
-      curl -X POST "$VERIDIFF_URL/api/plugins/argocd/applications/myapp/sync"
+      curl -X POST "$DIFFPLANE_URL/api/plugins/argocd/applications/myapp/sync"
   only:
     - main
 ```
@@ -478,7 +478,7 @@ if pipeline.approval_status == "pending":
    `webhook_secret`. `WEBHOOK_REQUIRE_SIGNATURE=false` disables enforcement and exists
    only for migrating an existing deployment.
 2. **Token Storage** - Encrypt tokens at rest (add encryption layer)
-3. **RBAC** - Use VeriDiff roles:
+3. **RBAC** - Use Diffplane roles:
    - `viewer` - View pipelines/runs
    - `editor` - Approve/reject
    - `admin` - Manage connections
@@ -572,4 +572,4 @@ Before: ArgoCD (post-deployment), Terraform (IaC), Ansible (config)
 **Now: GitLab/GitHub (pre-deployment CI/CD)**  
 After: Complete pipeline visibility from code commit to production  
 
-The implementation is **sufficient, comprehensive, and production-ready** for the stated goal of integrating CI/CD pipelines with VeriDiff for pre-deployment governance.
+The implementation is **sufficient, comprehensive, and production-ready** for the stated goal of integrating CI/CD pipelines with Diffplane for pre-deployment governance.

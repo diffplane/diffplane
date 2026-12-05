@@ -1,6 +1,6 @@
 """Tests for webhook signature verification.
 
-These endpoints are the one place VeriDiff accepts state-changing input from an
+These endpoints are the one place Diffplane accepts state-changing input from an
 unauthenticated caller, so the negative cases matter more than the positive one.
 In particular: a *missing* signature must be rejected exactly as firmly as a
 wrong one. The original code checked `if secret and signature:`, which meant

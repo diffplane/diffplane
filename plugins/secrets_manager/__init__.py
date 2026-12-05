@@ -1,5 +1,5 @@
 """
-Secrets Management Plugin for VeriDiff
+Secrets Management Plugin for Diffplane
 """
 from .plugin import SecretsManagerPlugin
 

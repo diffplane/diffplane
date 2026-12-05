@@ -1,7 +1,7 @@
 # Deployment Time Window Policy
 # Controls when deployments can be executed based on environment and time
 
-package veridiff.deployment_window
+package diffplane.deployment_window
 
 import future.keywords.in
 

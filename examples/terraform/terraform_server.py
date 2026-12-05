@@ -44,7 +44,7 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
         base_dir = tempfile.mkdtemp(prefix="tf_run_")
         try:
             if req.get('archive_b64'):
-                # The repository at the approved commit, sent by VeriDiff.
+                # The repository at the approved commit, sent by Diffplane.
                 archive = os.path.join(base_dir, "source.tar.gz")
                 with open(archive, "wb") as f:
                     f.write(base64.b64decode(req['archive_b64']))
@@ -65,7 +65,7 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 shutil.copytree("/terraform", run_dir, ignore=shutil.ignore_patterns('terraform_server.py'))
 
             if variables:
-                with open(os.path.join(run_dir, "veridiff.auto.tfvars.json"), "w") as f:
+                with open(os.path.join(run_dir, "diffplane.auto.tfvars.json"), "w") as f:
                     json.dump(variables, f)
 
             output = []

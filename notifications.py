@@ -1,10 +1,10 @@
 """
-Notification Integration for VeriDiff
+Notification Integration for Diffplane
 
 Sends notifications to Slack, Microsoft Teams, email, and other channels
 when infrastructure changes occur or require attention.
 
-Author: VeriDiff
+Author: Diffplane
 """
 
 import os
@@ -45,7 +45,7 @@ class SlackNotificationClient(NotificationClient):
         self,
         webhook_url: str,
         channel: Optional[str] = None,
-        username: str = "VeriDiff",
+        username: str = "Diffplane",
         icon_emoji: str = ":rocket:",
         enabled: bool = True
     ):
@@ -126,7 +126,7 @@ class SlackNotificationClient(NotificationClient):
                     "short": True
                 }
             ],
-            "footer": "VeriDiff",
+            "footer": "Diffplane",
             "ts": int(datetime.now().timestamp())
         }
     
@@ -151,7 +151,7 @@ class SlackNotificationClient(NotificationClient):
                     "short": True
                 }
             ],
-            "footer": "VeriDiff",
+            "footer": "Diffplane",
             "ts": int(datetime.now().timestamp())
         }
     
@@ -183,7 +183,7 @@ class SlackNotificationClient(NotificationClient):
                     "short": True
                 }
             ],
-            "footer": "VeriDiff",
+            "footer": "Diffplane",
             "ts": int(datetime.now().timestamp())
         }
     
@@ -213,7 +213,7 @@ class SlackNotificationClient(NotificationClient):
                     "short": False
                 }
             ],
-            "footer": "VeriDiff",
+            "footer": "Diffplane",
             "ts": int(datetime.now().timestamp())
         }
     
@@ -367,7 +367,7 @@ class EmailNotificationClient(NotificationClient):
         change = notification.get("change", {})
         type_name = notification.get("type", "notification").replace("_", " ").title()
         
-        return f"[VeriDiff] {type_name} - {change.get('change_id', 'Unknown')}"
+        return f"[Diffplane] {type_name} - {change.get('change_id', 'Unknown')}"
     
     def _build_text_body(self, notification: Dict[str, Any]) -> str:
         """Build plain text email body"""
@@ -386,7 +386,7 @@ Author: {change.get('author', 'unknown')}
 View change: {change.get('url', 'N/A')}
 
 ---
-VeriDiff - Infrastructure Change Management
+Diffplane - Infrastructure Change Management
 """
         return body.strip()
     
@@ -412,7 +412,7 @@ VeriDiff - Infrastructure Change Management
 <body>
     <div class="container">
         <div class="header">
-            <h2>VeriDiff</h2>
+            <h2>Diffplane</h2>
             <p>{notification.get('type', 'notification').replace('_', ' ').title()}</p>
         </div>
         <div class="content">
@@ -541,7 +541,7 @@ def get_notification_manager() -> NotificationManager:
             
         smtp_user = config.get("smtp_user") if config.get("smtp_user") is not None else os.getenv("SMTP_USER", "")
         smtp_password = config.get("smtp_password") if config.get("smtp_password") is not None else os.getenv("SMTP_PASSWORD", "")
-        from_address = config.get("email_from") or os.getenv("EMAIL_FROM", "veridiff@example.com")
+        from_address = config.get("email_from") or os.getenv("EMAIL_FROM", "diffplane@example.com")
         
         to_addresses_val = config.get("email_to")
         if to_addresses_val is not None:

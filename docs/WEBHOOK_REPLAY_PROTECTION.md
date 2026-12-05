@@ -181,7 +181,7 @@ async def gitlab_webhook(request: Request, db: Session = Depends(get_db)):
 ### ArgoCD Webhooks
 
 ```python
-# Illustrative. ArgoCD has no webhook endpoint in VeriDiff; this shows the
+# Illustrative. ArgoCD has no webhook endpoint in Diffplane; this shows the
 # pattern for adding one.
 @app.post("/api/webhooks/argocd")
 async def argocd_webhook(request: Request, db: Session = Depends(get_db)):

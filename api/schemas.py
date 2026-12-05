@@ -156,7 +156,7 @@ class NotificationsConfigModel(BaseModel):
     smtp_port: int = 587
     smtp_user: Optional[str] = None
     smtp_password: Optional[str] = None
-    email_from: Optional[str] = "veridiff@example.com"
+    email_from: Optional[str] = "diffplane@example.com"
     email_to: Optional[str] = None
     smtp_use_tls: bool = True
     email_enabled: bool = False

@@ -43,7 +43,7 @@ async def get_notifications_config(
         smtp_port=int(os.getenv("SMTP_PORT", "587")) if os.getenv("SMTP_PORT", "587").isdigit() else 587,
         smtp_user=os.getenv("SMTP_USER", ""),
         smtp_password=os.getenv("SMTP_PASSWORD", ""),
-        email_from=os.getenv("EMAIL_FROM", "veridiff@example.com"),
+        email_from=os.getenv("EMAIL_FROM", "diffplane@example.com"),
         email_to=to_addr,
         smtp_use_tls=os.getenv("SMTP_USE_TLS", "true").lower() == "true",
         email_enabled=os.getenv("EMAIL_ENABLED", "true").lower() == "true"

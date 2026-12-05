@@ -1,7 +1,7 @@
 """A user's hardware security keys (YubiKey and other FIDO2 keys).
 
 Each user manages their own keys. "Test" asks the key to sign a fresh challenge:
-the way to check that VeriDiff, through the browser, can use the key.
+the way to check that Diffplane, through the browser, can use the key.
 """
 
 from typing import Any, Dict

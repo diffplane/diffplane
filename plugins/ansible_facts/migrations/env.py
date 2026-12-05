@@ -2,7 +2,7 @@
 
 Separate from alembic/ at the repository root: a different database, a different
 metadata (FactsBase), and its own version table, so pointing FACTS_DATABASE_URL at
-VeriDiff's database by mistake cannot mix the two histories. migrate.py runs it.
+Diffplane's database by mistake cannot mix the two histories. migrate.py runs it.
 
     alembic -c plugins/ansible_facts/migrations/alembic.ini upgrade head
 """

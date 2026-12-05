@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VeriDiff - Infrastructure Change Management</title>
+    <title>Diffplane - Infrastructure Change Management</title>
     <link rel="stylesheet" href="/static/styles.css?v=31">
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
     <script>
-        try { if (localStorage.getItem('veridiff-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
-        try { const w = parseInt(localStorage.getItem('veridiff-sidebar-width'), 10); if (w) document.documentElement.style.setProperty('--sidebar-width', w + 'px'); } catch (e) {}
+        try { if (localStorage.getItem('diffplane-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+        try { const w = parseInt(localStorage.getItem('diffplane-sidebar-width'), 10); if (w) document.documentElement.style.setProperty('--sidebar-width', w + 'px'); } catch (e) {}
     </script>
     <script>
         // Initialize Mermaid
@@ -59,15 +59,15 @@
         <!-- Loading Screen -->
         <div id="loading-screen" class="loading-screen" style="display: none;">
             <div class="loader"></div>
-            <p>Initializing VeriDiff...</p>
+            <p>Initializing Diffplane...</p>
         </div>
 
         <!-- Login Required Screen -->
         <div id="login-screen" class="login-screen" style="display: flex;">
             <div class="login-card">
                 <div class="logo-container">
-                    <img src="/static/icon.png?v=14" alt="VeriDiff" class="logo-login">
-                    <h1 class="login-title">VeriDiff</h1>
+                    <img src="/static/icon.png?v=14" alt="Diffplane" class="logo-login">
+                    <h1 class="login-title">Diffplane</h1>
                 </div>
                 <p class="tagline">Infrastructure Change Management & Compliance Platform</p>
                 <form id="login-form" action="/login" method="post">
@@ -162,9 +162,9 @@
                     <!-- Header -->
                     <header class="app-header">
                         <div class="header-left">
-                            <img src="/static/icon.png?v=14" alt="VeriDiff" class="app-icon">
+                            <img src="/static/icon.png?v=14" alt="Diffplane" class="app-icon">
                             <div class="header-text">
-                                <h1>VeriDiff</h1>
+                                <h1>Diffplane</h1>
                                 <span class="header-subtitle">Infrastructure Change Management</span>
                             </div>
                         </div>
@@ -659,7 +659,7 @@
                             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
                                 <div class="form-group">
                                     <label for="email-from">Sender Address (From)</label>
-                                    <input type="email" id="email-from" placeholder="veridiff@yourdomain.com">
+                                    <input type="email" id="email-from" placeholder="diffplane@yourdomain.com">
                                 </div>
                                 <div class="form-group">
                                     <label for="email-to">Recipients (To, comma-separated)</label>
@@ -712,10 +712,10 @@
                         </div>
                     </div>
 
-                    <!-- Panel: GitLab users linked to VeriDiff users (four-eyes on release Changes) -->
+                    <!-- Panel: GitLab users linked to Diffplane users (four-eyes on release Changes) -->
                     <div id="settings-identities-panel" class="settings-panel" style="display: none;">
                         <div class="card">
-                            <div class="card-header"><h2>GitLab Users → VeriDiff Users</h2></div>
+                            <div class="card-header"><h2>GitLab Users → Diffplane Users</h2></div>
                             <div class="card-body">
                                 <div id="identity-links-container"></div>
                             </div>
@@ -761,7 +761,7 @@
                                     </div>
                                     <div class="form-group" style="margin-bottom: 15px;">
                                         <label for="policy-import-content">Policy Code (Rego format)</label>
-                                        <textarea id="policy-import-content" placeholder="package veridiff.compliance&#10;&#10;default allow = false..." style="width: 100%; height: 250px; font-family: monospace;"></textarea>
+                                        <textarea id="policy-import-content" placeholder="package diffplane.compliance&#10;&#10;default allow = false..." style="width: 100%; height: 250px; font-family: monospace;"></textarea>
                                     </div>
                                     <div style="display: flex; justify-content: space-between; align-items: center;">
                                         <span id="policy-import-status" style="font-size: 0.9rem;"></span>
@@ -810,7 +810,7 @@
                                     <h2>Automatic Release Notes Generator</h2>
                                 </div>
                                 <div class="card-body">
-                                    <p style="font-size: 0.85rem; color: var(--color-text-secondary); margin-bottom: 15px;">Select an open merge request (or a whole release branch) to compile its release notes: every commit since the repository's latest tag, plus VeriDiff's records (approvals, deployments, pipeline, OPA and security results). The notes are signed with hardware security keys (e.g. YubiKey) instead of handwritten signatures, and export to PDF.</p>
+                                    <p style="font-size: 0.85rem; color: var(--color-text-secondary); margin-bottom: 15px;">Select an open merge request (or a whole release branch) to compile its release notes: every commit since the repository's latest tag, plus Diffplane's records (approvals, deployments, pipeline, OPA and security results). The notes are signed with hardware security keys (e.g. YubiKey) instead of handwritten signatures, and export to PDF.</p>
                                     
                                     <div class="form-group" style="margin-bottom: 15px;">
                                         <label for="compliance-change-select">Select Merge Request or Change</label>
@@ -880,7 +880,7 @@
                                 </div>
                                 <div class="cte-placeholders">
                                     <strong>Placeholders</strong>
-                                    <p class="approval-detail" style="margin:4px 0 8px;">Click to insert at the cursor. Each is replaced by what VeriDiff has on record.</p>
+                                    <p class="approval-detail" style="margin:4px 0 8px;">Click to insert at the cursor. Each is replaced by what Diffplane has on record.</p>
                                     <div id="cte-placeholder-list"></div>
                                 </div>
                             </div>
@@ -1221,7 +1221,7 @@
 
             <!-- Footer -->
             <footer class="app-footer">
-                <span>VeriDiff v1.0</span>
+                <span>Diffplane v1.0</span>
                 <span class="separator">•</span>
                 <span id="auth-status">Authenticated</span>
                 <span class="separator">•</span>

@@ -19,7 +19,7 @@ def env_bool(name: str, default: bool) -> bool:
 
 
 class Settings(BaseSettings):
-    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./veridiff.db")
+    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./diffplane.db")
     basic_auth_users: str = os.getenv(
         "BASIC_AUTH_USERS",
         "admin:adminpass:admin,editor:editorpass:editor,reviewer:reviewerpass:editor,viewer:viewpass:viewer",
@@ -31,8 +31,8 @@ class Settings(BaseSettings):
 
     auth_mode: str = os.getenv("AUTH_MODE", "basic")
     keycloak_url: str = os.getenv("KEYCLOAK_URL", "http://localhost:8080")
-    keycloak_realm: str = os.getenv("KEYCLOAK_REALM", "veridiff")
-    keycloak_client_id: str = os.getenv("KEYCLOAK_CLIENT_ID", "veridiff-api")
+    keycloak_realm: str = os.getenv("KEYCLOAK_REALM", "diffplane")
+    keycloak_client_id: str = os.getenv("KEYCLOAK_CLIENT_ID", "diffplane-api")
     # Empty means "derive from keycloak_url + realm"; set explicitly when the
     # issuer the tokens carry differs from the URL we reach Keycloak on (common
     # in Docker, where the browser sees localhost:8180 and the API sees keycloak:8080).
@@ -69,10 +69,10 @@ class Settings(BaseSettings):
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
 
     # Hardware security keys (WebAuthn). The relying party id is the host name users
-    # open VeriDiff at; a key registered under one id does not work under another.
+    # open Diffplane at; a key registered under one id does not work under another.
     # Origins: the full URLs (scheme, host, port) the browser shows.
     webauthn_rp_id: str = os.getenv("WEBAUTHN_RP_ID", "localhost")
-    webauthn_rp_name: str = os.getenv("WEBAUTHN_RP_NAME", "VeriDiff")
+    webauthn_rp_name: str = os.getenv("WEBAUTHN_RP_NAME", "Diffplane")
     webauthn_origins: str = os.getenv("WEBAUTHN_ORIGINS", "http://localhost:8080")
 
     class Config:

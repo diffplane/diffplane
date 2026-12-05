@@ -1,5 +1,5 @@
 """
-GitLab CI/CD Plugin for VeriDiff
+GitLab CI/CD Plugin for Diffplane
 """
 from .plugin import GitLabCICDPlugin
 

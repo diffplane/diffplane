@@ -107,7 +107,7 @@ async def list_change_approvals(
         "change_id": change_id,
         "author": change.author,
         # Everyone who may not approve: the author plus, for synced changes, the
-        # VeriDiff users of the VCS authors (release Changes: merged MR authors).
+        # Diffplane users of the VCS authors (release Changes: merged MR authors).
         "authors": sorted(authors),
         "status": change.status,
         # Set for changes bound to a commit; only decisions on it are counted.
