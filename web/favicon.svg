@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="16" height="16">
-  <!-- Favicon: the icon simplified for 16 px (no dotted line, no check), on a dark tile so
-       it reads on light and dark browser tabs alike. -->
-  <rect width="64" height="64" rx="12" fill="#111520"/>
-  <path d="M8 12h48" stroke="#22D3EE" stroke-width="7" stroke-linecap="round"/>
-  <path d="M8 52h24" stroke="#D946EF" stroke-width="7" stroke-linecap="round"/>
-  <path d="M32 52h24" stroke="#22D3EE" stroke-width="7" stroke-linecap="round"/>
-  <rect x="16" y="21" width="32" height="22" rx="6" fill="#8B5CF6"/>
+  <!-- Favicon: the icon with heavier strokes for 16 px, on a dark tile so it reads on
+       light and dark browser tabs alike. -->
+  <rect width="64" height="64" rx="12" fill="#0F172A"/>
+  <path d="M24 6v52" stroke="#CBD5E1" stroke-width="7" stroke-linecap="round"/>
+  <path d="M55 57L32 34" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round"/>
+  <rect x="9" y="13" width="30" height="30" rx="7" fill="#6366F1"/>
+  <path d="M16.5 28.5l5.5 5.5 10.5-11" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

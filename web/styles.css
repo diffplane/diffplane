@@ -17,11 +17,11 @@
     --color-text-muted: #64748b;
 
     /* Primary/accent colors matching the shield logo */
-    --color-brand: #7C3AED;          /* Diffplane violet: title and logo tile (web/icon.svg) */
-    --color-primary: #7C3AED;        /* Diffplane violet: the one accent colour */
-    --color-primary-hover: #6D28D9;
-    --color-primary-light: rgba(124, 58, 237, 0.09);
-    --color-accent: #7c3aed;         /* Purple */
+    --color-brand: #4F46E5;          /* Diffplane indigo: title and logo tile (web/icon.svg) */
+    --color-primary: #4F46E5;        /* Diffplane indigo: the one accent colour */
+    --color-primary-hover: #4338CA;
+    --color-primary-light: rgba(79, 70, 229, 0.09);
+    --color-accent: #4F46E5;         /* Purple */
     --color-accent-magenta: #c026d3;
 
     /* Formerly teal-to-purple gradients; now the solid accent. */
@@ -35,8 +35,8 @@
     --color-warning-light: rgba(217, 119, 6, 0.12);
     --color-danger: #dc2626;
     --color-danger-light: rgba(220, 38, 38, 0.08);
-    --color-info: #7C3AED;
-    --color-info-light: rgba(124, 58, 237, 0.09);
+    --color-info: #4F46E5;
+    --color-info-light: rgba(79, 70, 229, 0.09);
 
     /* Border radius */
     --radius-sm: 4px;
@@ -49,7 +49,7 @@
     --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
     --shadow-lg: 0 10px 24px rgba(15, 23, 42, 0.10);
     --shadow-xl: 0 20px 40px rgba(15, 23, 42, 0.14);
-    --shadow-glow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+    --shadow-glow: 0 0 0 3px rgba(79, 70, 229, 0.18);
     
     /* Spacing */
     --spacing-xs: 4px;
@@ -74,32 +74,32 @@
     --sidebar-width: 260px;
 }
 
-/* Dark theme (header toggle, saved per browser): dark ink instead of the light
+/* Dark theme (header toggle, saved per browser): dark slate instead of the light
    surfaces; tabs, secondary buttons and the sidebar menu buttons stay white. */
 :root[data-theme="dark"] {
     color-scheme: dark;
-    --color-bg: #111520;
-    --color-bg-secondary: #151A2A;
-    --color-surface: #1A2033;
-    --color-surface-hover: #232A42;
-    --color-surface-elevated: #1E2539;
-    --color-border: #2E3754;
-    --color-border-light: #414B6E;
+    --color-bg: #0F172A;
+    --color-bg-secondary: #131B2E;
+    --color-surface: #172036;
+    --color-surface-hover: #1E293B;
+    --color-surface-elevated: #1A2335;
+    --color-border: #273349;
+    --color-border-light: #334155;
     --color-text: #e6edf7;
     --color-text-secondary: #b6c5da;
     --color-text-muted: #8fa3c0;
-    --color-brand: #A78BFA;
-    --color-primary: #A78BFA;
-    --color-primary-hover: #C4B5FD;
-    --color-primary-light: rgba(167, 139, 250, 0.16);
+    --color-brand: #A5B4FC;
+    --color-primary: #A5B4FC;
+    --color-primary-hover: #C7D2FE;
+    --color-primary-light: rgba(165, 180, 252, 0.16);
     --color-success: #4ade80;
     --color-success-light: rgba(74, 222, 128, 0.14);
     --color-warning: #fbbf24;
     --color-warning-light: rgba(251, 191, 36, 0.14);
     --color-danger: #f87171;
     --color-danger-light: rgba(248, 113, 113, 0.14);
-    --color-info: #A78BFA;
-    --color-info-light: rgba(167, 139, 250, 0.14);
+    --color-info: #A5B4FC;
+    --color-info-light: rgba(165, 180, 252, 0.14);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.40);
     --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.45);
@@ -1309,7 +1309,7 @@ button, .btn-primary, .btn-secondary, .btn-danger {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: linear-gradient(135deg, var(--color-primary-hover) 0%, #7c3aed 100%);
+    background: linear-gradient(135deg, var(--color-primary-hover) 0%, #4F46E5 100%);
 }
 
 /* Firefox scrollbar */
@@ -1785,7 +1785,7 @@ table tbody td, .security-table td { padding: 8px 10px; font-size: 13px; }
 }
 :root[data-theme="dark"] .nav-item.active {
     background: var(--tab-bg);
-    color: #7C3AED;
+    color: #4F46E5;
     box-shadow: 0 0 0 2px var(--color-primary);
 }
 :root[data-theme="dark"] input,
@@ -1864,7 +1864,7 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 :root[data-theme="dark"] .mermaid { background: #f2f4f7; border-radius: var(--radius-md); color: #0f172a; }
 .security-badge { white-space: nowrap; }
 
-/* Dark theme: cards and info bubbles are white on the dark ink. They get the
+/* Dark theme: cards and info bubbles are white on the dark slate. They get the
    light palette back, so their text, borders and badges read as in light mode. */
 :root[data-theme="dark"] :is(.stat-card, .change-item, .badge, .security-badge, .change-risk,
                              .status-badge, .change-status, .changes-filter-label) {
@@ -1879,17 +1879,17 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
     --color-text: #0f172a;
     --color-text-secondary: #475569;
     --color-text-muted: #64748b;
-    --color-primary: #7C3AED;
-    --color-primary-hover: #6D28D9;
-    --color-primary-light: rgba(124, 58, 237, 0.09);
+    --color-primary: #4F46E5;
+    --color-primary-hover: #4338CA;
+    --color-primary-light: rgba(79, 70, 229, 0.09);
     --color-success: #15803d;
     --color-success-light: rgba(22, 163, 74, 0.10);
     --color-warning: #b45309;
     --color-warning-light: rgba(217, 119, 6, 0.12);
     --color-danger: #dc2626;
     --color-danger-light: rgba(220, 38, 38, 0.08);
-    --color-info: #7C3AED;
-    --color-info-light: rgba(124, 58, 237, 0.09);
+    --color-info: #4F46E5;
+    --color-info-light: rgba(79, 70, 229, 0.09);
 }
 /* Text colour only on the cards: the bubbles keep their own (red, green, ...). */
 :root[data-theme="dark"] :is(.stat-card, .change-item) { color: var(--color-text); }
@@ -1984,9 +1984,9 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 }
 /* Later security-badge rules above set a pill; keep the square corners. */
 .security-badge { border-radius: var(--radius-sm); gap: 4px; }
-/* Dark theme: a deeper violet behind white button text (the accent itself is light for text on dark). */
-:root[data-theme="dark"] :is(.btn-primary, .btn-primary-small) { background: #7C3AED; border-color: #7C3AED; color: #ffffff; }
-:root[data-theme="dark"] :is(.btn-primary, .btn-primary-small):hover { background: #6D28D9; border-color: #6D28D9; }
+/* Dark theme: a deeper indigo behind white button text (the accent itself is light for text on dark). */
+:root[data-theme="dark"] :is(.btn-primary, .btn-primary-small) { background: #4F46E5; border-color: #4F46E5; color: #ffffff; }
+:root[data-theme="dark"] :is(.btn-primary, .btn-primary-small):hover { background: #4338CA; border-color: #4338CA; }
 
 /* Login: a plain form, labels above the fields, one full-width action. */
 .login-card { padding: 36px 36px 32px; max-width: 400px; }
