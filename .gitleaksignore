@@ -1,0 +1,12 @@
+# Reviewed gitleaks findings, accepted by fingerprint. All are documentation
+# examples: the local demo logins in curl snippets (admin:adminpass, ...),
+# placeholder AWS ARNs and placeholder GitLab tokens. A new finding is not
+# covered here and fails CI. Fingerprints leave out the commit ID, so they
+# survive history rewrites; a finding on a different line still fails.
+docs/SECRETS_MANAGEMENT.md:generic-api-key:203
+docs/SECRETS_MANAGEMENT.md:generic-api-key:248
+docs/SECRETS_MANAGEMENT.md:generic-api-key:266
+docs/keycloak-auth-examples.md:curl-auth-user:200
+docs/product_manual_and_dev_guide.md:curl-auth-user:513
+examples/gitlab-cicd-example.md:generic-api-key:23
+examples/gitlab-cicd-example.md:generic-api-key:35

@@ -1,0 +1,89 @@
+# Repository Configuration for GitLab MR Monitoring
+# This file is loaded at startup and stored in the database for compliance and traceability
+# Format: YAML
+
+# GitLab API Settings
+gitlab:
+  # Base URL for GitLab instance (required)
+  url: "https://gitlab.com"
+  # Personal Access Token with api, read_repository permissions (required)
+  # Can also be set via GITLAB_TOKEN environment variable
+  token: "${GITLAB_TOKEN}"
+  # API request timeout in seconds
+  timeout: 30
+
+# Global polling settings
+polling:
+  # Default interval between checks (seconds)
+  interval: 300  # 5 minutes
+  # Enable/disable all polling
+  enabled: true
+  # Concurrent repository checks
+  concurrency: 5
+
+# Repositories to monitor
+repositories:
+  # Example 1: Full configuration
+  - project_id: 12345678
+    project_url: "https://gitlab.com/myorg/infrastructure"
+    project_name: "infrastructure"
+    enabled: true
+    
+    # Which branches trigger monitoring (MRs targeting these)
+    target_branches:
+      - main
+      - production
+    
+    # Job name patterns to identify plan jobs (regex supported)
+    plan_job_patterns:
+      - "tofu-plan"
+      - "terraform-plan"
+      - ".*plan.*"
+    
+    # Where to find the plan output
+    artifact_path: "plan.json"
+    extract_from_logs: false  # fallback to job logs if artifact not found
+    
+    # MR filtering
+    required_labels: []  # empty = all MRs
+    ignore_draft: true   # skip WIP/Draft MRs
+    
+    # Override global polling interval for this repo
+    poll_interval_seconds: 180  # 3 minutes for critical repo
+
+  # Example 2: Minimal configuration (uses defaults)
+  - project_id: 87654321
+    project_url: "https://gitlab.com/myorg/app-config"
+    project_name: "app-config"
+    enabled: true
+
+  # Example 3: Production environment with strict rules
+  - project_id: 11223344
+    project_url: "https://gitlab.com/myorg/production-infra"
+    project_name: "production-infra"
+    enabled: true
+    target_branches:
+      - production
+    plan_job_patterns:
+      - "prod-tofu-plan"
+    required_labels:
+      - "terraform"
+      - "reviewed"
+    ignore_draft: true
+    poll_interval_seconds: 120  # 2 minutes for prod
+
+# Default settings for all repositories (can be overridden per-repo)
+defaults:
+  target_branches:
+    - main
+    - master
+    - production
+  plan_job_patterns:
+    - "tofu-plan"
+    - "terraform-plan"
+    - "plan"
+  artifact_path: "plan.json"
+  extract_from_logs: false
+  required_labels: []
+  ignore_draft: true
+  poll_interval_seconds: 300

@@ -1,0 +1,23 @@
+# Sample Taskfile for Diffplane's "task" executor (https://taskfile.dev).
+# Diffplane runs one task on a Receptor node, from the repository at the approved
+# commit. Variables come from the deploy settings (NAME=value); the DIFFPLANE_*
+# environment variables say what is being deployed.
+version: "3"
+
+vars:
+  TARGET: "staging"
+
+tasks:
+  deploy:
+    desc: "Sample deployment"
+    # A deployment cannot answer prompts; Diffplane passes --yes unless the deploy
+    # settings turn "assume yes" off, because the approval is the confirmation.
+    prompt: "Deploy to {{.TARGET}}?"
+    cmds:
+      - echo "Deploying {{.TARGET}} at commit $DIFFPLANE_COMMIT_SHA (change $DIFFPLANE_CHANGE_ID)"
+      - task: verify
+
+  verify:
+    internal: true
+    cmds:
+      - echo "Verified {{.TARGET}}"

@@ -1,0 +1,20 @@
+{
+  "gitlab_project_id": 12345678,
+  "project_url": "https://gitlab.com/myorg/infrastructure",
+  "project_name": "infrastructure",
+  "enabled": true,
+  "target_branches": [
+    "main",
+    "production"
+  ],
+  "plan_job_patterns": [
+    "tofu-plan",
+    "terraform-plan",
+    "plan"
+  ],
+  "poll_interval_seconds": 300,
+  "artifact_path": "plan.json",
+  "extract_from_logs": false,
+  "required_labels": [],
+  "ignore_draft": true
+}

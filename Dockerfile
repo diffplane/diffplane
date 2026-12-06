@@ -1,0 +1,39 @@
+FROM python:3.13-slim
+
+LABEL org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/diffplane/diffplane"
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements first for better caching
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Migrations and seeding are NOT run here: there is no database during
+# `docker build`, so the previous `RUN python migrate.py || echo ...` steps
+# could only ever fail silently. They run at container start instead -- see the
+# `command:` in docker-compose.yml, or your orchestrator's init container.
+
+# Run as a non-root user. The uid is a build arg because the app writes
+# imported policies into the bind-mounted ./policies directory; it must match
+# the owner of that directory on the host or the write is denied. Defaults to
+# 1000, the usual first non-root uid on Linux.
+ARG APP_UID=1000
+RUN useradd --create-home --uid ${APP_UID} diffplane \
+    && chown -R diffplane:diffplane /app
+USER diffplane
+
+EXPOSE 8080
+
+# No --reload: that is a development file-watcher and has no place in an image
+# that may be deployed as-is (the Helm chart does not override the command).
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]

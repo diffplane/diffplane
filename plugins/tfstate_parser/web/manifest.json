@@ -1,0 +1,13 @@
+{
+  "section": "tfstate",
+  "nav": {
+    "label": "Terraform State",
+    "icon": "i-layers",
+    "group": "Infrastructure",
+    "title": "Terraform State Bookkeeping",
+    "subtitle": "Parse, visualize, compare, edit and validate Terraform state files across environments"
+  },
+  "html": "section.html",
+  "scripts": ["tfstate.js"],
+  "styles": ["tfstate.css"]
+}

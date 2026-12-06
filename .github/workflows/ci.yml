@@ -1,0 +1,261 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  # Fast feedback: syntax and unit tests on every supported Python. No services needed.
+  python:
+    name: Python ${{ matrix.python-version }} unit tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      - name: Compile check
+        run: python -m compileall -q main.py seed.py webhook_signatures.py audit_log.py opa_client.py notifications.py webhook_replay_protection.py migrate.py api/ core/ services/ plugins/ alembic/
+      - name: Unit tests
+        run: pytest tests/unit -v
+
+  # Docs, chart and dependency checks. Run once, not per Python version.
+  checks:
+    name: Docs, Helm chart and dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Documentation checks (static subset)
+        run: python scripts/verify_docs.py --no-runtime
+
+      - name: Helm chart lint and render
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          helm lint deploy/helm/diffplane
+          # Renders with a realistic configuration, then asserts the safety guards fire.
+          helm template diffplane deploy/helm/diffplane --set existingSecret=diffplane-secrets > /dev/null
+          # Several replicas are safe now that deployments are a durable queue, but
+          # only if some pod still runs the worker.
+          helm template diffplane deploy/helm/diffplane --set existingSecret=x --set replicaCount=3 > /dev/null
+          if helm template diffplane deploy/helm/diffplane --set existingSecret=x --set replicaCount=3 --set config.RUN_EMBEDDED_WORKER=false >/dev/null 2>&1; then
+            echo "guard failed: rendered with no worker"; exit 1
+          fi
+          # Standalone workers satisfy the guard, and must not share the web selector.
+          helm template diffplane deploy/helm/diffplane --set existingSecret=x --set worker.enabled=true \
+            --set config.RUN_EMBEDDED_WORKER=false > /tmp/worker.yaml
+          grep -q 'app.kubernetes.io/name: diffplane-worker' /tmp/worker.yaml
+          # The migration hook runs before the release's own ConfigMap, Secret and
+          # ServiceAccount exist, so it must only reference hook-scoped copies.
+          helm template diffplane deploy/helm/diffplane --set secrets.SESSION_SECRET=x \
+            --show-only templates/migration-job.yaml > /tmp/migrate.yaml
+          if grep -qE 'name: diffplane-(config|secrets)$|serviceAccountName' /tmp/migrate.yaml; then
+            echo "migration hook references a resource that does not exist on first install"; exit 1
+          fi
+          if helm template diffplane deploy/helm/diffplane --set existingSecret=x --set 'config.CORS_ALLOW_ORIGINS=*' >/dev/null 2>&1; then
+            echo "guard failed: wildcard CORS rendered"; exit 1
+          fi
+          echo "chart lints, renders, and the guards fire"
+      - name: Dependency audit
+        # Blocking: a known vulnerability in a pinned dependency fails the build.
+        # To accept one deliberately, add --ignore-vuln <ID> here with a comment saying why.
+        run: pip-audit --requirement requirements.txt --requirement requirements-dev.txt
+
+  # Secret scan of the whole history, not only the latest commit.
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks:latest \
+            git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore --redact --verbose
+
+  # The "try it in a minute" stack from the README must actually start.
+  minimal-stack:
+    name: Minimal stack starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start app, Postgres and OPA
+        run: docker compose -f docker-compose.minimal.yml up -d --build --wait
+      - name: Ready, with OPA and every plugin loaded
+        run: |
+          curl -fsS localhost:8080/api/health/ready | tee /tmp/ready.json
+          python3 -c "import json; d=json.load(open('/tmp/ready.json')); assert d['status']=='ready', d; assert d['checks']['opa']['status']=='ok', d; assert not d['checks']['plugins']['failed'], d"
+      - name: Demo login works
+        run: |
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST -d 'username=admin&password=adminpass' localhost:8080/login)
+          echo "redirect: $loc"
+          case "$loc" in *error=*) exit 1;; esac
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.minimal.yml logs --tail 200
+
+  # The integration suite runs against the real docker-compose stack, which is
+  # how the application is actually deployed.
+  integration:
+    name: Integration smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the stack
+        # ministack and trivy-scanner are listed because nothing depends on them,
+        # so `up app` alone would start neither: the AWS emulator the secrets
+        # manager step needs, and the Trivy sidecar, whose image is released too.
+        run: docker compose up -d --build --wait app ministack trivy-scanner
+
+      - name: Trivy scanner answers on the app's network
+        run: docker compose exec -T app curl -fsS http://trivy-scanner:8080/healthz
+
+      - name: Show startup logs on failure
+        if: failure()
+        run: docker compose logs --tail 200
+
+      - name: Policy tests
+        run: docker compose exec -T opa /opa test /policies -v
+
+      - name: Documentation checks (against the live route table)
+        run: python3 scripts/verify_docs.py
+
+      - name: Plugin test suites
+        run: |
+          # These four ran nowhere for a long time and silently rotted: two still
+          # asserted that an unsigned webhook returns 200, which stopped being true
+          # when signature verification was added.
+          for t in plugins/fluxcd/test_fluxcd.py \
+                   plugins/renovate/test_renovate.py \
+                   plugins/pulumi_executor/test_pulumi_executor.py \
+                   plugins/soc2/test_soc2.py; do
+            echo "--- $t"
+            docker compose exec -T -w /app app python "$t"
+          done
+
+      - name: Run integration smoke tests
+        run: |
+          docker compose exec -T -w /app app \
+            env SMOKE_BASE_URL=http://localhost:8080 \
+            python scripts/smoke_test.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Install Playwright
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run UI tests
+        env:
+          # The stack is already running; do not let Playwright start it again.
+          PLAYWRIGHT_NO_WEBSERVER: '1'
+        run: npx playwright test --project=chromium
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 30
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs --tail 400
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  # Regenerate diffplane.dev/docs from this repository's Markdown and push it to the
+  # website repository, whose own workflow then deploys it to GitHub Pages. Runs only
+  # when everything above passed. On pull requests it builds the pages without
+  # pushing, so a change that breaks the generator fails here first.
+  website:
+    name: Publish docs to diffplane.dev
+    needs: [python, checks, secrets, minimal-stack, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One publish at a time; a newer run supersedes a queued one.
+    concurrency:
+      group: publish-website
+      cancel-in-progress: false
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Check out diffplane/website
+        uses: actions/checkout@v4
+        with:
+          repository: diffplane/website
+          path: website
+          ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: website/requirements.txt
+
+      - name: Install the site generator
+        run: pip install -r website/requirements.txt
+
+      - name: Generate the docs pages
+        run: python website/build.py --source source
+
+      - name: Commit and push to diffplane/website
+        if: env.PUBLISH == 'true'
+        working-directory: website
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          msg="docs: regenerate from diffplane/diffplane@${GITHUB_SHA::12}"
+
+          for attempt in 1 2 3; do
+            git add -A docs
+            if git diff --cached --quiet; then
+              echo "Docs unchanged; nothing to publish."
+              exit 0
+            fi
+            git commit -q -m "$msg"
+            if git push origin HEAD:main; then
+              echo "Published $(git rev-parse --short HEAD) to diffplane/website."
+              exit 0
+            fi
+            # Someone pushed to the website meanwhile: take their version and
+            # regenerate on top of it, rather than resolving conflicts in docs/.
+            echo "Push rejected; rebuilding on the latest diffplane/website (attempt $attempt)."
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            python build.py --source ../source
+          done
+          echo "Could not push after 3 attempts." >&2
+          exit 1

@@ -1,0 +1,20 @@
+FROM python:3.13-slim
+
+# Trivy, pinned and checksum-verified (release v0.75.0, trivy_0.75.0_checksums.txt).
+ARG TRIVY_VERSION=0.75.0
+ARG TRIVY_SHA256=c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && curl -fsSL -o /tmp/trivy.tgz \
+       "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+    && echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/trivy.tgz -C /usr/local/bin trivy \
+    && rm /tmp/trivy.tgz \
+    && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+
+# Runs unprivileged; the vulnerability database is cached in /cache (a volume).
+RUN useradd --create-home --uid 10001 scanner && mkdir -p /cache && chown scanner /cache
+COPY examples/trivy_scanner/scanner_server.py /app/scanner_server.py
+USER scanner
+ENV TRIVY_CACHE_DIR=/cache
+EXPOSE 8080
+CMD ["python", "/app/scanner_server.py"]

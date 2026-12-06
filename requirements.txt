@@ -1,0 +1,28 @@
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy==2.1.9
+psycopg[binary]==3.3.9  # SQLAlchemy 2.1 default PostgreSQL driver
+alembic==1.20.1
+pyjwt[crypto]==2.15.1  # Keycloak token verification (replaces python-jose)
+requests==2.34.2
+python-dotenv==1.2.4
+aiofiles==25.1.0
+pg8000==1.31.8
+ansible==12.3.0
+ansible-runner==2.4.3
+receptorctl==1.6.11
+websockets==17.4
+httpx==0.29.0
+
+# Secrets Management Plugin Dependencies
+boto3==1.44.18  # AWS Secrets Manager
+azure-keyvault-secrets==4.12.0  # Azure Key Vault
+azure-identity==1.27.1  # Azure authentication
+google-cloud-secret-manager==2.33.0  # GCP Secret Manager
+pyyaml==6.0.4  # Helm chart parsing
+# Hardware security keys (WebAuthn) and PDF release notes
+webauthn==3.0.1
+reportlab==5.1.3
