@@ -77,7 +77,19 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
           command: ["python", "migrate.py"]
-          {{- include "diffplane.envFrom" (dict "ctx" . "configName" $migrateName "secretName" $secretName) | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: {{ $migrateName }}
+            - secretRef:
+                name: {{ $secretName }}
+            {{- with .Values.migrations.existingSecret }}
+            {{- /* Listed last so MIGRATION_DATABASE_URL here wins; app pods never see it. */}}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          {{- with .Values.extraEnv }}
+          env: {{- toYaml . | nindent 12 }}
+          {{- end }}
           resources: {{- toYaml .Values.migrations.resources | nindent 12 }}
           volumeMounts:
             - name: tmp

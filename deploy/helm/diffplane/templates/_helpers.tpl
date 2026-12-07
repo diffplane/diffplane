@@ -102,6 +102,12 @@ Helm surfaces these at install/upgrade time, before anything reaches the cluster
 {{- if and (not .Values.existingSecret) (not .Values.secrets) }}
 {{- fail "\n\nNo secrets configured. Set `existingSecret` to a Secret you manage (preferred), or\npopulate `secrets` and let the chart create one.\n\nSESSION_SECRET and DATABASE_URL are required -- the application will not start\nwithout them.\n" }}
 {{- end }}
+{{- if eq (.Values.config.DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS | default "false" | toString | lower) "true" }}
+{{- fail "\n\nDIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true lets the application start with published\ndevelopment secrets and demo passwords. It is for docker-compose on a laptop only.\n" }}
+{{- end }}
+{{- if eq (.Values.config.POLICY_IMPORT_ENABLED | default "false" | toString | lower) "true" }}
+{{- fail "\n\nPOLICY_IMPORT_ENABLED=true lets one admin rewrite the approval and deployment-window\npolicies through the API, effective immediately. Manage policies in version control and\nmount them read-only; see docs/COMPLIANCE_AND_POLICIES.md.\n" }}
+{{- end }}
 {{- if eq (.Values.config.CORS_ALLOW_ORIGINS | toString) "*" }}
 {{- fail "\n\nCORS_ALLOW_ORIGINS must not be \"*\". Wildcard origins cannot be combined with cookie\nauthentication; the application rejects this at startup. List exact origins.\n" }}
 {{- end }}

@@ -25,7 +25,22 @@ Diffplane uses Open Policy Agent (OPA) as a decoupled policy engine. When change
                                                               └───────────┘
 ```
 
-1. **Policy Injection**: Policies can be imported directly via the **Settings & Compliance** tab or the REST API.
+> **Policies are code, reviewed like code.** Rego decides how many approvers a change
+> needs and when deployments may run. Importing it through the API let one person --
+> originally any editor -- change those rules for everyone, effective at once, with no
+> second pair of eyes. The import and delete API is therefore **off by default**
+> (`POLICY_IMPORT_ENABLED=false`): change `policies/` through a reviewed commit, and
+> mount the directory read-only into both the app and OPA. The Helm chart refuses to
+> render with the API enabled. The steps below describe the API when a development
+> stack turns it back on; it is then admin-only and every import and deletion is
+> audited.
+>
+> OPA's own REST API is protected too: run OPA with `--authentication=token
+> --authorization=basic` and give it and Diffplane the same `OPA_TOKEN`
+> (`policies/system/authz.rego`). Without that, anyone who can reach OPA's port can
+> replace the policies directly.
+
+1. **Policy Injection**: With `POLICY_IMPORT_ENABLED=true`, policies can be imported via the **Settings & Compliance** tab or the REST API.
 2. **Validation**: Before anything is written, the policy is compile-checked by uploading it to
    OPA under a scratch id. Rego that does not compile is rejected with the compiler's error
    and never reaches disk — an invalid policy on the shared volume would otherwise break
@@ -60,7 +75,7 @@ Diffplane uses Open Policy Agent (OPA) as a decoupled policy engine. When change
 ### Import/Upload Policy
 *   **Method**: `POST`
 *   **Path**: `/api/policies/import`
-*   **Access**: Editor / Admin Roles
+*   **Access**: Admin only, and only with `POLICY_IMPORT_ENABLED=true` (otherwise 403, recorded as a denial)
 *   **Payload**:
     ```json
     {
@@ -72,7 +87,7 @@ Diffplane uses Open Policy Agent (OPA) as a decoupled policy engine. When change
 ### Delete Custom Policy
 *   **Method**: `DELETE`
 *   **Path**: `/api/policies/{filename}`
-*   **Access**: Admin Role only
+*   **Access**: Admin only, and only with `POLICY_IMPORT_ENABLED=true`; audited
 
 ---
 

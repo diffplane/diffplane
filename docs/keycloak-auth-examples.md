@@ -137,6 +137,17 @@ Example payload:
 }
 ```
 
+### Which claim names the user
+
+Diffplane reads the user name from `KEYCLOAK_USERNAME_CLAIM` (default
+`preferred_username`) and refuses a token without it. Four-eyes compares these
+names, so they must not be user-editable: either set it to `sub`, or keep
+`preferred_username` and make sure the realm has **Edit username** off
+(`editUsernameAllowed: false`, the Keycloak default). In `AUTH_MODE=hybrid` a
+Keycloak user whose name matches a local `BASIC_AUTH_USERS` entry is refused, so one
+person cannot approve under both identities. With `AUTH_MODE=keycloak` the local
+`/login` form is disabled (404).
+
 ## Authorization Testing
 
 ### Test Viewer Permissions

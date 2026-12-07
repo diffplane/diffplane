@@ -62,11 +62,19 @@ podDisruptionBudget:
 # the values in your values file and in Helm's release history, so prefer the former).
 existingSecret: ""
 secrets: {}
-  # DATABASE_URL: postgresql://diffplane:diffplane@postgres:5432/diffplane
+  # DATABASE_URL: postgresql://diffplane_app:...@postgres:5432/diffplane
+  #                                 # the UNPRIVILEGED application role, not the schema owner
+  #                                 # (see migrations.existingSecret)
   # SESSION_SECRET: ""              # required; python -c "import secrets; print(secrets.token_urlsafe(48))"
   # ENCRYPTION_KEY: ""              # integration tokens at rest
-  # LEDGER_HMAC_KEY: ""             # audit/attestation hash chains
+  # LEDGER_HMAC_KEY: ""             # required: audit/attestation hash chains
   # ATTESTATION_SIGNING_KEY: ""     # scripts/generate_signing_key.py
+  # GOVERNANCE_SIGNING_KEY: ""      # signs approvals, deployment orders, audit checkpoints
+  #                                 # (or SIGNER_BACKEND=vault-transit + VAULT_TRANSIT_TOKEN)
+  # VAULT_TRANSIT_TOKEN: ""         # may only call transit/sign and read transit/keys
+  # OPA_TOKEN: ""                   # shared with OPA (--authentication=token)
+  # TERRAFORM_EXECUTOR_TOKEN: ""    # shared with the Terraform executor (EXECUTOR_TOKEN)
+  # AUDIT_ANCHOR_TOKEN: ""          # bearer token for AUDIT_ANCHOR_URL
   # GITLAB_WEBHOOK_SECRET: ""
   # GITHUB_WEBHOOK_SECRET: ""
   # FLUX_WEBHOOK_SECRET: ""
@@ -92,6 +100,32 @@ config:
   KEYCLOAK_CLIENT_ID: "diffplane-api"
   KEYCLOAK_ISSUER: ""
   KEYCLOAK_VERIFY_AUD: "true"
+  # Four-eyes compares user names: use a claim users cannot change ("sub"), or make
+  # sure the realm has editUsernameAllowed=false.
+  KEYCLOAK_USERNAME_CLAIM: "preferred_username"
+  # Policies are managed in version control; the import API stays off.
+  POLICY_IMPORT_ENABLED: "false"
+  # Governance signatures (core.signer). "vault-transit" keeps the private key out of
+  # the application: set VAULT_TRANSIT_ADDR/KEY here and VAULT_TRANSIT_TOKEN in the Secret.
+  SIGNER_BACKEND: "local"
+  VAULT_TRANSIT_ADDR: ""
+  VAULT_TRANSIT_KEY: ""
+  VAULT_TRANSIT_MOUNT: "transit"
+  # Public keys of retired signing keys whose signatures must still verify.
+  GOVERNANCE_TRUSTED_PUBLIC_KEYS: ""
+  # Signed audit checkpoints, written to the database and exported. Point
+  # AUDIT_ANCHOR_URL at a collector the database's administrators cannot rewrite
+  # (or AUDIT_ANCHOR_FILE at a WORM-backed mount).
+  AUDIT_CHECKPOINT_INTERVAL_SECONDS: "3600"
+  AUDIT_ANCHOR_FILE: ""
+  AUDIT_ANCHOR_URL: ""
+  # Plugins: TLS verification and break-glass switches (all safe by default).
+  GITLAB_VERIFY_TLS: "true"
+  ARGOCD_VERIFY_TLS: "true"
+  SECRETS_VERIFY_TLS: "true"
+  ARGOCD_ALLOW_DIRECT_SYNC: "false"
+  SECRETS_ALLOW_SUPPLIED_VALUES: "false"
+  SECURITY_FALSE_POSITIVE_DAYS: "180"
   ARGOCD_SERVER: ""
   RECEPTOR_ADDRESS: ""
   RECEPTOR_NODE_ID: "vericontroller"
@@ -160,6 +194,14 @@ extraEnv: []
 # changes are applied exactly once instead of racing between pods.
 migrations:
   enabled: true
+  # A Secret read only by the migration Job, never mounted into app pods:
+  #   MIGRATION_DATABASE_URL     the schema owner (runs migrations, owns the
+  #                              append-only triggers the app cannot disable)
+  #   DIFFPLANE_APP_DB_PASSWORD  optional: create/reset the application role
+  #   DIFFPLANE_APP_DB_ROLE      optional: its name (default diffplane_app)
+  # Without it the Job migrates as DATABASE_URL, i.e. the app owns the schema and
+  # the database-level append-only guarantee does not hold.
+  existingSecret: ""
   backoffLimit: 2
   resources:
     requests: { cpu: 50m, memory: 128Mi }

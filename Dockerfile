@@ -5,15 +5,21 @@ LABEL org.opencontainers.image.licenses="GPL-3.0-or-later" \
 
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Install system dependencies. `upgrade` applies Debian security fixes published
+# since the base image was built (OpenSSL, zstd, shadow at the time of writing).
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     curl \
     postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip is removed once the dependencies are in: nothing uses it at runtime, and it
+# bundles its own copies of urllib3, msgpack and setuptools that lag the fixed
+# releases and are reported by image scanners.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y pip
 
 # Copy application code
 COPY . .
@@ -23,13 +29,15 @@ COPY . .
 # could only ever fail silently. They run at container start instead -- see the
 # `command:` in docker-compose.yml, or your orchestrator's init container.
 
-# Run as a non-root user. The uid is a build arg because the app writes
-# imported policies into the bind-mounted ./policies directory; it must match
-# the owner of that directory on the host or the write is denied. Defaults to
-# 1000, the usual first non-root uid on Linux.
+# Run as a non-root user. The uid is a build arg because, with
+# POLICY_IMPORT_ENABLED=true, the app writes imported policies into the
+# bind-mounted ./policies directory; it must match the owner of that directory on
+# the host or the write is denied. Defaults to 1000. /anchors is where audit
+# checkpoints are written (AUDIT_ANCHOR_FILE) when a volume is mounted there.
 ARG APP_UID=1000
 RUN useradd --create-home --uid ${APP_UID} diffplane \
-    && chown -R diffplane:diffplane /app
+    && chown -R diffplane:diffplane /app \
+    && mkdir -p /anchors && chown diffplane:diffplane /anchors
 USER diffplane
 
 EXPOSE 8080

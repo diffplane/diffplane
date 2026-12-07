@@ -40,9 +40,20 @@ configuration in `docker-compose.yml` as it would be used in production.
 Out of scope:
 
 * The fixed development secrets and demo users in `docker-compose.yml` and
-  `docker-compose.minimal.yml`. They are documented as local-only.
+  `docker-compose.minimal.yml`. They are documented as local-only, and the app
+  refuses to start with them unless `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`.
+* A Postgres superuser disabling the append-only triggers. That is detected
+  (signatures, exported checkpoints), not prevented; see
+  [TAMPER_EVIDENT_LEDGER.md](docs/TAMPER_EVIDENT_LEDGER.md).
 * Deployments that disable a safety default (`OPA_FAIL_OPEN=true`,
-  `WEBHOOK_REQUIRE_SIGNATURE=false`, `COOKIE_SECURE=false` over HTTPS).
+  `WEBHOOK_REQUIRE_SIGNATURE=false`, `COOKIE_SECURE=false` over HTTPS,
+  `POLICY_IMPORT_ENABLED=true`, `ARGOCD_ALLOW_DIRECT_SYNC=true`,
+  `REQUIRE_GOVERNANCE_SIGNATURES=false`, an app connecting as the schema owner).
+
+**In scope, explicitly:** any way for a user of the UI or API, or someone holding
+only the application's database login, to get a change deployed without two
+genuine approvals of exactly what runs, or to alter or remove a governance record
+without verification noticing.
 * Vulnerabilities in third-party services Diffplane integrates with; report those
   upstream.
 

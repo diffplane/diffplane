@@ -90,3 +90,20 @@ def test_unsigned_and_symmetric_tokens_are_rejected(realm):
 
 def test_garbage_is_rejected(realm):
     assert security.verify_keycloak_token("not.a.jwt") is None
+
+
+def test_username_claim_is_configurable(realm, monkeypatch):
+    """`sub` cannot be changed by the user, unlike preferred_username in some realms."""
+    monkeypatch.setattr(settings, "keycloak_username_claim", "sub", raising=False)
+    assert security.verify_keycloak_token(_token(realm))["username"] == "u-1"
+
+
+def test_token_without_the_username_claim_is_rejected(realm):
+    assert security.verify_keycloak_token(_token(realm, preferred_username=None)) is None
+
+
+def test_hybrid_mode_refuses_a_keycloak_user_named_like_a_local_user(realm, monkeypatch):
+    """Four-eyes compares names; a Keycloak 'alice' must not act as local 'alice'."""
+    monkeypatch.setattr(settings, "auth_mode", "hybrid", raising=False)
+    monkeypatch.setattr(security, "basic_users", {"alice": security.User("alice", "x", "admin")})
+    assert security.verify_keycloak_token(_token(realm)) is None

@@ -3,6 +3,11 @@
 How Diffplane makes the audit log and the compliance attestation ledger trustworthy, what
 that does and does not guarantee, and how to operate it.
 
+> **Scope.** This page covers the audit log and the attestation ledger. The same
+> approach now protects the records that *grant* authority -- approval decisions and
+> deployment orders -- and the database itself is locked down so the application
+> cannot rewrite any of them. Sections 7 and 8 cover that.
+
 Before this existed, both claimed properties they did not have. The audit log was
 documented as "immutable" while being an ordinary table any database write could
 alter. Attestation "signatures" were unkeyed SHA-256 digests over caller-supplied
@@ -92,9 +97,12 @@ python scripts/generate_signing_key.py
 prints the private key for `ATTESTATION_SIGNING_KEY` and the matching public key.
 **Publish the public key** — it is what lets an auditor verify independently.
 
-Both degrade rather than fail when unset: records are still written, a warning is
-logged, attestations are unsigned and the chain is unkeyed. Nothing silently pretends
-to be protected.
+`LEDGER_HMAC_KEY` and a governance signing key (section 7) are **required**: the
+application refuses to start without them, and refuses the published development
+values from `docker-compose*.yml`, unless `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`
+marks a development machine (`core/startup_checks.py`). Without
+`ATTESTATION_SIGNING_KEY`, attestations are recorded but unsigned and a warning is
+logged.
 
 ### Key handling
 
@@ -102,15 +110,20 @@ to be protected.
 |---|---|
 | Store | Outside the database's blast radius — a secret manager, not a column, not the same backup |
 | Rotate | Chains verified under an old key stop verifying under a new one. Treat rotation as starting a new chain segment and record where it happened |
-| Lose | Existing chain records can no longer be verified. Attestations signed with a lost private key still verify, because verification needs only the public key |
+| Lose | Existing chain records can no longer be verified. Attestations signed with a lost private key still verify, as long as its public key stays listed in `ATTESTATION_TRUSTED_PUBLIC_KEYS` |
+| Trust | Signatures are verified only against keys this installation trusts: its current key and those listed as retired. The `public_key` stored on each row is informational -- whoever can write a row can write their own key beside their own signature |
 
 ---
 
 ## 4. Verifying
 
 ```bash
-# Audit log (admin)
+# Audit log (admin): the whole chain, and every signed checkpoint
 curl -s -b cookies.txt localhost:8080/api/audit-log/verify | python3 -m json.tool
+
+# The same, from outside the application -- a scheduled job or an auditor's machine,
+# with a read-only database login, LEDGER_HMAC_KEY and the trusted public keys
+python scripts/audit_integrity.py verify --anchors /path/to/audit-anchors.jsonl
 
 # Attestation ledger (viewer)
 curl -s -b cookies.txt \
@@ -120,9 +133,15 @@ curl -s -b cookies.txt \
 Intact:
 
 ```json
-{ "valid": true, "checked": 80, "head_hash": "64c99bc6…",
-  "records_total": 620, "records_chained": 80, "records_unchained": 540 }
+{ "valid": true, "checked": 80, "head_id": 620, "head_hash": "64c99bc6…",
+  "records_total": 620, "records_chained": 80, "unchained_after_chain_start": 0,
+  "checkpoints_checked": 12, "checkpoints_external": 6,
+  "forged_checkpoints": [], "checkpoint_problems": [] }
 ```
+
+The whole chain is walked, newest records included. (Until December 2026 the
+endpoint stopped after the *oldest* 5000 records, so recent tampering on a busy
+installation was never examined.)
 
 Broken:
 
@@ -135,10 +154,18 @@ Broken:
   "found_prev_hash": "3060d418…" }
 ```
 
-Two failure modes are distinguished:
+The failure modes are distinguished:
 
 * **"record contents do not match its stored hash"** — that record was modified.
 * **"chain is discontinuous"** — a record was deleted, inserted or reordered.
+* **"the oldest record does not follow the genesis or any signed checkpoint"** —
+  records were deleted from the start.
+* **`checkpoint_problems`** — a checkpoint's head record is gone (records deleted
+  from the end), has a different hash (history rebuilt, which needs
+  `LEDGER_HMAC_KEY`), or a different number of records leads up to it.
+* **`forged_checkpoints`** — a checkpoint whose signature does not verify.
+* **`unchained_after_chain_start`** — rows without a hash after the chain began:
+  inserted by hand, or had their hash stripped to hide them from the walk.
 
 `broken_at` is the first record that fails. Everything before it is intact; everything
 after is unverifiable, because the chain no longer has a trustworthy anchor.
@@ -166,41 +193,138 @@ independent of the chain: a record can break the chain, fail its signature, or b
 
 ## 6. Limits, stated plainly
 
-**This is detection, not prevention.** A database write can still alter a row; it
-cannot do so invisibly. For prevention, combine with:
-
-```sql
-REVOKE UPDATE, DELETE ON audit_log FROM diffplane;
-```
-
-and ship records to append-only (WORM) storage.
+**The chain is detection; the database role is prevention.** The application now
+connects as a role that may only `SELECT` and `INSERT` on the governance tables, and
+a trigger owned by the schema owner refuses `UPDATE`, `DELETE` and `TRUNCATE` on
+them (section 8). A database superuser can still disable that trigger. What they
+cannot do without the signing key is make the result verify against a checkpoint
+exported before the change.
 
 Specific limits:
 
-* An attacker holding both the database **and** `LEDGER_HMAC_KEY` can rewrite history
-  consistently. Key separation is the whole control.
-* Verification is a point-in-time check. Nothing runs it automatically; schedule it.
-* Chain appends are serialised with a Postgres advisory lock. On a non-Postgres
-  database the lock is skipped with a debug log, and concurrent writers could fork the
-  chain.
-* Verification walks records in order and is `O(n)`. The audit endpoint takes a `limit`
-  (default 5000) for that reason.
-* Rows predating the chain cannot be retrospectively bound to it. They are counted, not
-  covered.
+* An attacker holding the database **and** `LEDGER_HMAC_KEY` can rebuild a
+  consistent chain. Checkpoints signed before the rewrite and exported outside the
+  database contradict it, so **export checkpoints** (`AUDIT_ANCHOR_FILE`,
+  `AUDIT_ANCHOR_URL`) to storage the database's administrators cannot rewrite.
+  Checkpoints kept only in the database can be deleted along with the records; the
+  verify response warns when no external checkpoint was checked.
+* Records written after the newest exported checkpoint are protected by the chain
+  and the database role only. The interval (`AUDIT_CHECKPOINT_INTERVAL_SECONDS`,
+  default one hour) bounds that window.
+* Verification is a point-in-time check: schedule `scripts/audit_integrity.py
+  verify` and alert on a non-zero exit.
+* Chain appends are serialised with a Postgres advisory lock.
+* Rows predating the chain cannot be bound to it. They are counted, not covered.
+* **Pruning old records** breaks the chain at its start unless a signed checkpoint
+  vouches for the new first record: write a checkpoint, then (as the schema owner,
+  in a maintenance window) delete only records up to and including its head.
 
----
+## 7. Governance signatures: approvals, deployment orders, checkpoints
 
-## 7. Implementation
+The audit log records what happened. Some rows *cause* things to happen: an
+approval decision counts toward four-eyes, and a `pending` row in `deployments` is
+work the worker will run. Before, anyone who could write to the database could
+insert two approvals and a deployment and the system would act on them.
+
+These rows are now signed with the **governance key** (`core/signer.py`) and acted
+on only when the signature verifies against a *trusted* key:
+
+| Record | Signed fields | Checked by | When it fails |
+|---|---|---|---|
+| Approval decision (`change_approvals`) | change, approver, role, decision, commit, target, **subject hash**, time | `services.approvals.load_decisions` -- all counting, deploy checks, the UI | The decision does not count |
+| Deployment order (`deployments`) | deployment and change ids, environment, executor and its settings, playbook, inventory, variables, node, commit, subject hash, who triggered it | the worker, before running anything (`services.deployment.deployment_refusal`) | The deployment fails, recorded in the audit log |
+| Audit checkpoint | head id, head hash, record count, time | `services.audit_integrity.verify` | Reported as forged |
+
+The **subject hash** binds an approval to what was reviewed: the repository,
+environment and targets, the commit and source project, and -- for changes without
+deploy settings -- the declared run (`payload.deploy`). Changing any of them leaves
+earlier approvals behind. The worker also re-checks, for every deployment except a
+rollback, that the change is still approved on the same subject; `changes.status`
+alone is never enough.
+
+Decisions are **append-only**. Changing your mind adds a row; each person's newest
+row per target is the one in force. History is never rewritten.
+
+**Backends.** `SIGNER_BACKEND=local` signs with `GOVERNANCE_SIGNING_KEY` (falling
+back to `ATTESTATION_SIGNING_KEY`), which sits in the application's environment:
+someone with that environment *and* the database could still forge.
+`SIGNER_BACKEND=vault-transit` keeps the private key in Vault's transit engine; the
+application can ask for signatures (and Vault audits each request) but can never
+read the key. Use it in production.
+
+```bash
+# Vault: an ed25519 transit key and a token that may only sign and read the public key
+vault secrets enable transit
+vault write -f transit/keys/diffplane-governance type=ed25519
+vault policy write diffplane-signer - <<'HCL'
+path "transit/sign/diffplane-governance" { capabilities = ["update"] }
+path "transit/keys/diffplane-governance" { capabilities = ["read"] }
+HCL
+vault token create -policy=diffplane-signer -period=768h
+```
+
+**Rotation.** Put the old public key in `GOVERNANCE_TRUSTED_PUBLIC_KEYS` before
+switching keys, or existing approvals and queued deployments stop verifying.
+
+**Upgrading.** Approvals recorded before signing have no signature and stop counting
+once a key is configured: changes awaiting deployment need re-approval. To phase
+this in, `REQUIRE_GOVERNANCE_SIGNATURES=false` lets unsigned legacy decisions count
+(decisions about a different subject still never do); turn it off again once
+in-flight changes are through.
+
+## 8. Database roles and append-only tables
+
+Migration `0018_append_only` makes these tables append-only:
+
+`audit_log`, `audit_checkpoints`, `change_approvals`, `compliance_attestations`,
+`release_notes_documents`, `release_notes_signatures`.
+
+A trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` on each, for every role. It only
+protects anything if the application cannot disable it, which means the
+application must not own the tables:
+
+| Role | Used by | Can |
+|---|---|---|
+| Schema owner (`MIGRATION_DATABASE_URL`) | `migrate.py` only | Everything on its tables, including disabling the triggers |
+| Application (`DATABASE_URL`, default name `diffplane_app`) | the app and workers | Read and write ordinary tables; only `SELECT`/`INSERT` on the governance tables; cannot create tables or alter triggers |
+
+`migrate.py` applies the grants after every upgrade (or alone:
+`python migrate.py --grants`), and with `DIFFPLANE_APP_DB_PASSWORD` set creates the
+application role. In Helm, put `MIGRATION_DATABASE_URL` in
+`migrations.existingSecret`, which only the migration Job reads.
+
+Neither role should be a Postgres superuser in production. The `docker-compose`
+stacks use the image's superuser as the owner, which is fine on a laptop and nowhere
+else.
+
+What this gives, against each kind of person:
+
+| Who | Can they forge an approval or rewrite history? |
+|---|---|
+| A user of the UI or API, any role | No: decisions are appended and signed by the server; self-approval, single approval and deploy-time changes are refused |
+| Someone with the application's database login | No: they can insert rows, but unsigned approvals do not count, unsigned orders do not run, and existing records cannot be changed |
+| A database administrator (owner or superuser) | They can disable triggers and delete or rewrite rows. Forged approvals and orders still do not verify, and deletions and rewrites contradict exported checkpoints |
+| Someone with the database **and** the signing key | With `SIGNER_BACKEND=local`, yes, apart from what exported checkpoints contradict. With `vault-transit` there is no key to take |
+
+## 9. Implementation
 
 | | |
 |---|---|
 | `core/ledger.py` | canonical form, chain hashing, verification, Ed25519 sign/verify |
+| `core/signer.py` | governance signatures: local key or Vault transit, trusted keys |
+| `services/approvals.py` | subject hash, signed append-only decisions, `load_decisions` |
+| `services/deploy_orders.py` | signed deployment orders |
+| `services/audit_integrity.py` | full-chain verification, signed and exported checkpoints |
+| `alembic/versions/0018_append_only_governance.py` | append-only triggers, new columns |
+| `migrate.py` | owner/application role split and grants |
+| `scripts/audit_integrity.py` | checkpoint and verify from outside the app |
 | `audit_log.py` | `audit_record_payload()`, chain append under advisory lock |
 | `core/compliance.py` | `attestation_record_payload()` |
 | `api/compliance.py` | signing on `/api/compliance/attestations/sign` |
 | `api/audit.py` | `GET /api/audit-log/verify` |
 | `alembic/versions/` | `prev_hash`, `record_hash`, `signature`, `public_key` columns |
 | `tests/unit/test_ledger.py` | modified, deleted, reordered and forged records; wrong-key signatures |
+| `tests/unit/test_tamper_resistance.py` | inserted, edited and replayed approvals and deployment orders |
 
 The tests are deliberately weighted toward the negative cases. An implementation only
 ever exercised on untampered data proves nothing.

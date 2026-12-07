@@ -1,15 +1,58 @@
 import base64
+import hmac
 import http.server
 import json
 import subprocess
 import os
 import shutil
+import sys
 import tarfile
 import tempfile
 
+# Shared bearer token. When set, every request except the liveness probe
+# (/healthz, which reports status only) must carry "Authorization: Bearer <token>".
+# When unset the server refuses to start unless EXECUTOR_ALLOW_UNAUTHENTICATED=true.
+EXECUTOR_TOKEN = os.getenv("EXECUTOR_TOKEN", "").strip()
+
+
+def allow_unauthenticated() -> bool:
+    return os.getenv("EXECUTOR_ALLOW_UNAUTHENTICATED", "false").strip().lower() == "true"
+
+
+def token_ok(header, token=None) -> bool:
+    """Constant-time check of an Authorization header against the shared token."""
+    token = EXECUTOR_TOKEN if token is None else token
+    if not token:
+        return allow_unauthenticated()
+    scheme, _, supplied = (header or "").partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    return hmac.compare_digest(supplied.strip().encode(), token.encode())
+
+
 class TerraformHandler(http.server.BaseHTTPRequestHandler):
+    def _authorized(self):
+        if token_ok(self.headers.get('Authorization')):
+            return True
+        self.send_response(401)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('WWW-Authenticate', 'Bearer')
+        self.end_headers()
+        self.wfile.write(json.dumps({"status": "failed", "output": "Unauthorized"}).encode())
+        return False
+
     def do_GET(self):
-        if self.path == '/healthz' or self.path == '/':
+        if self.path == '/healthz':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({
+                "status": "healthy",
+                "executor_id": os.getenv("TF_EXECUTOR_ID", "terraform-executor-01")
+            }).encode())
+        elif not self._authorized():
+            return
+        elif self.path == '/':
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -28,6 +71,8 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(body).encode())
 
     def do_POST(self):
+        if not self._authorized():
+            return
         if self.path != '/execute':
             self.send_response(404)
             self.end_headers()
@@ -89,6 +134,11 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
             shutil.rmtree(base_dir, ignore_errors=True)
 
 def run(port=8080):
+    if not EXECUTOR_TOKEN and not allow_unauthenticated():
+        sys.exit("Refusing to start: set EXECUTOR_TOKEN (shared bearer token), or "
+                 "EXECUTOR_ALLOW_UNAUTHENTICATED=true to run without authentication.")
+    if not EXECUTOR_TOKEN:
+        print("WARNING: EXECUTOR_ALLOW_UNAUTHENTICATED=true -- /execute accepts unauthenticated requests.")
     server_address = ('', port)
     httpd = http.server.ThreadingHTTPServer(server_address, TerraformHandler)
     print(f"Starting Terraform HTTP executor on port {port}...")

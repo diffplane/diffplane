@@ -6,8 +6,7 @@ from typing import Dict, Optional
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from audit_log import AuditLog, AuditLogger, audit_record_payload
-from core.ledger import verify_chain
+from audit_log import AuditLogger
 from core.db import get_db
 from core.security import require_role
 
@@ -29,6 +28,7 @@ async def get_audit_log(
 ):
     """Query the audit log with optional filters"""
     audit = AuditLogger(db)
+    limit = max(1, min(limit, 1000))
     records = audit.query_logs(
         actor=actor,
         action=action,
@@ -59,35 +59,29 @@ async def get_audit_log(
 
 @router.get("/api/audit-log/verify")
 async def verify_audit_log(
-    limit: int = 5000,
     db: Session = Depends(get_db),
     user: Dict = Depends(require_role("admin"))
 ):
-    """Verify the audit log's hash chain.
+    """Verify the audit log: the whole hash chain, and every signed checkpoint.
 
-    Each record binds to its predecessor, so a modified, deleted or reordered record
-    breaks the chain from that point on and this reports where. Recomputing a valid
-    chain requires LEDGER_HMAC_KEY, so an attacker with database write access alone
-    cannot repair the damage they cause.
-
-    Rows written before chaining existed have no hash and are excluded; they are
-    reported as `unchained` rather than silently treated as verified.
+    The whole chain is walked, newest records included (this used to stop after the
+    oldest 5000). Checkpoints -- in the database and, more importantly, outside it
+    (AUDIT_ANCHOR_FILE) -- must still match: that is what detects deleted recent
+    records or a chain rebuilt by someone holding LEDGER_HMAC_KEY. Records without a
+    hash that appear after the chain began are reported as tampering.
+    See services.audit_integrity.
     """
-    rows = (
-        db.query(AuditLog)
-        .filter(AuditLog.record_hash.isnot(None))
-        .order_by(AuditLog.id)
-        .limit(limit)
-        .all()
-    )
-    total = db.query(AuditLog).count()
+    from services import audit_integrity
+    return audit_integrity.verify(db)
 
-    result = verify_chain(
-        (r.id, r.prev_hash, r.record_hash, audit_record_payload(r)) for r in rows
-    )
-    return {
-        **result,
-        "records_total": total,
-        "records_chained": len(rows),
-        "records_unchained": total - len(rows),
-    }
+
+@router.post("/api/audit-log/checkpoints")
+async def create_audit_checkpoint(
+    db: Session = Depends(get_db),
+    user: Dict = Depends(require_role("admin")),
+):
+    """Record and export a signed checkpoint of the chain head now (they are also
+    written every AUDIT_CHECKPOINT_INTERVAL_SECONDS)."""
+    from services import audit_integrity
+    cp = audit_integrity.write_checkpoint(db)
+    return cp or {"detail": "The audit log has no chained records yet."}

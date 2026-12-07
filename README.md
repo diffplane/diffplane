@@ -35,8 +35,9 @@ and keeps evidence an auditor will accept.
 * **Policy as code.** OPA/Rego decides deployment windows, risk and what approval a
   change needs. If OPA is unreachable, deployment is refused.
 * **Four eyes by construction.** A change needs two approvers, neither of them its
-  author; a security approver is added when a scan finds actively exploited
-  vulnerabilities.
+  author, and a third when a scan finds actively exploited vulnerabilities (or a
+  production commit could not be scanned). Approvals are signed, append-only and
+  bound to exactly what was reviewed; what runs is what was approved.
 * **Evidence, not screenshots.** A hash-chained audit log, Ed25519-signed
   attestations, and change records for SOC 2, ISO 27001, DORA, PCI DSS, SOX, HIPAA,
   NIST 800-53 CM-3 and ITIL.
@@ -107,7 +108,9 @@ Then open **http://localhost:8080** and sign in.
 | `viewer` | `viewpass` | viewer |
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
-only. See [Configuration](#configuration) before deploying anywhere else.
+only. The compose files set `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`; without it
+the app refuses to start with these passwords or any other secret published in this
+repository. See [Configuration](#configuration) before deploying anywhere else.
 
 ---
 
@@ -118,12 +121,20 @@ stop the app from starting, or quietly weaken it, are:
 
 | Variable | Required | Notes |
 |---|---|---|
-| `DATABASE_URL` | **yes** | Postgres only. There is no SQLite fallback; the app exits if the database is unreachable. |
+| `DATABASE_URL` | **yes** | Postgres only, as an **unprivileged** role. There is no SQLite fallback; the app exits if the database is unreachable. |
+| `MIGRATION_DATABASE_URL` | in practice | The schema owner, used only by `migrate.py`. Keeps the app from owning — and so disabling — the append-only triggers. |
 | `SESSION_SECRET` | **yes** | Signs the session cookie (HMAC-SHA256). Must be identical across replicas and stable across restarts. |
+| `LEDGER_HMAC_KEY` | **yes** | Keys the audit and attestation hash chains. |
+| `GOVERNANCE_SIGNING_KEY` or `SIGNER_BACKEND=vault-transit` | **yes** | Signs approvals, deployment orders and audit checkpoints. Rows without a valid signature do not count and do not run. |
+| `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS` | no (default `false`) | Development only: allows published secrets and demo passwords. |
+| `BASIC_AUTH_USERS` | no | Local users. There are no built-in ones any more; local login is off with `AUTH_MODE=keycloak`. |
 | `COOKIE_SECURE` | no (default `true`) | Only set `false` for local plaintext HTTP. |
 | `GITLAB_WEBHOOK_SECRET`<br>`GITHUB_WEBHOOK_SECRET`<br>`FLUX_WEBHOOK_SECRET`<br>`RENOVATE_WEBHOOK_SECRET` | in practice | Inbound webhooks are verified. With no secret configured and `WEBHOOK_REQUIRE_SIGNATURE=true` (the default), they are rejected. |
 | `CORS_ALLOW_ORIGINS` | no | Exact origins only. `*` is rejected at startup — it cannot be combined with cookie auth. |
 | `OPA_SERVER` | no | Without it, policy evaluation is skipped entirely. |
+| `OPA_TOKEN` | with OPA | Bearer token for OPA, which must run with `--authentication=token --authorization=basic`; otherwise anyone reaching OPA can replace policies. |
+| `POLICY_IMPORT_ENABLED` | no (default `false`) | Policies are managed in version control; the import API is off. |
+| `AUDIT_ANCHOR_FILE` / `AUDIT_ANCHOR_URL` | in practice | Where signed audit checkpoints are exported, outside the database. |
 | `OPA_FAIL_OPEN` | no (default `false`) | Policy decisions fail **closed**: an unreachable OPA blocks deployment. |
 
 ---
@@ -138,7 +149,8 @@ docker compose down -v              # stop and wipe all data
 ```
 
 Application code is baked into the image, not mounted, so **Python changes require a
-rebuild**. `web/` and `policies/` are bind-mounted and take effect immediately.
+rebuild**. `web/` and `policies/` are bind-mounted (read-only) and take effect
+immediately.
 
 ### Database migrations
 
@@ -148,6 +160,11 @@ Schema is managed by **Alembic** and applied at container start.
 docker compose run --rm --no-deps -w /app app python migrate.py --status   # what it will do
 docker compose run --rm --no-deps -w /app app python migrate.py            # apply
 ```
+
+Migrations run as `MIGRATION_DATABASE_URL` (the schema owner); afterwards `migrate.py`
+grants the application's role (`DATABASE_URL`) read/write, but only `SELECT`/`INSERT`
+on the append-only governance tables, creating it when `DIFFPLANE_APP_DB_PASSWORD` is
+set. `python migrate.py --grants` reapplies the grants alone.
 
 `migrate.py` handles three cases: a database already on Alembic is upgraded to head; a
 pre-Alembic database is *stamped* at the baseline rather than having it re-run against
@@ -263,12 +280,23 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 
 Deployment-relevant behaviour, all verified by the test suites:
 
-* Session cookies are **HMAC-SHA256 signed** and carry their own expiry.
+* Session cookies are **HMAC-SHA256 signed**, carry their own expiry, and stop
+  working when the user is removed or their role changes.
 * Keycloak tokens are verified for signature, expiry, issuer and audience. A token
   that cannot be verified is **rejected** — there is no unverified fallback.
 * Inbound webhooks are verified against a shared secret. A **missing** signature is
   rejected exactly like a wrong one.
-* Policy decisions **fail closed**.
+* Policy decisions **fail closed**. Policies change through reviewed commits, not an
+  API; OPA requires a token.
+* **What runs is what was approved.** Approvals are bound to the change's subject
+  (repository, targets, commit, source project and declared run); deployment orders
+  are signed and re-checked by the worker; Terraform, Pulumi and ArgoCD routes cannot
+  apply or sync outside an approved change.
+* **The database cannot be used to forge.** The app's database role cannot update or
+  delete approvals, attestations or the audit log; rows inserted directly carry no
+  valid signature and are ignored; signed audit checkpoints exported outside the
+  database expose deleted or rebuilt history.
+* The app refuses to start with published development secrets or demo passwords.
 * CORS requires an explicit origin allowlist.
 * Request headers are never logged.
 
@@ -279,8 +307,10 @@ Deployment-relevant behaviour, all verified by the test suites:
 Known gaps are tracked in the
 [Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md#known-gaps).
 The most significant: `/login` rate limiting is per-instance and not shared across
-replicas, and the audit and attestation chains detect tampering but do not prevent it
-(pair them with `REVOKE UPDATE, DELETE` on those tables).
+replicas, and a database superuser can still disable the append-only triggers — what
+they change is then *detectable* (signatures, exported checkpoints), not prevented.
+How far each control reaches, and against whom, is in
+[Tamper-Evident Ledger](docs/TAMPER_EVIDENT_LEDGER.md#8-database-roles-and-append-only-tables).
 
 ---
 

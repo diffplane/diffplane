@@ -11,6 +11,7 @@ from api.schemas import PolicyImportModel
 from audit_log import AuditAction, AuditLogger
 from core import policy as core_policy
 from core.security import require_auth, require_role
+from core.settings import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["policies"])
@@ -43,10 +44,35 @@ def list_policies(user: Dict = Depends(require_auth)):
             logger.error(f"Error reading policy file {p.name}: {e}")
     return result
 
+def _require_import_enabled(user: Dict, audit: AuditLogger, action: str, filename: str) -> None:
+    """Policy writes through the API are off unless POLICY_IMPORT_ENABLED=true.
+
+    Rego decides how many approvers a change needs and when deployments may run.
+    Writing it through the API let one person -- it used to be any editor -- change
+    those rules for everyone, effective immediately, with no second pair of eyes.
+    Policies belong in version control, reviewed like code, and mounted read-only.
+    """
+    if settings.policy_import_enabled:
+        return
+    audit.log_denial(
+        actor=user["username"],
+        action=AuditAction.CONFIG_UPDATE,
+        reason=f"Policy {action} through the API is disabled (POLICY_IMPORT_ENABLED=false)",
+        actor_role=user["role"],
+        resource_type="policy",
+        resource_id=filename,
+    )
+    raise HTTPException(
+        status_code=403,
+        detail=("Policies are managed in version control: change them through a reviewed commit to "
+                "policies/. The import API is disabled (POLICY_IMPORT_ENABLED=false)."),
+    )
+
+
 @router.post("/api/policies/import")
 async def import_policy(
     policy: PolicyImportModel,
-    user: Dict = Depends(require_role("editor")),
+    user: Dict = Depends(require_role("admin")),
     audit: AuditLogger = Depends(get_audit_logger)
 ):
     filename = "".join(c for c in policy.name if c.isalnum() or c in "._-").strip()
@@ -55,6 +81,8 @@ async def import_policy(
 
     if not filename or filename == ".rego":
         raise HTTPException(status_code=400, detail="Invalid policy filename")
+
+    _require_import_enabled(user, audit, "import", filename)
 
     if not policy.content.strip():
         raise HTTPException(status_code=400, detail="Policy content cannot be empty")
@@ -102,12 +130,14 @@ async def import_policy(
 @router.delete("/api/policies/{filename}")
 def delete_policy(
     filename: str,
-    user: Dict = Depends(require_role("admin"))
+    user: Dict = Depends(require_role("admin")),
+    audit: AuditLogger = Depends(get_audit_logger),
 ):
     filename = "".join(c for c in filename if c.isalnum() or c in "._-").strip()
     if not filename.endswith(".rego"):
         raise HTTPException(status_code=400, detail="Invalid policy format")
-        
+    _require_import_enabled(user, audit, "deletion", filename)
+
     policy_path = Path("policies") / filename
     if not policy_path.exists():
         raise HTTPException(status_code=404, detail="Policy not found")
@@ -115,6 +145,14 @@ def delete_policy(
     try:
         policy_path.unlink()
         logger.info(f"Policy {filename} deleted successfully by user {user['username']}")
+        audit.log_success(
+            actor=user["username"],
+            action=AuditAction.CONFIG_UPDATE,
+            actor_role=user["role"],
+            resource_type="policy",
+            resource_id=filename,
+            details={"deleted": True},
+        )
         return {"status": "success", "message": f"Policy {filename} deleted"}
     except Exception as e:
         logger.error(f"Failed to delete policy file {filename}: {e}")

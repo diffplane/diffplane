@@ -76,18 +76,19 @@ curl http://localhost:8080/api/plugins/argocd/applications/diffplane-test/status
   -H "Cookie: diffplane_auth=<your-auth-cookie>"
 ```
 
-### 5. Trigger a sync (deployment)
+### 5. Preview a sync (dry run)
 
 ```bash
-curl -X POST http://localhost:8080/api/plugins/argocd/applications/diffplane-test/sync \
-  -H "Cookie: diffplane_auth=<your-auth-cookie>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "revision": "HEAD",
-    "prune": false,
-    "dry_run": false
-  }'
+curl -X POST "http://localhost:8080/api/plugins/argocd/applications/diffplane-test/sync?revision=HEAD&dry_run=true" \
+  -H "Cookie: diffplane_auth=<your-auth-cookie>"
 ```
+
+A real sync is a deployment, so it goes through an approved change: deploy with
+`POST /api/changes/{id}/deploy` (repository deploy executor `argocd`). The plugin's
+sync endpoint refuses non-dry-run syncs with `403`, so no single user can deploy
+without two approvals. `ARGOCD_ALLOW_DIRECT_SYNC=true` re-enables direct syncs for
+**admins only**, as an audited break-glass action. Syncs, application
+create/delete and repository registration are all written to the audit log.
 
 ## Integration with Infrastructure Changes
 
@@ -118,11 +119,16 @@ For local testing without a real Git repository:
 
 2. Access ArgoCD UI at http://localhost:8081
    - Username: admin
-   - Password: admin123
+   - Password: the value you set in `ARGOCD_ADMIN_PASSWORD` (there is no default;
+     without it the plugin reports `unconfigured`)
+
+   The plugin verifies TLS by default. For a plain-HTTP local server write the
+   scheme explicitly (`ARGOCD_SERVER=http://argocd-server:8080`); a bare `host:port`
+   is treated as `https://`.
 
 3. Use Diffplane API to:
-   - Create applications
-   - Trigger syncs
+   - Create applications (admin)
+   - Preview syncs (`dry_run=true`) and deploy through approved changes
    - Monitor deployment status
 
 ## Future Enhancements

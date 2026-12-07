@@ -34,6 +34,12 @@ class OPAClient:
         """
         self.server_url = server_url.rstrip('/')
         self.timeout = timeout
+        # OPA's REST API has no authentication by default: anyone who reaches it can
+        # replace policies or data. Run OPA with --authentication=token
+        # --authorization=basic and policies/system/authz.rego, and give both sides
+        # the same OPA_TOKEN.
+        token = os.getenv("OPA_TOKEN", "").strip()
+        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
         logger.info(f"Initialized OPA client for {self.server_url}")
     
     async def evaluate_policy(
@@ -58,7 +64,7 @@ class OPAClient:
             url = f"{url}/{rule}"
         
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
                 response = await client.post(
                     url,
                     json={"input": input_data}
@@ -173,7 +179,7 @@ class OPAClient:
     async def health_check(self) -> Dict[str, Any]:
         """Check OPA server health"""
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
                 response = await client.get(f"{self.server_url}/health")
                 return {
                     "healthy": response.status_code == 200,
@@ -186,7 +192,7 @@ class OPAClient:
     async def list_policies(self) -> List[str]:
         """List all loaded policies"""
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
                 response = await client.get(f"{self.server_url}/v1/policies")
                 if response.status_code == 200:
                     result = response.json()
@@ -212,7 +218,7 @@ class OPAClient:
             True if successful
         """
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
                 response = await client.put(
                     f"{self.server_url}/v1/policies/{policy_id}",
                     content=policy_content,
@@ -238,7 +244,7 @@ class OPAClient:
         """
         scratch_id = f"__diffplane_validate__{os.getpid()}"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
                 response = await client.put(
                     f"{self.server_url}/v1/policies/{scratch_id}",
                     content=policy_content,
@@ -288,7 +294,7 @@ class OPAClient:
             True if successful
         """
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
                 response = await client.put(
                     f"{self.server_url}/v1/data/{data_path.replace('.', '/')}",
                     json=data

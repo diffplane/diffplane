@@ -1,6 +1,10 @@
 """How risky a commit is, security-wise, and why.
 
-The commit's latest result per (source, tool) is combined, its CVEs matched against
+The commit's latest result per (source, tool) from CI, the scanner and OSV is
+combined with every report uploaded for it (uploads only ever add findings: a later
+upload never replaces an earlier one, nor a result from another source). One finding
+reported by several sources counts once, at the highest severity any of them gave
+it. Its CVEs are matched against
 the official sources, and the findings compared with the repository's baseline (its
 default branch's latest results): that is what "higher than usual" means.
 
@@ -25,21 +29,73 @@ from . import mitigations, sbom
 from .models import SecurityAdvisory, SecurityFinding, SecurityScan
 
 RECENT_DAYS = int(os.getenv("SECURITY_RECENT_DAYS", "7"))
-SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4, "unknown": 5}
+SEVERITY_ORDER = mitigations.SEVERITY_ORDER
+UPLOAD = "upload"
+FINDING_FIELDS = ("fingerprint", "tool", "rule_id", "title", "severity", "category", "location", "package",
+                  "installed_version", "fixed_version", "help_url", "description")
+
+
+def current_scans(scans_newest_first) -> list:
+    """The results that count for a commit (pure; unit-tested).
+
+    CI, scanner and OSV results: the newest per (source, tool), since a tool's newer
+    run of the same commit supersedes its older one. Uploads: all of them, so an
+    upload -- empty or not -- never takes away findings an earlier upload or another
+    source reported.
+    """
+    newest: Dict[tuple, Any] = {}
+    uploads = []
+    for scan in scans_newest_first:
+        if scan.source == UPLOAD:
+            uploads.append(scan)
+        else:
+            newest.setdefault((scan.source, scan.tool), scan)
+    return list(newest.values()) + uploads
 
 
 def latest_scans(db, commit_sha: str, baseline: Optional[bool] = None,
                  gitlab_project_id: Optional[int] = None) -> List[SecurityScan]:
-    """The newest completed scan of a commit per (source, tool)."""
+    """The completed results that count for a commit (current_scans)."""
     q = db.query(SecurityScan).filter(SecurityScan.commit_sha == commit_sha, SecurityScan.status == "completed")
     if baseline is not None:
         q = q.filter(SecurityScan.is_baseline.is_(baseline))
     if gitlab_project_id is not None:
         q = q.filter(SecurityScan.gitlab_project_id == gitlab_project_id)
-    newest: Dict[tuple, SecurityScan] = {}
-    for scan in q.order_by(SecurityScan.created_at.desc()):
-        newest.setdefault((scan.source, scan.tool), scan)
-    return list(newest.values())
+    return current_scans(q.order_by(SecurityScan.created_at.desc(), SecurityScan.id.desc()))
+
+
+def merge_findings(rows, scans) -> List[SimpleNamespace]:
+    """One finding per fingerprint (pure; unit-tested). The reports that share a
+    fingerprint are merged so none can soften another: the highest severity any of
+    them gives, all their CVEs and CWEs, and every source that reported it. The
+    other fields come from the most severe report, preferring CI/scanner over uploads."""
+    scan_of = {s.id: s for s in scans}
+    groups: Dict[str, list] = {}
+    for f in rows:
+        groups.setdefault(f.fingerprint, []).append(f)
+    out = []
+    for fp, group in groups.items():
+        def rank(f):
+            scan = scan_of.get(f.scan_id)
+            return (mitigations.severity_rank(f.severity), bool(scan and scan.source == UPLOAD), f.scan_id or 0)
+        group.sort(key=rank)
+        top = group[0]
+        merged = SimpleNamespace(**{k: getattr(top, k, None) for k in FINDING_FIELDS})
+        merged.severity = mitigations.worst_severity(f.severity for f in group)
+        merged.cves = sorted({c for f in group for c in (f.cves or [])})
+        merged.cwes = sorted({c for f in group for c in (getattr(f, "cwes", None) or [])},
+                             key=lambda c: int(c[4:]) if c[4:].isdigit() else 0)
+        merged.scan_id = top.scan_id
+        merged.scan_ids = sorted({f.scan_id for f in group if f.scan_id is not None})
+        sources = set()
+        for f in group:
+            scan = scan_of.get(f.scan_id)
+            sources.add((scan.source if scan else "", f.tool or "", f.severity or "unknown",
+                         (scan.created_by if scan is not None and scan.source == UPLOAD else None) or ""))
+        merged.sources = [{"source": s, "tool": t, "severity": sev, "uploaded_by": by or None}
+                          for s, t, sev, by in sorted(sources)]
+        out.append(merged)
+    return out
 
 
 def baseline_scans(db, gitlab_project_id: int) -> List[SecurityScan]:
@@ -97,15 +153,15 @@ def summarise(db, commit_sha: str, gitlab_project_id: Optional[int] = None,
         return {"scanned": False, "commit_sha": commit_sha, "level": "unknown",
                 "reasons": ["No security results for this commit yet"], "advise_against_deploy": False}
 
-    findings = db.query(SecurityFinding).filter(SecurityFinding.scan_id.in_([s.id for s in scans])).all()
-    # One finding reported by two tools (or by the scanner and OSV) counts once.
-    unique: Dict[str, SecurityFinding] = {}
-    for f in findings:
-        unique.setdefault(f.fingerprint, f)
-    findings = list(unique.values())
+    rows = db.query(SecurityFinding).filter(SecurityFinding.scan_id.in_([s.id for s in scans])).all()
+    # One finding reported by two tools (or by the scanner and OSV) counts once, at
+    # the highest severity reported.
+    findings = merge_findings(rows, scans)
     sbom_doc, packages = commit_sbom(scans, commit_sha, repository)
     # License findings are not stored: the policy applies to every commit as it is now.
-    findings += [SimpleNamespace(scan_id=None, **{k: v for k, v in lf.items() if k not in ("verdict", "license")},
+    findings += [SimpleNamespace(scan_id=None, scan_ids=[], sources=[{"source": "license-policy", "tool": lf["tool"],
+                                                                      "severity": lf["severity"], "uploaded_by": None}],
+                                 **{k: v for k, v in lf.items() if k not in ("verdict", "license")},
                                  verdict=lf["verdict"]) for lf in sbom.license_findings(packages)]
 
     base = baseline_scans(db, gitlab_project_id) if gitlab_project_id else []
@@ -133,16 +189,24 @@ def summarise(db, commit_sha: str, gitlab_project_id: Optional[int] = None,
     by_cwe: Counter = Counter()
     next_due = None
     max_epss = None
+    reapproval = 0
     for f in findings:
         mitigation = mitigated_by.get(f.fingerprint)
-        is_mitigated = mitigations.is_effective(mitigation, now)
-        is_license = f.category == "license"
-        due = None if is_license else mitigations.deadline(f.severity, seen.get(f.fingerprint), grace)
-        is_overdue = bool(due and due <= now and not is_mitigated)
         kev = [a for c in f.cves or [] for a in adv.get(c, {}).get("kev", [])]
         edb = [a for c in f.cves or [] for a in adv.get(c, {}).get("exploitdb", [])]
         epss = [a.score for c in f.cves or [] for a in adv.get(c, {}).get("epss", []) if a.score is not None]
-        is_new = has_baseline and tool_of.get(f.scan_id) in base_tools and f.fingerprint not in base_prints
+        # A mitigation decided on a milder view (lower severity, no KEV/exploit) does
+        # not cover the finding as seen now: it counts until the mitigation is re-approved.
+        covered = mitigations.covers(mitigation, f.severity, bool(kev), bool(edb))
+        effective = mitigations.is_effective(mitigation, now)
+        is_mitigated = effective and covered
+        needs_reapproval = effective and not covered
+        reapproval += needs_reapproval
+        is_license = f.category == "license"
+        due = None if is_license else mitigations.deadline(f.severity, seen.get(f.fingerprint), grace)
+        is_overdue = bool(due and due <= now and not is_mitigated)
+        is_new = has_baseline and f.fingerprint not in base_prints and any(
+            tool_of.get(i) in base_tools for i in (getattr(f, "scan_ids", None) or [f.scan_id]))
         if is_mitigated:
             mitigated += 1
         else:
@@ -179,8 +243,10 @@ def summarise(db, commit_sha: str, gitlab_project_id: Optional[int] = None,
             "first_seen": seen.get(f.fingerprint) and seen[f.fingerprint].isoformat(),
             "due": due and due.isoformat(),
             "overdue": is_overdue,
+            "sources": getattr(f, "sources", None) or [],
             "mitigated": is_mitigated,
-            "mitigation": mitigations.serialise(mitigation, now) if mitigation else None,
+            "mitigation": ({**mitigations.serialise(mitigation, now), "needs_reapproval": needs_reapproval}
+                           if mitigation else None),
         })
     items.sort(key=lambda i: (i["mitigated"], not i["known_exploited"], not i["exploits"], not i["overdue"],
                               SEVERITY_ORDER.get(i["severity"], 9), -(i["epss"] or 0), not i["new"]))
@@ -200,6 +266,7 @@ def summarise(db, commit_sha: str, gitlab_project_id: Optional[int] = None,
                  "licensed": sum(1 for p in packages if p["licenses"]),
                  "license_policy": sbom.license_policy()},
         "pending_mitigations": sum(1 for m in mitigated_by.values() if m.status == "proposed"),
+        "mitigations_needing_reapproval": reapproval,
         "grace": {"status": mitigations.grace_status(overdue, in_grace), "overdue": overdue,
                   "in_grace": in_grace, "next_due": next_due and next_due.isoformat(), "days": grace},
         "known_exploited": kev_hits,
@@ -212,7 +279,7 @@ def summarise(db, commit_sha: str, gitlab_project_id: Optional[int] = None,
         "scans": [{"id": s.id, "source": s.source, "tool": s.tool, "tool_version": s.tool_version,
                    "job_name": s.job_name, "job_id": s.job_id, "pipeline_id": s.pipeline_id,
                    "web_url": s.web_url, "report": s.report_name, "findings": s.finding_count,
-                   "created_at": s.created_at.isoformat()} for s in scans],
+                   "created_by": s.created_by, "created_at": s.created_at.isoformat()} for s in scans],
         "findings": items[:limit],
     }
 
@@ -242,15 +309,16 @@ def policy_input(summary: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def finding_for(db, commit_sha: str, gitlab_project_id: int, fingerprint: str):
-    """A finding of the commit's current results by fingerprint: a stored one, or a
-    license finding computed from its packages. None if it has no such finding."""
+    """A finding of the commit's current results by fingerprint: the stored reports
+    merged (merge_findings: highest severity, all CVEs, all sources), or a license
+    finding computed from its packages. None if it has no such finding."""
     scans = latest_scans(db, commit_sha, gitlab_project_id=gitlab_project_id)
     if not scans:
         return None
-    row = db.query(SecurityFinding).filter(SecurityFinding.scan_id.in_([s.id for s in scans]),
-                                           SecurityFinding.fingerprint == fingerprint).first()
-    if row is not None:
-        return row
+    rows = db.query(SecurityFinding).filter(SecurityFinding.scan_id.in_([s.id for s in scans]),
+                                            SecurityFinding.fingerprint == fingerprint).all()
+    if rows:
+        return merge_findings(rows, scans)[0]
     _, packages = commit_sbom(scans, commit_sha, None)
     lf = next((f for f in sbom.license_findings(packages) if f["fingerprint"] == fingerprint), None)
     return SimpleNamespace(**lf) if lf else None

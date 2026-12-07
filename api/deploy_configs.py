@@ -200,7 +200,15 @@ def _plan_for(db, user, change, environment: str) -> Dict:
     except ValueError as e:
         return {**plan, "configured": True, "error": str(e)}
     if resolved is None:
-        return {**plan, "configured": False}
+        # No deploy settings: the change itself declares its run (payload.deploy),
+        # and that -- not anything chosen in the deploy dialog -- is what runs.
+        from api.deployments import reviewed_manual_run
+        from api.schemas import DeploymentRequest
+        try:
+            run = reviewed_manual_run(change, DeploymentRequest(environment=environment))
+            return {**plan, "configured": False, "manual_run": run}
+        except ValueError as e:
+            return {**plan, "configured": False, "manual_run": None, "manual_error": str(e)}
     return {**plan, "configured": True, "repository": change.repository,
             "commit_sha": change_commit(change), **resolved}
 

@@ -1,7 +1,15 @@
-FROM hashicorp/terraform:latest
+# Pinned: `latest` changed under the image without notice and could not be reproduced.
+FROM hashicorp/terraform:1.17.3
 
-# Install python3
-RUN apk update && \
+# python3 runs the executor's HTTP server (examples/terraform/terraform_server.py).
+# `upgrade` applies Alpine security fixes published since the base image was built.
+RUN apk upgrade --no-cache && \
     apk add --no-cache python3
 
+# Runs unprivileged. The server works in temporary directories, so the user only
+# needs to own /workspace (the terraform_state volume is initialised from it).
+RUN adduser -D -u 10001 terraform && \
+    mkdir -p /workspace && chown terraform:terraform /workspace
+
 WORKDIR /workspace
+USER terraform

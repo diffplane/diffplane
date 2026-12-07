@@ -111,7 +111,20 @@ def store_check_run(main_db, change_id: str, environment: str, rows, *, source: 
                     playbook: Optional[str] = None) -> Dict[str, Any]:
     from core.change_ref import resolve_change
 
-    change_id = resolve_change(main_db, change_id).id
+    from services.approvals import change_commit
+
+    change = resolve_change(main_db, change_id)
+    change_id = change.id
+    # A check run is shown to reviewers as "what this change will do". For a change
+    # bound to a commit it must be of that commit: one declared for another commit
+    # (or a made-up one) would show reviewers something other than what they approve.
+    head = change_commit(change)
+    if head is not None:
+        if commit_sha and commit_sha != head:
+            raise HTTPException(status_code=409,
+                                detail=f"This change is at commit {head[:12]}, not {commit_sha[:12]}; "
+                                       "upload a check run of the current commit.")
+        commit_sha = head
     if not rows:
         raise HTTPException(status_code=400, detail="No task results in the check run")
     summary = checkrun.summarise(rows)

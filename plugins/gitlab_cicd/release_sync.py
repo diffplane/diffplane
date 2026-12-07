@@ -7,6 +7,13 @@ For each monitored project this keeps three things in step with GitLab:
   through the normal four-eyes approval before it can be deployed. The Change is
   bound to the branch's head commit: approvals are of that commit, and when the
   branch moves a decided Change returns to `pending_review`.
+* **Authors** -- everyone whose code is on the release branch and not yet on the
+  default branch: the authors of MRs merged into the branch, and the author and
+  committer of every commit from the branch's merge base with the default branch to
+  its head (direct pushes, cherry-picks, MRs that reached it via develop). None of
+  them may approve the release (services.approvals.change_authors). Commits name
+  people by email; an email GitLab does not resolve to a username is listed by
+  itself, so it is never dropped (map it with a VCS identity).
 * **Merge requests** -- open MRs whose source *or* target is a release branch,
   and the final state of ones that have since merged or closed.
 * **Pipelines** -- recent pipelines on the release branches and on the source
@@ -29,8 +36,9 @@ import json
 import logging
 import os
 import re
+import time
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import text
 
@@ -202,6 +210,146 @@ def merged_mr_authors(merged_mrs: Iterable[Dict[str, Any]]) -> List[Dict[str, An
     return sorted(authors.values(), key=lambda a: a["username"])
 
 
+# GitLab's private commit emails: 1234-jdoe@users.noreply.gitlab.com (or jdoe@...).
+NOREPLY_EMAIL = re.compile(r"^(?:\d+-)?([A-Za-z0-9_.][A-Za-z0-9_.\-]*)@users\.noreply\.", re.IGNORECASE)
+EMAIL_CACHE_SECONDS = 3600
+_email_cache: Dict[Tuple[str, str], Tuple[Optional[str], float]] = {}
+_compare_cache: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
+COMPARE_CACHE_SIZE = 256
+
+
+def commit_people(commits: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The author and the committer of each commit, by email (pure)."""
+    people = []
+    for c in commits:
+        for role in ("author", "committer"):
+            email = (c.get(f"{role}_email") or "").strip()
+            if email:
+                people.append({"email": email, "name": c.get(f"{role}_name"), "role": role,
+                               "commit": (c.get("id") or "")[:12]})
+    return people
+
+
+def username_for_email(email: str, known: Dict[str, Optional[str]]) -> Optional[str]:
+    """A GitLab username for a commit email: from a GitLab noreply address, or as
+    resolved through GitLab's users API (`known`, lower-cased emails)."""
+    m = NOREPLY_EMAIL.match(email or "")
+    if m:
+        return m.group(1)
+    return known.get((email or "").lower())
+
+
+def commit_authors(commits: Iterable[Dict[str, Any]],
+                   known: Dict[str, Optional[str]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(authors, unresolved) of a release's commits, in the shape of merged_mr_authors.
+
+    An email that does not resolve to a username is listed under the email itself
+    (and in `unresolved`), so it still names an author: a VCS identity with that
+    email as external username maps it to a Diffplane user."""
+    authors: Dict[str, Dict[str, Any]] = {}
+    unresolved: Dict[str, Dict[str, Any]] = {}
+    for p in commit_people(commits):
+        username = username_for_email(p["email"], known)
+        key = username or p["email"].lower()
+        entry = authors.setdefault(key, {"username": key, "name": p["name"], "commits": []})
+        if p["commit"] and p["commit"] not in entry["commits"]:
+            entry["commits"].append(p["commit"])
+        if username is None:
+            entry["unresolved"] = True
+            u = unresolved.setdefault(key, {"email": p["email"], "name": p["name"], "commits": []})
+            if p["commit"] and p["commit"] not in u["commits"]:
+                u["commits"].append(p["commit"])
+    for entry in list(authors.values()) + list(unresolved.values()):
+        entry["commits"].sort()
+    return (sorted(authors.values(), key=lambda a: a["username"]),
+            sorted(unresolved.values(), key=lambda a: a["email"].lower()))
+
+
+def combine_authors(*lists: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One entry per username across MR and commit authors, their MRs and commits joined."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for authors in lists:
+        for a in authors:
+            entry = out.setdefault(a["username"], {"username": a["username"], "name": a.get("name")})
+            entry["name"] = entry.get("name") or a.get("name")
+            for key in ("mrs", "commits"):
+                if a.get(key):
+                    entry[key] = sorted(set(entry.get(key) or []) | set(a[key]))
+            if a.get("unresolved"):
+                entry["unresolved"] = True
+    return sorted(out.values(), key=lambda a: a["username"])
+
+
+async def _resolve_emails(client, emails: Iterable[str]) -> Dict[str, Optional[str]]:
+    """GitLab usernames for commit emails, through GET /users?search=<email>. GitLab
+    matches any email for an admin token, public emails otherwise; a search that
+    does not give exactly one user leaves the email unresolved. Cached an hour."""
+    out: Dict[str, Optional[str]] = {}
+    now = time.monotonic()
+    base = getattr(client, "gitlab_url", "")
+    for email in sorted({e.lower() for e in emails if e and not NOREPLY_EMAIL.match(e)}):
+        cached = _email_cache.get((base, email))
+        if cached and now - cached[1] < EMAIL_CACHE_SECONDS:
+            out[email] = cached[0]
+            continue
+        username = None
+        try:
+            users = await client._get_json("/users", {"search": email})
+            exact = [u for u in users if email in {(u.get(k) or "").lower()
+                                                   for k in ("email", "public_email", "commit_email")}]
+            match = exact or users
+            if len(match) == 1 and match[0].get("username"):
+                username = match[0]["username"]
+        except Exception as e:
+            logger.info(f"Could not resolve commit email to a GitLab user: {e}")
+        _email_cache[(base, email)] = (username, now)
+        out[email] = username
+    return out
+
+
+async def release_commits(client, project, branch: Dict[str, Any]) -> Dict[str, Any]:
+    """The commits on a release branch that are not on the default branch: GitLab's
+    compare from the branch's merge base with the default branch to its head. Without
+    a merge base (unrelated histories), the branch's own recent commits."""
+    pid = project.project_id
+    head = (branch.get("commit") or {}).get("id")
+    if not head:
+        return {"base": None, "commits": []}
+    default = getattr(project, "default_branch", None) or "main"
+    try:
+        base = (await client._get_json(f"/projects/{pid}/repository/merge_base",
+                                       {"refs[]": [default, head]})).get("id")
+    except Exception as e:
+        if getattr(getattr(e, "response", None), "status_code", None) not in (400, 404):
+            raise
+        base = None
+    key = (getattr(client, "gitlab_url", ""), pid, base, head)
+    if key in _compare_cache:
+        return {"base": base, "commits": _compare_cache[key]}
+    if base == head:
+        commits: List[Dict[str, Any]] = []
+    elif base:
+        commits = (await client._get_json(f"/projects/{pid}/repository/compare",
+                                          {"from": base, "to": head})).get("commits") or []
+    else:
+        commits = await client._get_json(f"/projects/{pid}/repository/commits",
+                                         {"ref_name": head, "per_page": 100})
+    if len(_compare_cache) >= COMPARE_CACHE_SIZE:
+        _compare_cache.clear()
+    _compare_cache[key] = commits
+    return {"base": base, "commits": commits}
+
+
+async def release_commit_authors(client, project, branch: Dict[str, Any]) -> Dict[str, Any]:
+    """Authors and committers of the release's commits (commit_authors), resolved to
+    GitLab usernames where GitLab allows. Raises on GitLab errors."""
+    found = await release_commits(client, project, branch)
+    known = await _resolve_emails(client, [p["email"] for p in commit_people(found["commits"])])
+    authors, unresolved = commit_authors(found["commits"], known)
+    return {"base": found["base"], "commits": len(found["commits"]), "authors": authors,
+            "unresolved": unresolved}
+
+
 def _time(value: str) -> datetime:
     """GitLab's ISO-8601 time as naive UTC (as plugin.gitlab_time, without the import cycle)."""
     return datetime.fromisoformat(value.replace("Z", "+00:00")).replace(tzinfo=None)
@@ -259,7 +407,8 @@ def build_change_payload(project, branch: Dict[str, Any], mrs: List[Dict[str, An
                          latest_pipeline: Optional[Dict[str, Any]],
                          authors: Optional[List[Dict[str, Any]]] = None,
                          merged: Optional[List[Dict[str, Any]]] = None,
-                         tags: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                         tags: Optional[List[Dict[str, Any]]] = None,
+                         commit_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     name = branch["name"]
     commit = branch.get("commit") or {}
     tags = branch_tags(branch, release_prefix(project), tags or [])
@@ -285,9 +434,13 @@ def build_change_payload(project, branch: Dict[str, Any], mrs: List[Dict[str, An
         "target_after": {t["environment"]: t["after"] for t in release_target_links(project)},
         "opened_at": opened_at(branch_mrs, merged),
         "latest_pipeline": pipeline_summary(latest_pipeline),
-        # Authors of the MRs merged into the branch; none of them may approve it
-        # (services.approvals.change_authors).
-        "authors": authors or [],
+        # Authors of the MRs merged into the branch, and authors and committers of its
+        # commits since the merge base with the default branch; none of them may
+        # approve it (services.approvals.change_authors). Emails GitLab did not
+        # resolve to a username are listed as themselves and in unresolved_authors.
+        "authors": combine_authors(authors or [], (commit_info or {}).get("authors") or []),
+        "unresolved_authors": (commit_info or {}).get("unresolved") or [],
+        "authors_base": (commit_info or {}).get("base"),
         # Tags of the release (v2.4.1-hf4 ...), newest first: they name the Change too.
         "tags": [t["name"] for t in tags],
         "latest_tag": tags[0] if tags else None,
@@ -481,8 +634,9 @@ async def sync_project(db, project, client) -> Dict[str, Any]:
     tags = await client.list_tags(pid)
     for branch in branches:
         merged = await client.list_merge_requests(pid, state="merged", target_branch=branch["name"])
+        commit_info = await release_commit_authors(client, project, branch)
         payload = build_change_payload(project, branch, open_mrs, latest_by_ref.get(branch["name"]),
-                                       merged_mr_authors(merged), merged, tags)
+                                       merged_mr_authors(merged), merged, tags, commit_info)
         result = _upsert_change(db, audit, project, payload)
         created += result == "created"
         updated += result == "updated"

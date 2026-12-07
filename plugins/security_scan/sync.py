@@ -212,8 +212,8 @@ async def reconcile_change(db, change) -> Optional[str]:
     from services import risk as risk_service
     from services import targets as targets_service
     from services.approvals import (MIN_APPROVERS, change_authors, change_commit, current_approvers,
-                                    current_rejecters, overall_status, required_approvers_for, target_states)
-    from core.models import ChangeApproval
+                                    current_rejecters, load_decisions, overall_status, required_approvers_for,
+                                    target_states)
 
     try:
         result = await risk_service.assess(change)
@@ -229,7 +229,8 @@ async def reconcile_change(db, change) -> Optional[str]:
         else:
             status = previous
             required = await required_approvers_for(change)
-            decisions = db.query(ChangeApproval).filter(ChangeApproval.change_id == change.id).all()
+            # Only signed decisions about the change as it is now (services.approvals).
+            decisions = load_decisions(db, change)
             commit = change_commit(change)
             have = current_approvers(decisions, commit, change_authors(db, change), change.environment)
             if previous == "approved" and required > MIN_APPROVERS and len(have) < required:

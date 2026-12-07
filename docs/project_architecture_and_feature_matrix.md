@@ -213,7 +213,13 @@ transition.
 | ~~Unencrypted integration tokens~~ | Resolved. Encrypted at rest with Fernet via an `EncryptedString` column type when `ENCRYPTION_KEY` is set. Rows written earlier stay readable and are encrypted when next written. |
 | ~~Attestation ledger is not signed~~ | Resolved. Attestations are Ed25519-signed and hash-chained; the signature covers every meaningful column and verifies with the public key alone. Evidence digests remain unsigned fingerprints. |
 | ~~Evidence defaults to approved~~ | Resolved. Defaults to `pending_review`, matching the column default. |
-| ~~Audit log is not tamper-evident~~ | Resolved. Keyed hash chain; `GET /api/audit-log/verify` reports modification, deletion and reordering. Detection, not prevention — pair with `REVOKE UPDATE, DELETE` for the latter. |
+| ~~Audit log is not tamper-evident~~ | Resolved. Keyed hash chain over the whole log, signed checkpoints exported outside the database, and append-only enforcement: the app's database role cannot update or delete, and a trigger owned by the schema owner refuses it for everyone else. See [TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md). |
+| ~~Approvals and deployments trusted the database~~ | Resolved. Decisions are append-only, signed and bound to a subject hash of what was reviewed; deployment orders are signed and the worker re-checks the approval before running. A row inserted or edited directly does not count and does not run. |
+| ~~Bypass routes~~ | Resolved. Terraform/Pulumi apply and destroy need an approved change, ArgoCD direct sync is off by default, secret rotation is admin-only with generated values, the policy import API is off, and a manual deploy runs only the `payload.deploy` the approvers saw. |
+| A database superuser can disable the append-only triggers | By design of Postgres. What they then change is detected (signatures, exported checkpoints) rather than prevented. Keep superuser credentials away from operators of the app. |
+| Local signing key sits in the app environment | With `SIGNER_BACKEND=local`, whoever holds both the app's environment and the database can forge approvals. Use `SIGNER_BACKEND=vault-transit` in production. |
+| Receptor mesh is not authenticated by default | The bundled compose uses a plain `tcp-listener`; anyone reaching it can submit work. Use TLS with client certificates and Receptor work signing in production (see [RECEPTOR_INTEGRATION.md](RECEPTOR_INTEGRATION.md)). |
+| The Pulumi executor has no shared token | Unlike the Terraform executor, it is not authenticated; restrict it at the network level. |
 | Rate limiting is per-instance | `/login` is limited in-process only; it does not coordinate across replicas. |
 
 ### Architecture
@@ -233,6 +239,7 @@ transition.
 
 Multi-tenancy · fine-grained/resource-level RBAC · OpenTelemetry tracing · `/metrics` ·
 scheduled drift detection · signed evidence bundles · policy dry-run against history.
+(Change *status* history is now partly covered: approval decisions are append-only.)
 
 ---
 

@@ -104,8 +104,16 @@ Open **http://localhost:8080**.
 | `reviewer` | `reviewerpass` | editor |
 | `viewer` | `viewpass` | viewer |
 
-These come from `BASIC_AUTH_USERS`. The default `AUTH_MODE` is `basic`, so the app
-serves its own login form — you are **not** redirected to Keycloak.
+These come from `BASIC_AUTH_USERS` in the compose file; the application itself has
+no built-in users. The default `AUTH_MODE` is `basic`, so the app serves its own login
+form — you are **not** redirected to Keycloak.
+
+The compose files set `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`, which is what
+lets the app start with these passwords and the fixed development secrets. Without
+it — anywhere but your laptop — the app refuses to start until each is replaced.
+They also run the app as an unprivileged database role (`diffplane_app`) while
+migrations run as the owner, so even locally the audit log and approvals are
+append-only.
 
 Keycloak runs at **http://localhost:8180** (admin `admin` / `admin`) but is not wired
 into the login flow by default. To use it, run `scripts/setup-keycloak.sh` to create
@@ -123,8 +131,12 @@ the realm, client and the `alice` / `bob` / `charlie` test users, then set
   deployment has succeeded) **Roll Back**.
 * **Terraform State** — ingest a state file, compare two states, browse resources.
 * **Audit Log** — every action, filterable by actor, action and resource.
-* **Settings & Compliance** — view and import Rego policies, generate SOX/PCI release
-  notes.
+* **Settings & Compliance** — view Rego policies (import is off by default:
+  change `policies/` in git), generate SOX/PCI release notes.
+
+To deploy a change without a configured repository, declare the run when you create
+it — `"payload": {"deploy": {"playbook": "deploy-change.yml"}}` — so the approvers
+see exactly what will execute.
 
 ---
 

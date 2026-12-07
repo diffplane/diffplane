@@ -111,9 +111,9 @@ psql -U postgres -d diffplane < migrations/009_secrets_manager.sql
 ## Usage
 
 > **Authenticate first.** Every endpoint below requires a session; without one they
-> all return `401 {"detail":"Authentication required"}`. Registering a backend needs
-> the **admin** role, discovery/link/rotation need **editor**, and the read endpoints
-> need **viewer**.
+> all return `401 {"detail":"Authentication required"}`. Registering a backend,
+> rotating (single or bulk) and deleting secrets need the **admin** role,
+> discovery/link need **editor**, and the read endpoints need **viewer**.
 >
 > ```bash
 > curl -s -c cookies.txt -X POST http://localhost:8080/login \
@@ -266,6 +266,11 @@ Note when reading these results:
   `arn:aws:secretsmanager:...:secret:api-key-abc123`.
 * A `file_path` that does not exist returns `discovered_count: 0` rather than an
   error, so a typo looks like "no secrets found".
+* `file_path` must lie inside the discovery base directory,
+  `SECRETS_DISCOVERY_BASE_DIR` (default: the server's working directory, i.e. the
+  checkout it runs from). Relative paths are resolved against it; absolute paths
+  elsewhere, `..` and symlinks pointing outside it are refused with `400`. This stops
+  an editor from using discovery to read arbitrary files on the server.
 
 ### 3. Discover Secrets from Terraform
 
@@ -322,6 +327,12 @@ curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/di
 
 **IMPORTANT:** This operation writes a new secret value but **does NOT return it**.
 
+Rotation is **admin-only** and the new value is **generated server-side**
+(`secrets.token_urlsafe(32)`), so no person ever knows it. A request that supplies
+`new_value` is refused with `400` (and audited) unless the server sets
+`SECRETS_ALLOW_SUPPLIED_VALUES=true`; even then the value is never echoed or logged.
+Every rotation, allowed or refused, is written to the audit log.
+
 ```bash
 # Auto-generate new secret
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
@@ -331,7 +342,7 @@ curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/ro
     "backend_id": 1
   }'
 
-# Provide specific value
+# Provide specific value (only with SECRETS_ALLOW_SUPPLIED_VALUES=true)
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
   -H "Content-Type: application/json" \
   -d '{
@@ -402,6 +413,9 @@ curl -b cookies.txt "http://localhost:8080/api/plugins/secrets_manager/backends/
 
 ### 9. Bulk Rotation
 
+Admin-only. Values are always generated server-side. The request and each
+individual rotation (success or failure) are written to the audit log.
+
 ```bash
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/rotate-bulk \
   -H "Content-Type: application/json" \
@@ -454,8 +468,8 @@ curl -b cookies.txt "http://localhost:8080/api/plugins/secrets_manager/rotations
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/plugins/secrets_manager/rotate` | POST | Rotate single secret |
-| `/api/plugins/secrets_manager/rotate-bulk` | POST | Rotate multiple secrets |
+| `/api/plugins/secrets_manager/rotate` | POST | Rotate single secret (admin) |
+| `/api/plugins/secrets_manager/rotate-bulk` | POST | Rotate multiple secrets (admin) |
 | `/api/plugins/secrets_manager/rotations` | GET | View rotation history |
 
 ### Secret Operations
@@ -464,7 +478,20 @@ curl -b cookies.txt "http://localhost:8080/api/plugins/secrets_manager/rotations
 |----------|--------|-------------|
 | `/api/plugins/secrets_manager/backends/{id}/secrets` | GET | List secret paths |
 | `/api/plugins/secrets_manager/backends/{id}/secrets/{path}/exists` | GET | Check if secret exists |
-| `/api/plugins/secrets_manager/backends/{id}/secrets/{path}` | DELETE | Delete secret |
+| `/api/plugins/secrets_manager/backends/{id}/secrets/{path}` | DELETE | Delete secret (admin, audited) |
+
+### Configuration
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `SECRETS_ALLOW_SUPPLIED_VALUES` | `false` | Allow callers to choose a rotated secret's value |
+| `SECRETS_DISCOVERY_BASE_DIR` | working directory | Directory file-based discovery may read |
+| `SECRETS_VERIFY_TLS` | `true` | Verify TLS certificates of HTTP backends (Vault) |
+| `SECRETS_CA_BUNDLE` | unset | CA file to verify backend certificates against |
+
+Vault secret paths are validated before a request is built: a leading `/`, empty
+segments (`a//b`), `.`/`..` segments and `?`, `#`, `%`, `\` are refused, so a path
+cannot step outside the configured mount.
 
 ## Security Best Practices
 
@@ -506,9 +533,9 @@ secrets_management:
       - view_rotation_history
     editor:
       - discover_secrets
-      - rotate_secrets
       - link_secrets_to_backends
     admin:
+      - rotate_secrets
       - register_backends
       - delete_backends
       - delete_secrets
@@ -516,7 +543,9 @@ secrets_management:
 
 ### 4. Audit All Operations
 
-All secret operations are automatically logged:
+Rotations (single and bulk, including refused ones) and secret deletions are
+written to the hash-chained audit log. Rotation history is also kept in
+`secret_rotations`:
 
 ```sql
 SELECT 
@@ -566,8 +595,8 @@ curl -X POST .../discover -d '{"source_type": "helm", "file_path": "..."}'
 # 2. Rotate
 curl -X POST .../rotate -d '{"backend_id": 1, "secret_path": "secret/data/database"}'
 
-# 3. Sync ArgoCD
-curl -X POST .../argocd/applications/myapp/sync
+# 3. Deploy through an approved change (a direct, non-dry-run ArgoCD sync is refused)
+curl -X POST .../api/changes/{id}/deploy
 ```
 
 ### With Terraform
@@ -595,9 +624,9 @@ curl -X POST .../discover -d '{"source_type": "terraform", "file_path": "..."}'
 # 2. Rotate
 curl -X POST .../rotate -d '{"backend_id": 1, "secret_path": "secret/data/database"}'
 
-# 3. Trigger Terraform
+# 3. Trigger Terraform (apply needs an approved change)
 curl -X POST .../terraform_executor/execute \
-  -d '{"command": "apply", "auto_approve": true}'
+  -d '{"executor_id": "terraform-executor-01", "command": "apply", "change_id": "<approved change>"}'
 ```
 
 ## Troubleshooting

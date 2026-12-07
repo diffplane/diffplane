@@ -161,6 +161,9 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
   }'
 ```
 
+`file_path` must be inside `SECRETS_DISCOVERY_BASE_DIR` (default: the server's
+working directory, `/app` in the container); anything outside it is refused with `400`.
+
 **Or use inline content for testing:**
 
 ```bash
@@ -263,6 +266,10 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/discovered/2/link
 
 **IMPORTANT:** This writes a new secret value but **does NOT return it** (security by design).
 
+Rotation needs the **admin** role. The value is generated server-side; sending
+`new_value` is refused unless the server sets `SECRETS_ALLOW_SUPPLIED_VALUES=true`.
+Each rotation is recorded in the audit log.
+
 ```bash
 # Auto-generate new secret
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
@@ -350,6 +357,8 @@ curl "http://localhost:8080/api/plugins/secrets_manager/backends/1/secrets"
 ```
 
 ### Rotate Multiple Secrets (Bulk)
+
+Admin-only; every secret's rotation is audited individually.
 
 ```bash
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate-bulk \
@@ -440,12 +449,17 @@ Common issues:
 - **Insufficient permissions** - Check credentials
 - **Secret doesn't exist** - Create it first
 - **Network connectivity** - Verify backend URL
+- **TLS certificate errors** - Backends are verified by default. Point
+  `SECRETS_CA_BUNDLE` at your CA file for a private CA; `SECRETS_VERIFY_TLS=false`
+  disables verification (lab use only)
+- **400 on rotate** - `new_value` was supplied while `SECRETS_ALLOW_SUPPLIED_VALUES`
+  is off, or a Vault path contains `..`, a leading `/` or an empty segment
 
 ## Security Reminder
 
 🔒 **The plugin NEVER returns secret values from the API**. This is by design to prevent secret exposure.
 
-- ✅ You can **rotate** secrets (write new values)
+- ✅ Admins can **rotate** secrets (server-generated values)
 - ✅ You can **check if secrets exist**
 - ✅ You can **list secret paths**
 - ❌ You **cannot read** secret values via API
