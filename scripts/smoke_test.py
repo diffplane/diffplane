@@ -269,6 +269,16 @@ def test_repository_deploy_settings():
                      result.get("status") == "succeeded" and "Extracted repository at commit " + sha in logs,
                      f"{result.get('status')}: {result.get('error_message')} {logs[-300:]}")
 
+        # The facts must actually arrive. A run with empty facts used to pass this
+        # suite: the capture "succeeded" while every host was stored as unreachable.
+        r = session.get(f"{BASE_URL}/api/plugins/ansible_facts/deployments/{result.get('deployment_id')}")
+        snapshots = r.json().get("hosts") or [] if r.status_code == 200 else []
+        print_result("Facts are captured for every host before and after the playbook",
+                     r.status_code == 200 and {s["phase"] for s in snapshots} == {"before", "after"}
+                     and all(s["status"] == "ok" and s["fact_count"] > 0 for s in snapshots),
+                     f"HTTP {r.status_code}: " + ", ".join(
+                         f"{s['host']}/{s['phase']}={s['status']}:{s['fact_count']}" for s in snapshots))
+
         task = {"task": "deploy", "taskfile": "Taskfile.yml", "dir": ".", "vars": {"TARGET": "smoke-target"},
                 "assume_yes": True, "target_node_id": None, "galaxy_requirements": None}
         result = run_configured("task", task, "examples/taskfile")

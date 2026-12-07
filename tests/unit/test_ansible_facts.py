@@ -119,6 +119,33 @@ def test_fact_play_runs_the_plan_without_a_shell_and_never_fails():
     assert record["cacheable"] is True and set(record["diffplane_commands"]) == {"lldp", "ufw"}
 
 
+CACHED = {"ansible_hostname": "web-1", "diffplane_groups": ["web"],
+          "diffplane_commands": {"uname": {"rc": 0, "stdout": "Linux 6.1.0"}}}
+
+
+def test_fact_cache_is_read_in_the_older_format(tmp_path):
+    # One file per host, named after it, holding the facts.
+    (tmp_path / "web-1").write_text(json.dumps(CACHED))
+    assert ansible_runner_wrapper.read_fact_cache(str(tmp_path)) == {"web-1": CACHED}
+
+
+def test_fact_cache_is_read_in_the_data_tagging_format(tmp_path):
+    # Newer ansible-core: s1_<host>, facts as a JSON string, values wrapped with tags.
+    origin = [{"path": "/tmp/play.json", "__ansible_type": "Origin"}]
+    tagged = dict(CACHED,
+                  diffplane_groups={"value": ["web"], "tags": origin, "__ansible_type": "_AnsibleTaggedList"},
+                  diffplane_commands={"value": {"uname": {"value": {"rc": 0, "stdout": "Linux 6.1.0"},
+                                                          "tags": origin, "__ansible_type": "_AnsibleTaggedDict"}},
+                                      "tags": origin, "__ansible_type": "_AnsibleTaggedDict"})
+    (tmp_path / "s1_web-1").write_text(json.dumps({"__payload__": json.dumps(tagged)}))
+    assert ansible_runner_wrapper.read_fact_cache(str(tmp_path)) == {"web-1": CACHED}
+
+
+def test_a_host_named_like_the_prefix_keeps_its_name_in_the_older_format(tmp_path):
+    (tmp_path / "s1_db").write_text(json.dumps(CACHED))
+    assert set(ansible_runner_wrapper.read_fact_cache(str(tmp_path))) == {"s1_db"}
+
+
 def test_settings_default_to_capturing_with_the_default_commands():
     s = AnsibleSettings(playbook="site.yml")
     assert s.capture_facts is True and s.fact_commands == DEFAULT_FACT_COMMANDS

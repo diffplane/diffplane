@@ -6,20 +6,43 @@ USER root
 RUN mkdir -p /home/receptor && \
     chown -R 998:998 /home/receptor
 
-# Install python3-pip and sudo
-RUN dnf install -y python3-pip sudo && \
+# Security updates published since the base image was built, Python 3.14 for
+# Ansible, and sudo. The system python3 (3.9) stays: dnf depends on it.
+# python3.14-pip is not needed: `python3.14 -m venv` bootstraps pip from the
+# python3.14-pip-wheel that python3.14 already depends on.
+RUN dnf upgrade -y && \
+    dnf install -y python3.14 sudo && \
     dnf clean all
 
 # Grant passwordless sudo to receptor user
 RUN echo "receptor ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/receptor
 
-# Install ansible and ansible-runner
-RUN pip3 install --no-cache-dir ansible ansible-runner
+# Ansible and ansible-runner, pinned, in their own virtualenv on Python 3.14.
+# Current Ansible needs Python 3.13 or later; installed for the system Python 3.9
+# it resolved to ansible-core 2.15, which is end-of-life. pip is removed from the
+# virtualenv afterwards: nothing uses it at runtime.
+ARG ANSIBLE_VERSION=15.1.0
+ARG ANSIBLE_RUNNER_VERSION=2.4.3
+RUN python3.14 -m venv /opt/ansible && \
+    /opt/ansible/bin/pip install --no-cache-dir \
+        "ansible==${ANSIBLE_VERSION}" "ansible-runner==${ANSIBLE_RUNNER_VERSION}" && \
+    /opt/ansible/bin/pip uninstall -y pip && \
+    /opt/ansible/bin/ansible --version
+
+# First on PATH, so `python3` (receptor.conf's work-command) and the
+# ansible-playbook / ansible-runner the wrapper calls are the virtualenv's.
+ENV PATH=/opt/ansible/bin:${PATH}
+
+# ansible-core imports DSA support from cryptography, which deprecates it, so every
+# Ansible command printed "CryptographyDeprecationWarning: DSA is deprecated" into
+# the deployment log. Silence that one message only, matched by its text; every
+# other warning still shows. Remove once ansible-core stops importing DSA.
+ENV PYTHONWARNINGS="ignore:DSA is deprecated"
 
 # Task (https://taskfile.dev), for repositories deployed through their Taskfile.
 # Pinned and checksum-verified: the binary runs deployments.
-ARG TASK_VERSION=3.53.1
-ARG TASK_SHA256=a54a408f6861ff921f6e87774180db31bacd8c1e7c944ca696db9fea49a82fc7
+ARG TASK_VERSION=3.55.0
+ARG TASK_SHA256=82ed42072d958476ee5da1619366bcc6bff06cc567eb1403e83be3b03a21dd03
 RUN curl -fsSL -o /tmp/task.tar.gz \
         "https://github.com/go-task/task/releases/download/v${TASK_VERSION}/task_linux_amd64.tar.gz" && \
     echo "${TASK_SHA256}  /tmp/task.tar.gz" | sha256sum -c - && \

@@ -5,15 +5,21 @@ LABEL org.opencontainers.image.licenses="GPL-3.0-or-later" \
 
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Install system dependencies. `upgrade` applies Debian security fixes published
+# since the base image was built (OpenSSL, zstd, shadow at the time of writing).
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     curl \
     postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip is removed once the dependencies are in: nothing uses it at runtime, and it
+# bundles its own copies of urllib3, msgpack and setuptools that lag the fixed
+# releases and are reported by image scanners.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y pip
 
 # Copy application code
 COPY . .

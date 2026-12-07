@@ -112,6 +112,45 @@ def fact_playbook(plan):
     return [{"name": "Diffplane fact capture", "hosts": "all", "gather_facts": False, "tasks": tasks}]
 
 
+_CACHE_VERSION_PREFIX = re.compile(r"^s\d+_")
+
+
+def _untag(value):
+    """Strip ansible-core's data tags from a cached value.
+
+    Ansible versions with data tagging cache tagged values as
+    {"__ansible_type": "_AnsibleTaggedDict", "value": ..., "tags": [...]}; the
+    tags only record where a value came from. Keep the value, drop the rest.
+    """
+    if isinstance(value, dict):
+        if "__ansible_type" in value:
+            if "value" in value:
+                return _untag(value["value"])
+            return {k: _untag(v) for k, v in value.items() if k != "__ansible_type"}
+        return {k: _untag(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_untag(v) for v in value]
+    return value
+
+
+def read_fact_cache(cache):
+    """{host: facts} from a jsonfile fact cache, in either of its formats.
+
+    Older ansible-core writes one file per host, named after the host and holding
+    the facts. Newer ansible-core names it s1_<host> and wraps the facts, with
+    data tags, as a JSON string: {"__payload__": "<json>"}.
+    """
+    hosts = {}
+    for name in os.listdir(cache):
+        with open(os.path.join(cache, name)) as f:
+            facts = json.load(f)
+        if isinstance(facts, dict) and set(facts) == {"__payload__"}:
+            facts = _untag(json.loads(facts["__payload__"]))
+            name = _CACHE_VERSION_PREFIX.sub("", name, count=1)
+        hosts[name] = facts
+    return hosts
+
+
 def capture_facts(phase, job, project_dir, work_dir):
     """Gather facts from the job's inventory and print them as a framed block."""
     # Older Diffplane versions sent only fact_commands.
@@ -149,9 +188,7 @@ def capture_facts(phase, job, project_dir, work_dir):
     # Hosts in the recap without a cache file were unreachable or failed.
     for host, _, _ in _RECAP.findall(output):
         payload["hosts"][host] = {"groups": [], "facts": {}}
-    for host in os.listdir(cache):
-        with open(os.path.join(cache, host)) as f:
-            facts = json.load(f)
+    for host, facts in read_fact_cache(cache).items():
         groups = facts.pop("diffplane_groups", [])
         commands = facts.get("diffplane_commands") or {}
         facts["diffplane_commands"] = {

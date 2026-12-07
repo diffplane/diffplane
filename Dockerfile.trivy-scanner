@@ -1,15 +1,18 @@
 FROM python:3.13-slim
 
-# Trivy, pinned and checksum-verified (release v0.75.0, trivy_0.75.0_checksums.txt).
-ARG TRIVY_VERSION=0.75.0
-ARG TRIVY_SHA256=c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+# Trivy, pinned and checksum-verified (release v0.77.0, trivy_0.77.0_checksums.txt).
+ARG TRIVY_VERSION=0.77.0
+ARG TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+# `upgrade` applies Debian security fixes published since the base image was built.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends curl ca-certificates \
     && curl -fsSL -o /tmp/trivy.tgz \
        "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
     && echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c - \
     && tar -xzf /tmp/trivy.tgz -C /usr/local/bin trivy \
     && rm /tmp/trivy.tgz \
-    && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+    && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* \
+    && pip uninstall -y pip   # unused at runtime; its bundled libraries are flagged by scanners
 
 # Runs unprivileged; the vulnerability database is cached in /cache (a volume).
 RUN useradd --create-home --uid 10001 scanner && mkdir -p /cache && chown scanner /cache
