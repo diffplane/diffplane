@@ -420,6 +420,18 @@ RELEASE_WEBHOOK_RETRY_SECONDS = 5
 RELEASE_WEBHOOK_RETRIES = 12
 
 
+def gitlab_tls_verify():
+    """httpx `verify` for GitLab API calls: on by default.
+
+    GITLAB_VERIFY_TLS=false disables verification (self-signed lab servers only);
+    GITLAB_CA_BUNDLE names a CA file to verify against (for a private CA).
+    """
+    if os.getenv("GITLAB_VERIFY_TLS", "true").strip().lower() in ("false", "0", "no", "off"):
+        return False
+    ca_bundle = os.getenv("GITLAB_CA_BUNDLE", "").strip()
+    return ca_bundle or True
+
+
 class GitLabAPIClient:
     """Client for interacting with GitLab API"""
     
@@ -433,7 +445,7 @@ class GitLabAPIClient:
     
     async def get_project(self, project_id: Union[int, str]) -> Dict[str, Any]:
         """Get project details, by numeric ID or by `group/project` path"""
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.get(
                 f"{self.gitlab_url}/api/v4/projects/{quote(str(project_id), safe='')}",
                 headers=self.headers,
@@ -444,7 +456,7 @@ class GitLabAPIClient:
     
     async def get_pipeline(self, project_id: int, pipeline_id: int) -> Dict[str, Any]:
         """Get pipeline details"""
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.get(
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/pipelines/{pipeline_id}",
                 headers=self.headers,
@@ -455,7 +467,7 @@ class GitLabAPIClient:
     
     async def get_pipeline_jobs(self, project_id: int, pipeline_id: int) -> List[Dict[str, Any]]:
         """Get all jobs in a pipeline"""
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.get(
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/pipelines/{pipeline_id}/jobs",
                 headers=self.headers,
@@ -478,7 +490,7 @@ class GitLabAPIClient:
         if status:
             params["status"] = status
         
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.get(
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/pipelines",
                 headers=self.headers,
@@ -491,7 +503,7 @@ class GitLabAPIClient:
     async def _get_all(self, path: str, params: Dict[str, Any], max_pages: int = 20) -> List[Dict[str, Any]]:
         """GET a list endpoint across pages (100 per page, capped at max_pages)."""
         items: List[Dict[str, Any]] = []
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             for page in range(1, max_pages + 1):
                 response = await client.get(
                     f"{self.gitlab_url}/api/v4/{path}",
@@ -524,7 +536,7 @@ class GitLabAPIClient:
         return await self._get_all(f"projects/{project_id}/merge_requests", params)
 
     async def _get_json(self, path: str, params: Dict[str, Any] = None) -> Any:
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.get(f"{self.gitlab_url}/api/v4{path}", headers=self.headers,
                                         params=params or {}, timeout=30.0)
             response.raise_for_status()
@@ -532,7 +544,7 @@ class GitLabAPIClient:
 
     async def download(self, path: str, max_bytes: int) -> bytes:
         chunks, size = [], 0
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             async with client.stream("GET", f"{self.gitlab_url}/api/v4{path}",
                                      headers={"PRIVATE-TOKEN": self.access_token},
                                      timeout=120.0, follow_redirects=True) as response:
@@ -547,7 +559,7 @@ class GitLabAPIClient:
     async def get_archive(self, project_id: int, sha: str, max_bytes: int) -> bytes:
         """The repository at `sha` as a .tar.gz, refusing anything over max_bytes."""
         chunks, size = [], 0
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             async with client.stream(
                 "GET",
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/repository/archive.tar.gz",
@@ -564,7 +576,7 @@ class GitLabAPIClient:
         return b"".join(chunks)
 
     async def get_merge_request(self, project_id: int, mr_iid: int) -> Dict[str, Any]:
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.get(
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/merge_requests/{mr_iid}",
                 headers=self.headers,
@@ -575,7 +587,7 @@ class GitLabAPIClient:
 
     async def retry_pipeline(self, project_id: int, pipeline_id: int) -> Dict[str, Any]:
         """Retry a pipeline"""
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.post(
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/pipelines/{pipeline_id}/retry",
                 headers=self.headers,
@@ -586,7 +598,7 @@ class GitLabAPIClient:
     
     async def cancel_pipeline(self, project_id: int, pipeline_id: int) -> Dict[str, Any]:
         """Cancel a pipeline"""
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
             response = await client.post(
                 f"{self.gitlab_url}/api/v4/projects/{project_id}/pipelines/{pipeline_id}/cancel",
                 headers=self.headers,
@@ -824,7 +836,7 @@ class GitLabCICDPlugin(BasePlugin):
             try:
                 client = GitLabAPIClient(connection.gitlab_url, connection.access_token)
                 # Test API call
-                async with httpx.AsyncClient(verify=False) as http_client:
+                async with httpx.AsyncClient(verify=gitlab_tls_verify()) as http_client:
                     response = await http_client.get(
                         f"{connection.gitlab_url}/api/v4/version",
                         headers={"PRIVATE-TOKEN": connection.access_token},

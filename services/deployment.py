@@ -18,7 +18,8 @@ from core.db import SessionLocal
 from core.models import Change, Deployment
 from core.settings import settings
 from services import executors, queue
-from services.approvals import change_commit, is_approved_for
+from services.approvals import change_commit, is_approved_for, subject_hash
+from services.deploy_orders import order_is_authentic
 from services.notifications import get_manager
 from plugins import registry as plugin_registry
 
@@ -75,6 +76,31 @@ async def _record_outcome(db, audit_logger, deployment, change, change_dict, out
             logger.error(f"Failed to send notification: {e}")
 
 
+async def deployment_refusal(db, deployment, change) -> str:
+    """Why this queued deployment must not run, or "" if it may.
+
+    Rollbacks (dep-rb-*) skip the approval re-check: undoing a deployment must stay
+    possible whatever the change or branch has done since. Their order must still
+    be authentic.
+    """
+    if not order_is_authentic(deployment):
+        return ("its deployment order is unsigned or the signature does not match -- it was not "
+                "queued by Diffplane, or was altered after it was")
+    if deployment.deployment_id.startswith("dep-rb-"):
+        return ""
+    if change is None:
+        return f"change {deployment.change_id} no longer exists"
+    commit = change_commit(change)
+    if commit is not None and deployment.commit_sha != commit:
+        return (f"approved for commit {(deployment.commit_sha or 'none')[:12]}, "
+                f"but the change is now at {commit[:12]} ({change.status})")
+    if deployment.subject_hash and deployment.subject_hash != subject_hash(change):
+        return "the change was modified after this deployment was ordered"
+    if not await is_approved_for(db, change, deployment.environment):
+        return f"change {change.id} is not approved for {deployment.environment} ({change.status})"
+    return ""
+
+
 async def execute_deployment(deployment_id: str):
     """Execute an Ansible deployment via Receptor"""
     db = SessionLocal()
@@ -123,21 +149,13 @@ async def execute_deployment(deployment_id: str):
             except Exception as e:
                 logger.error(f"Failed to send notification: {e}")
         
-        # A deployment of a commit-bound change is for the commit that was approved.
-        # Queued work can outlive that: if the branch has moved since (and the
-        # approval was therefore reset), the deployment no longer has one.
-        # Rollbacks (dep-rb-*) are exempt: undoing a deployment must stay possible
-        # whatever the branch has done since.
-        # A change with several targets is approved per target, so this asks about
-        # the deployment's target.
-        if change is not None and not deployment.deployment_id.startswith("dep-rb-"):
-            commit = change_commit(change)
-            if commit is not None and (deployment.commit_sha != commit
-                                       or not await is_approved_for(db, change, deployment.environment)):
-                raise RuntimeError(
-                    f"Refusing to deploy: approved for commit {(deployment.commit_sha or 'none')[:12]}, "
-                    f"but the change is now at {commit[:12]} ({change.status})"
-                )
+        # The row is only a request. Before anything runs, check that it is an
+        # order the API signed (so it was not written straight into the database)
+        # and -- except for rollbacks -- that the change is still approved, for
+        # this environment, on the same commit and the same reviewed content.
+        refusal = await deployment_refusal(db, deployment, change)
+        if refusal:
+            raise RuntimeError(f"Refusing to deploy: {refusal}")
 
         # Update status to running
         deployment.status = "running"
@@ -161,7 +179,14 @@ async def execute_deployment(deployment_id: str):
             await _record_outcome(db, audit_logger, deployment, change, change_dict, outcome)
             return
 
-        # Build playbook path
+        # Build playbook path. Validated again here: rows queued before payload.deploy
+        # was enforced could carry an absolute path or '..'.
+        from services.deploy_config import _relative_path
+        try:
+            _relative_path(deployment.playbook_name or "")
+            _relative_path(deployment.inventory or "")
+        except ValueError as e:
+            raise RuntimeError(f"Refusing to deploy: playbook/inventory {e}")
         playbook_path = f"{settings.ansible_playbook_dir}/{deployment.playbook_name}"
         inventory_path = f"{settings.ansible_inventory_dir}/{deployment.inventory}"
         

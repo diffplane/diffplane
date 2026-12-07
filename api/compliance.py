@@ -380,6 +380,16 @@ async def sign_attestation(
     return attestation
 
 
+def trusted_attestation_keys() -> set:
+    import os
+    keys = {k.strip() for k in (os.getenv("ATTESTATION_TRUSTED_PUBLIC_KEYS", "") + ","
+                                + os.getenv("GOVERNANCE_TRUSTED_PUBLIC_KEYS", "")).split(",") if k.strip()}
+    own = public_key_b64()
+    if own:
+        keys.add(own)
+    return keys
+
+
 @router.get("/attestations/verify")
 async def verify_attestation_ledger(
     db: Session = Depends(get_db),
@@ -397,14 +407,29 @@ async def verify_attestation_ledger(
         (r.id, r.prev_hash, r.record_hash, attestation_record_payload(r)) for r in chained
     )
 
+    # The public key stored on a row is not evidence of anything: whoever can write
+    # the row can write a key of their own beside a signature of their own. Only
+    # keys this installation trusts (its own, and any listed as retired in
+    # ATTESTATION_TRUSTED_PUBLIC_KEYS / GOVERNANCE_TRUSTED_PUBLIC_KEYS) count.
+    trusted = trusted_attestation_keys()
     signature_failures = []
     signed = 0
     for r in chained:
         if not r.signature or not r.public_key:
+            if signing_enabled():
+                signature_failures.append({"id": r.id, "control_code": r.control_code, "reason": "unsigned"})
             continue
         signed += 1
-        if not verify_signature(attestation_record_payload(r), r.signature, r.public_key):
-            signature_failures.append({"id": r.id, "control_code": r.control_code})
+        if r.public_key not in trusted:
+            signature_failures.append({"id": r.id, "control_code": r.control_code,
+                                       "reason": "signed by a key this installation does not trust"})
+        elif not verify_signature(attestation_record_payload(r), r.signature, r.public_key):
+            signature_failures.append({"id": r.id, "control_code": r.control_code, "reason": "bad signature"})
+
+    # A hash removed from a row in the middle of the ledger hides it from the chain.
+    first_chained = chained[0].id if chained else None
+    unchained_inside = [r.id for r in rows if not r.record_hash and first_chained is not None
+                        and r.id > first_chained]
 
     return {
         "chain": chain,
@@ -415,7 +440,8 @@ async def verify_attestation_ledger(
         "signature_failures": signature_failures,
         "signing_enabled": signing_enabled(),
         "public_key": public_key_b64(),
-        "valid": chain.get("valid", False) and not signature_failures,
+        "unchained_after_chain_start": unchained_inside,
+        "valid": chain.get("valid", False) and not signature_failures and not unchained_inside,
         "note": (
             "Rows predating the ledger have no hash and are excluded from the chain; "
             "they are counted as attestations_unchained."

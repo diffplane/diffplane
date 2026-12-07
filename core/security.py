@@ -187,6 +187,14 @@ def verify_auth_cookie(cookie_value: str) -> Optional[Dict[str, str]]:
     if not username or role not in ROLE_LEVELS:
         return None
 
+    # Cookies are only issued for local users. Checking the user still exists with
+    # the same role means removing or demoting someone in BASIC_AUTH_USERS takes
+    # effect on restart instead of when their cookie expires.
+    current = basic_users.get(username)
+    if current is None or current.role != role:
+        logger.info("Rejected session cookie for %s: no longer a local user with role %s", username, role)
+        return None
+
     return {"username": username, "role": role}
 
 
@@ -290,8 +298,19 @@ def verify_keycloak_token(token: str) -> Optional[Dict[str, Any]]:
     else:
         role = "viewer"
 
+    claim = settings.keycloak_username_claim or "preferred_username"
+    username = payload.get(claim)
+    if not username:
+        logger.warning("Rejecting token: it has no %r claim to identify the user", claim)
+        return None
+    # In hybrid mode local users and Keycloak users share one namespace, and four-eyes
+    # compares names. A Keycloak account named like a local one could act as them.
+    if settings.auth_mode == "hybrid" and username in basic_users:
+        logger.warning("Rejecting Keycloak token for %r: the name belongs to a local user", username)
+        return None
+
     return {
-        "username": payload.get("preferred_username", payload.get("sub", "unknown")),
+        "username": username,
         "role": role,
         "email": payload.get("email"),
         "name": payload.get("name"),

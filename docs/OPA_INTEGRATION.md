@@ -14,38 +14,42 @@ OPA replaces hardcoded heuristics with auditable, testable policy-as-code. Polic
 
 ### 1. Start OPA Server
 
+OPA's REST API has no authentication by default: anyone who can reach it can
+replace the policies (`PUT /v1/policies`) or their data (`PUT /v1/data`), and so
+decide who may deploy. Always run it with token authentication and the bundled
+authorization policy (`policies/system/authz.rego`), which admits only callers
+presenting `OPA_TOKEN` (the health endpoint stays open):
+
 ```bash
+export OPA_TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
 docker run -d --name opa \
-  -p 8181:8181 \
-  openpolicyagent/opa:latest \
-  run --server --addr :8181
+  -p 127.0.0.1:8181:8181 \
+  -e OPA_TOKEN \
+  -v "$PWD/policies:/policies:ro" \
+  openpolicyagent/opa:0.68.0 \
+  run --server --addr :8181 \
+      --authentication=token --authorization=basic \
+      --watch /policies
 ```
 
 ### 2. Load Policies
 
+Policies are loaded from the read-only `/policies` mount; change them through a
+reviewed commit. (Diffplane's own import API is off by default -- see
+[COMPLIANCE_AND_POLICIES.md](COMPLIANCE_AND_POLICIES.md).) To inspect what is loaded:
+
 ```bash
-# Load change approval policy
-curl -X PUT http://localhost:8181/v1/policies/change_approval \
-  --data-binary @policies/change_approval.rego
-
-# Load risk assessment policy
-curl -X PUT http://localhost:8181/v1/policies/risk_assessment \
-  --data-binary @policies/risk_assessment.rego
-
-# Load deployment window policy
-curl -X PUT http://localhost:8181/v1/policies/deployment_window.rego \
-  --data-binary @policies/deployment_window.rego
+curl -s -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/policies | python3 -m json.tool
 ```
 
 ### 3. Load Policy Data
 
-```bash
-# Production approvers list
-curl -X PUT http://localhost:8181/v1/data/approvers/production \
-  -d '["alice@example.com", "bob@example.com"]'
+Data changes policy outcomes just as much as Rego does, so treat it the same way:
+keep it in version control (a `data.json` under `/policies`) rather than pushing it
+ad hoc. For a local experiment:
 
-# Freeze periods
-curl -X PUT http://localhost:8181/v1/data/freeze_periods \
+```bash
+curl -X PUT -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/freeze_periods \
   -d '["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"]'
 ```
 
@@ -53,7 +57,7 @@ curl -X PUT http://localhost:8181/v1/data/freeze_periods \
 
 ```bash
 export OPA_SERVER=http://localhost:8181
-export OPA_ENABLED=true
+export OPA_TOKEN=...   # the same value OPA was started with
 ```
 
 ## Policy Examples
@@ -72,7 +76,7 @@ Location: `policies/change_approval.rego`
 
 ```bash
 # Check if change requires approval
-curl -X POST http://localhost:8181/v1/data/diffplane/approval/requires_approval \
+curl -X POST -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/diffplane/approval/requires_approval \
   -d '{
     "input": {
       "change": {
@@ -94,7 +98,7 @@ curl -X POST http://localhost:8181/v1/data/diffplane/approval/requires_approval 
 **Check if approver is authorized:**
 
 ```bash
-curl -X POST http://localhost:8181/v1/data/diffplane/approval/allow \
+curl -X POST -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/diffplane/approval/allow \
   -d '{
     "input": {
       "change": {
@@ -132,7 +136,7 @@ Location: `policies/risk_assessment.rego`
 **Test risk assessment:**
 
 ```bash
-curl -X POST http://localhost:8181/v1/data/diffplane/risk \
+curl -X POST -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/diffplane/risk \
   -d '{
     "input": {
       "change": {
@@ -183,7 +187,7 @@ Location: `policies/deployment_window.rego`
 
 ```bash
 # Check if deployment is allowed now
-curl -X POST http://localhost:8181/v1/data/diffplane/deployment_window/allow \
+curl -X POST -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/diffplane/deployment_window/allow \
   -d '{
     "input": {
       "deployment": {
@@ -376,14 +380,17 @@ curl http://localhost:8181/v1/data
 ```yaml
 services:
   opa:
-    image: openpolicyagent/opa:latest
-    command: run --server --addr :8181
-    ports:
-      - "8181:8181"
+    image: openpolicyagent/opa:0.68.0
+    command: ["run", "--server", "--addr=0.0.0.0:8181",
+              "--authentication=token", "--authorization=basic",
+              "--watch", "/policies"]
+    environment:
+      OPA_TOKEN: ${OPA_TOKEN}          # same value in the app's environment
+    # No published port: only the app talks to OPA.
     volumes:
-      - ./policies:/policies
+      - ./policies:/policies:ro
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8181/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8181/health"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -402,21 +409,31 @@ spec:
     spec:
       containers:
       - name: opa
-        image: openpolicyagent/opa:latest
+        image: openpolicyagent/opa:0.68.0
         args:
           - "run"
           - "--server"
           - "--addr=:8181"
+          - "--authentication=token"
+          - "--authorization=basic"
+          - "/policies"
+        env:
+        - name: OPA_TOKEN
+          valueFrom: { secretKeyRef: { name: opa-token, key: OPA_TOKEN } }
         ports:
         - containerPort: 8181
         volumeMounts:
         - name: policies
           mountPath: /policies
+          readOnly: true
       volumes:
       - name: policies
         configMap:
-          name: opa-policies
+          name: opa-policies      # built from policies/ by your pipeline, reviewed in git
 ```
+
+Restrict who can reach port 8181 with a NetworkPolicy as well; the token is the
+second line of defence, not the only one.
 
 ## Benefits
 

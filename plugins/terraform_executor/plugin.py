@@ -16,8 +16,102 @@ from sqlalchemy.ext.declarative import declarative_base
 
 from plugins.base import BasePlugin
 from core import Base, get_db, require_role
+from core import policy as core_policy
 
 logger = logging.getLogger(__name__)
+
+# Commands that only read state. Anything else changes infrastructure and goes
+# through the approval gate (an unknown command is treated as state-changing).
+READ_ONLY_COMMANDS = {"plan", "validate", "show", "output"}
+
+
+def is_state_changing(command: str) -> bool:
+    return (command or "").strip().lower() not in READ_ONLY_COMMANDS
+
+
+def executor_base_url(address: str) -> str:
+    """The registered executor's address as a base URL (http:// when no scheme)."""
+    address = (address or "").strip().rstrip("/")
+    return address if address.startswith(("http://", "https://")) else f"http://{address}"
+
+
+def executor_auth_headers() -> Dict[str, str]:
+    """Bearer token for the executor (examples/terraform/terraform_server.py)."""
+    token = os.getenv("TERRAFORM_EXECUTOR_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def redact_execution(execution) -> Dict[str, Any]:
+    """An execution for the API, without variable values (they may hold secrets).
+    Records written before this change stored them under `variables`."""
+    data = TerraformExecutionModel.model_validate(execution).model_dump()
+    metadata = dict(data.get("execution_metadata") or {})
+    if isinstance(metadata.get("variables"), dict):
+        metadata["variable_names"] = sorted(metadata.pop("variables").keys())
+    metadata.pop("variables", None)
+    data["execution_metadata"] = metadata
+    return data
+
+
+async def authorize_state_change(db, audit, user, *, change_ref, environment,
+                                 resource_type, resource_id, details):
+    """Refuse a state-changing command unless it belongs to a change approved for
+    the targeted environment and the deployment window is open. Every refusal is
+    audited. Returns (change_id, environment)."""
+    from audit_log import AuditAction
+    from core.change_ref import resolve_change
+    from services.approvals import is_approved_for
+    from services.policy_gate import handle_opa_failure
+    from services.targets import change_targets
+
+    def deny(status_code, reason, change_id=None, env=None):
+        audit.log_denial(
+            actor=user.get("username"),
+            action=AuditAction.DEPLOYMENT_START,
+            reason=reason,
+            actor_role=user.get("role"),
+            resource_type=resource_type,
+            resource_id=resource_id,
+            details={**details, "change_id": change_id or change_ref, "environment": env or environment},
+        )
+        raise HTTPException(status_code=status_code, detail=reason)
+
+    command = details.get("command")
+    if not change_ref:
+        deny(400, f"'{command}' changes infrastructure and requires change_id of an approved change. "
+                  f"Deployments normally go through POST /api/changes/{{id}}/deploy.")
+    try:
+        change = resolve_change(db, change_ref)
+    except HTTPException as e:
+        deny(e.status_code, str(e.detail))
+
+    env = environment or change.environment
+    if env not in change_targets(change):
+        deny(403, f"Change {change.id} does not target environment '{env}'.", change.id, env)
+    if not await is_approved_for(db, change, env):
+        deny(403, f"Change {change.id} is not approved for '{env}'; '{command}' needs an approved change.",
+             change.id, env)
+
+    opa_client = core_policy.get_opa_client()
+    if opa_client:
+        try:
+            window = await opa_client.check_deployment_window({
+                "environment": env,
+                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "is_emergency": False
+            })
+        except Exception as e:
+            # Fail closed (503) unless OPA_FAIL_OPEN; either way it is audited.
+            handle_opa_failure("deployment window", e, audit, user, change.id,
+                               {**details, "environment": env})
+        else:
+            # A missing or non-true `allow` is a denial, not a pass.
+            if not isinstance(window, dict) or window.get("allow") is not True:
+                reasons = (window or {}).get("deny") if isinstance(window, dict) else None
+                reasons = reasons or ["Blocked by OPA deployment window policy"]
+                reason = ", ".join(reasons) if isinstance(reasons, list) else str(reasons)
+                deny(403, f"Blocked by deployment window policy: {reason}", change.id, env)
+    return change.id, env
 
 # Database Models
 class TerraformExecutor(Base):
@@ -71,9 +165,12 @@ class TerraformExecutorRequest(BaseModel):
 
 class TerraformExecutionRequest(BaseModel):
     executor_id: str
+    # Required for state-changing commands (apply, destroy, ...): an approved change.
     change_id: Optional[str] = None
     command: str  # plan, apply, destroy
     workspace: Optional[str] = None
+    # The environment being changed; defaults to the change's environment.
+    environment: Optional[str] = None
     variables: Optional[Dict] = {}
 
 class TerraformExecutionModel(BaseModel):
@@ -195,9 +292,13 @@ class TerraformExecutorPlugin(BasePlugin):
             db = Depends(get_db),
             user = Depends(require_role("editor"))
         ):
-            """Execute Terraform command"""
-            from core.policy import get_opa_client
-            opa_client = get_opa_client()
+            """Execute a Terraform command.
+
+            Read-only commands (plan, validate, show, output) need an editor. Any other
+            command changes infrastructure, so it needs an approved change for the
+            targeted environment, an open deployment window (fail-closed), and is
+            audited whether it is allowed or refused.
+            """
             from audit_log import AuditLogger, AuditAction
             audit = AuditLogger(db)
 
@@ -205,103 +306,99 @@ class TerraformExecutorPlugin(BasePlugin):
             executor = db.query(TerraformExecutor).filter(
                 TerraformExecutor.executor_id == request.executor_id
             ).first()
-            
+
             if not executor:
                 raise HTTPException(status_code=404, detail="Executor not found")
-            
+
             if executor.status != "active":
                 raise HTTPException(status_code=400, detail="Executor is not active")
-            
-            # If OPA is enabled, check deployment window
-            if opa_client:
-                try:
-                    environment = "development"
-                    if request.change_id:
-                        from core.models import Change
-                        change = db.query(Change).filter(Change.id == request.change_id).first()
-                        if change:
-                            environment = change.environment
-                            
-                    window = await opa_client.check_deployment_window({
-                        "environment": environment,
-                        "timestamp": datetime.utcnow().isoformat() + "Z",
-                        "is_emergency": False
-                    })
-                    if not window.get("allow", True):
-                        deny_reasons = window.get("deny", ["Blocked by OPA deployment window policy"])
-                        deny_reason = ", ".join(deny_reasons) if isinstance(deny_reasons, list) else str(deny_reasons)
-                        
-                        audit.log_failure(
-                            actor=user.get("username"),
-                            action=AuditAction.DEPLOYMENT_START,
-                            error=f"OPA window block: {deny_reason}",
-                            resource_type="terraform_executor",
-                            resource_id=request.executor_id,
-                            details={"command": request.command, "change_id": request.change_id}
-                        )
-                        raise HTTPException(status_code=400, detail=f"Terraform execution blocked by OPA policy: {deny_reason}")
-                except HTTPException:
-                    raise
-                except Exception as e:
-                    logger.warning(f"Failed to check OPA deployment window: {e}")
 
-            # Create execution record
+            command = (request.command or "").strip()
+            state_changing = is_state_changing(command)
+            change_id, environment = request.change_id, request.environment
+            if state_changing:
+                change_id, environment = await authorize_state_change(
+                    db, audit, user,
+                    change_ref=request.change_id,
+                    environment=request.environment,
+                    resource_type="terraform_executor",
+                    resource_id=request.executor_id,
+                    details={"command": command, "workspace": request.workspace},
+                )
+
+            # Create execution record. Variable values may hold secrets: only their
+            # names are kept.
             execution_id = f"tf-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}-{request.executor_id}"
-            
+
             execution = TerraformExecution(
                 execution_id=execution_id,
                 executor_id=request.executor_id,
-                change_id=request.change_id,
-                command=request.command,
+                change_id=change_id,
+                command=command,
                 workspace=request.workspace,
                 status="pending",
-                execution_metadata={"variables": request.variables, "user": user.get("username")}
+                execution_metadata={
+                    "variable_names": sorted((request.variables or {}).keys()),
+                    "user": user.get("username"),
+                    "triggered_by": user.get("username"),
+                    "environment": environment,
+                    "state_changing": state_changing,
+                }
             )
             db.add(execution)
             db.commit()
             db.refresh(execution)
-            
+
             logger.info(f"Created Terraform execution: {execution_id}")
-            
-            # Log successful deployment start
+
             audit.log_success(
                 actor=user.get("username"),
-                action=AuditAction.DEPLOYMENT_START,
+                action=AuditAction.DEPLOYMENT_START if state_changing else "terraform.execute",
                 actor_role=user.get("role"),
                 resource_type="terraform_execution",
                 resource_id=execution_id,
-                details={"executor_id": request.executor_id, "command": request.command, "change_id": request.change_id}
+                details={
+                    "executor_id": request.executor_id,
+                    "command": command,
+                    "change_id": change_id,
+                    "environment": environment,
+                    "workspace": request.workspace,
+                    "triggered_by": user.get("username"),
+                }
             )
 
-            # Execute via HTTP API to terraform executor
+            # Execute via HTTP API on the registered executor
             try:
                 async with httpx.AsyncClient(timeout=30.0) as client:
-                    url = f"http://{self.executor_address}/execute"
+                    url = f"{executor_base_url(executor.address)}/execute"
                     payload = {
-                        "command": request.command,
+                        "command": command,
+                        "workspace": request.workspace,
                         "variables": request.variables or {}
                     }
-                    response = await client.post(url, json=payload)
-                    
-                    if response.status_code == 200:
+                    response = await client.post(url, json=payload, headers=executor_auth_headers())
+
+                    try:
                         res_data = response.json()
+                    except ValueError:
+                        res_data = {"output": response.text}
+                    if response.status_code == 200:
                         execution.status = "completed"
                         execution.output = res_data.get("output", "")
                     else:
-                        res_data = response.json()
                         execution.status = "failed"
                         execution.output = res_data.get("output", "Execution failed")
             except Exception as e:
                 logger.error(f"Error calling Terraform executor: {e}")
                 execution.status = "failed"
                 execution.output = f"Connection error: {str(e)}"
-                
+
             execution.completed_at = datetime.utcnow()
             db.commit()
             db.refresh(execution)
-            
-            return execution
-        
+
+            return redact_execution(execution)
+
         @self.router.get("/executions", response_model=List[TerraformExecutionModel])
         async def list_executions(
             executor_id: Optional[str] = None,
@@ -318,7 +415,7 @@ class TerraformExecutorPlugin(BasePlugin):
                 query = query.filter(TerraformExecution.status == status)
             
             executions = query.order_by(TerraformExecution.created_at.desc()).limit(100).all()
-            return executions
+            return [redact_execution(e) for e in executions]
         
         @self.router.get("/executions/{execution_id}", response_model=TerraformExecutionModel)
         async def get_execution(
@@ -334,15 +431,16 @@ class TerraformExecutorPlugin(BasePlugin):
             if not execution:
                 raise HTTPException(status_code=404, detail="Execution not found")
             
-            return execution
+            return redact_execution(execution)
     
     def health_check(self) -> Dict[str, Any]:
         """Check if Terraform executor is accessible"""
         try:
             import urllib.request
             import json
-            url = f"http://{self.executor_address}/healthz"
-            with urllib.request.urlopen(url, timeout=3.0) as response:
+            url = f"{executor_base_url(self.executor_address)}/healthz"
+            req = urllib.request.Request(url, headers=executor_auth_headers())
+            with urllib.request.urlopen(req, timeout=3.0) as response:
                 if response.status == 200:
                     data = json.loads(response.read().decode())
                     return {

@@ -29,13 +29,15 @@ COPY . .
 # could only ever fail silently. They run at container start instead -- see the
 # `command:` in docker-compose.yml, or your orchestrator's init container.
 
-# Run as a non-root user. The uid is a build arg because the app writes
-# imported policies into the bind-mounted ./policies directory; it must match
-# the owner of that directory on the host or the write is denied. Defaults to
-# 1000, the usual first non-root uid on Linux.
+# Run as a non-root user. The uid is a build arg because, with
+# POLICY_IMPORT_ENABLED=true, the app writes imported policies into the
+# bind-mounted ./policies directory; it must match the owner of that directory on
+# the host or the write is denied. Defaults to 1000. /anchors is where audit
+# checkpoints are written (AUDIT_ANCHOR_FILE) when a volume is mounted there.
 ARG APP_UID=1000
 RUN useradd --create-home --uid ${APP_UID} diffplane \
-    && chown -R diffplane:diffplane /app
+    && chown -R diffplane:diffplane /app \
+    && mkdir -p /anchors && chown diffplane:diffplane /anchors
 USER diffplane
 
 EXPOSE 8080

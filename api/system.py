@@ -70,6 +70,10 @@ async def login(
     audit: AuditLogger = Depends(get_audit_logger)
 ):
     """Handle login form submission"""
+    # Local accounts are not used in pure Keycloak mode; accepting them there would
+    # leave a second, unmanaged way in.
+    if settings.auth_mode == "keycloak":
+        raise HTTPException(status_code=404, detail="Local login is disabled (AUTH_MODE=keycloak)")
     client_ip = request.client.host if request.client else "unknown"
     if not check_login_rate_limit(client_ip):
         audit.log_failure(

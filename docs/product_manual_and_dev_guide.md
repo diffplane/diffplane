@@ -206,9 +206,13 @@ matter most:
 ### Authentication Setup
 
 ```bash
-# Basic auth users (format: username:password:role)
-export BASIC_AUTH_USERS='admin:adminpass:admin,editor:editorpass:editor,reviewer:reviewerpass:editor,viewer:viewpass:viewer'
+# Basic auth users (format: username:password_hash:role); there are no built-in users
+python scripts/hash_password.py admin 'a-long-passphrase' admin
+export BASIC_AUTH_USERS='admin:scrypt.…:admin,alice:scrypt.…:editor,bob:scrypt.…:editor'
 ```
+
+The demo passwords (`adminpass`, …) are refused at startup unless
+`DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`, which is for local development only.
 
 ### Database Setup
 
@@ -234,9 +238,14 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
 # Set environment variables
-export DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane'
+export MIGRATION_DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane'
+export DATABASE_URL='postgresql://diffplane_app:diffplane_app@localhost:5432/diffplane'
+export DIFFPLANE_APP_DB_PASSWORD=diffplane_app   # migrate.py creates the app role
+export DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true  # local only: allows demo passwords
 export BASIC_AUTH_USERS='admin:adminpass:admin'
 export SESSION_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export LEDGER_HMAC_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export GOVERNANCE_SIGNING_KEY="$(python scripts/generate_signing_key.py --governance | head -1 | cut -d= -f2-)"
 export COOKIE_SECURE=false   # local HTTP only
 
 # Run migrations
@@ -299,17 +308,19 @@ GET  /logout                            # Logout and clear cookie
 
 GET  /api/changes                       # List all changes
 GET  /api/changes/{change_id}          # Get change details
-POST /api/changes/{change_id}/deploy   # Trigger deployment
+POST /api/changes/{change_id}/deploy   # Trigger deployment (body: {"environment": ...})
 POST /api/changes/{change_id}/approve  # Approve a change (admin/editor)
 POST /api/changes/{change_id}/reject   # Reject a change (admin/editor)
 POST /api/changes/{change_id}/rollback # Rollback a change's last deployment
-DELETE /api/changes/{change_id}        # Delete a change (admin)
+DELETE /api/changes/{change_id}        # Delete a change (admin; refused once it has approvals or deployments)
 POST /api/changes/{change_id}/evaluate-policy # Evaluate change using OPA
 
 GET  /api/plans                        # List ingested plans
 POST /api/plans                        # Ingest a new plan (Ansible/Terraform)
 
 GET  /api/audit-log                    # Query immutable system audit logs
+GET  /api/audit-log/verify             # Verify the chain and signed checkpoints (admin)
+POST /api/audit-log/checkpoints        # Record and export a signed checkpoint (admin)
 GET  /api/notifications/config         # Fetch system notification channels config
 POST /api/notifications/config        # Update system notification channels config
 
@@ -319,6 +330,22 @@ GET  /api/deployments/{deployment_id}/logs  # Get deployment logs
 GET  /api/plugins                       # List all plugins
 GET  /api/plugins/{plugin_name}/health  # Plugin health check
 ```
+
+**What a deploy runs.** Deploys run what the approvers saw, nothing chosen at
+deploy time:
+
+* A change whose repository has deploy settings runs those (Terraform, ArgoCD,
+  GitLab, Ansible), from the approved commit, and only if the source project is the
+  change's repository.
+* A change without them must declare its run when created:
+  `"payload": {"deploy": {"playbook": "deploy-change.yml", "inventory": "staging.ini",
+  "extra_vars": {...}}}`. The declaration is part of what approvers sign. A deploy
+  request may repeat these values but not change them (400); a change without a
+  declaration cannot be deployed manually. (Before December 2026 the deploy request
+  chose the playbook, inventory and variables freely.)
+* The request creates a signed deployment order. The worker verifies the signature
+  and that the change is still approved on the same subject before running it.
+
 
 ### Plugin Endpoints
 
@@ -435,9 +462,10 @@ Three roles with hierarchical permissions:
 
 ```bash
 # Install Helm chart
+# Secrets and the two database roles: see deploy/helm/diffplane/README.md
 helm install diffplane ./deploy/helm/diffplane \
-  --set database.url="postgresql://user:pass@host:5432/db" \
-  --set auth.users="admin:adminpass:admin"
+  --set existingSecret=diffplane-secrets \
+  --set migrations.existingSecret=diffplane-migrations
 
 # Upgrade
 helm upgrade diffplane ./deploy/helm/diffplane

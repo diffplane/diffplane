@@ -25,6 +25,17 @@ def short_sessions(monkeypatch):
     monkeypatch.setattr(security.settings, "session_max_age", 3600)
 
 
+@pytest.fixture(autouse=True)
+def local_users(monkeypatch):
+    """Cookies are only honoured for local users that still exist with that role."""
+    monkeypatch.setattr(security, "basic_users", {
+        "alice": security.User("alice", "x", "admin"),
+        "bob": security.User("bob", "x", "editor"),
+        "eve": security.User("eve", "x", "viewer"),
+        "dc:1:admin": security.User("dc:1:admin", "x", "viewer"),
+    })
+
+
 def test_round_trip():
     token = create_auth_cookie("alice", "admin")
     assert verify_auth_cookie(token) == {"username": "alice", "role": "admin"}
@@ -79,6 +90,18 @@ def test_malformed_input_returns_none_without_raising(junk):
 def test_username_containing_colon_survives():
     """The old split(':') parser could not represent this."""
     assert verify_auth_cookie(create_auth_cookie("dc:1:admin", "viewer"))["username"] == "dc:1:admin"
+
+
+def test_cookie_of_a_removed_user_is_rejected(monkeypatch):
+    token = create_auth_cookie("alice", "admin")
+    monkeypatch.setattr(security, "basic_users", {})
+    assert verify_auth_cookie(token) is None
+
+
+def test_cookie_of_a_demoted_user_is_rejected(monkeypatch):
+    token = create_auth_cookie("alice", "admin")
+    monkeypatch.setattr(security, "basic_users", {"alice": security.User("alice", "x", "viewer")})
+    assert verify_auth_cookie(token) is None
 
 
 def test_tokens_are_unique_per_issue():

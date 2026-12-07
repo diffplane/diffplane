@@ -25,6 +25,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["changes"])
 
 
+def _has_history(db: Session, change_id: str) -> bool:
+    from core.models import ChangeApproval, Deployment
+    return (db.query(ChangeApproval.id).filter(ChangeApproval.change_id == change_id).first() is not None
+            or db.query(Deployment.id).filter(Deployment.change_id == change_id).first() is not None)
+
+
 @router.post("/api/changes", response_model=ChangeModel, status_code=status.HTTP_201_CREATED)
 async def create_change(
     change_request: ChangeCreate,
@@ -36,6 +42,18 @@ async def create_change(
     existing = db.query(Change).filter(Change.id == change_request.id).first()
     if existing:
         raise HTTPException(status_code=400, detail="Change ID already exists")
+    # Decisions and deployments are kept when a change is gone. Reusing its id would
+    # attach that history -- including approvals -- to a different change.
+    if _has_history(db, change_request.id):
+        raise HTTPException(status_code=400, detail="This change ID was used before and cannot be reused")
+    if "deploy" in (change_request.payload or {}):
+        from api.deployments import validate_manual_run
+        if not isinstance(change_request.payload["deploy"], dict):
+            raise HTTPException(status_code=400, detail="payload.deploy must be an object")
+        try:
+            validate_manual_run(change_request.payload["deploy"])
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
     if change_request.author is not None and change_request.author != user["username"]:
         raise HTTPException(
@@ -179,7 +197,20 @@ async def delete_change(
     change = db.query(Change).filter(Change.id == change_id).first()
     if not change:
         raise HTTPException(status_code=404, detail="Change not found")
-    
+    # A change that was decided on or deployed is evidence; it stays. (Its decisions
+    # cannot be deleted at all -- the table is append-only.)
+    if _has_history(db, change_id):
+        audit.log_denial(
+            actor=user["username"],
+            action=AuditAction.CHANGE_DELETE,
+            reason="Change has approvals or deployments",
+            actor_role=user["role"],
+            resource_type="change",
+            resource_id=change_id,
+        )
+        raise HTTPException(status_code=409,
+                            detail="This change has decisions or deployments and is kept as a record. Reject it instead.")
+
     audit.log_success(
         actor=user["username"],
         action=AuditAction.CHANGE_DELETE,

@@ -5,11 +5,15 @@ when the policy engine cannot answer, is a governance decision rather than reque
 handling.
 """
 
+import hashlib
 import json
 import logging
-from typing import Iterable, Optional, Set
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from core import policy as core_policy
+from core import signer
+from core.ledger import canonical
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +41,114 @@ def change_commit(change) -> Optional[str]:
 def is_current(decision, commit: Optional[str]) -> bool:
     """Whether a recorded decision applies to the change as it stands now."""
     return commit is None or decision.commit_sha == commit
+
+
+# --- What a reviewer approved ----------------------------------------------------
+#
+# An approval is of a specific thing: the repository, environment and targets, the
+# commit and project the code comes from, and -- for changes deployed without deploy
+# settings -- the playbook, inventory and variables declared on the change. These
+# fields form the change's *subject*; each decision stores the subject's hash and
+# only counts while the change still has that subject. Editing any of them (through
+# the API, a plugin, or the database) leaves earlier approvals behind.
+#
+# Deliberately not part of it: fields that change without changing what is
+# deployed (title, authors list, timestamps).
+
+SUBJECT_PAYLOAD_KEYS = ("head_sha", "platform", "project_id", "targets", "target_after", "deploy")
+
+
+def _payload_dict(change) -> Dict[str, Any]:
+    payload = change.payload
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload or "{}")
+        except ValueError:
+            return {}
+    return payload or {}
+
+
+def change_subject(change) -> Dict[str, Any]:
+    payload = _payload_dict(change)
+    return {
+        "change_id": change.id,
+        "repository": change.repository,
+        "environment": change.environment,
+        **{k: payload.get(k) for k in SUBJECT_PAYLOAD_KEYS},
+    }
+
+
+def subject_hash(change) -> str:
+    return hashlib.sha256(canonical(change_subject(change))).hexdigest()
+
+
+def decision_record(row) -> Dict[str, Any]:
+    """The fields of a decision covered by its signature."""
+    created = row.created_at
+    return {
+        "change_id": row.change_id,
+        "approver": row.approver,
+        "approver_role": row.approver_role,
+        "decision": row.decision,
+        "commit_sha": row.commit_sha,
+        "environment": row.environment,
+        "subject_hash": row.subject_hash,
+        "created_at": created.isoformat() if isinstance(created, datetime) else created,
+    }
+
+
+def sign_decision(row) -> None:
+    """Fill in created_at and signature on a new decision row (before it is added)."""
+    if row.created_at is None:
+        row.created_at = datetime.utcnow()
+    row.signature = signer.sign("approval", decision_record(row)) if signer.enabled() else None
+
+
+def decision_is_authentic(row, current_subject: str) -> bool:
+    """Whether a stored decision may be counted for the change's current subject.
+
+    It must be about the same subject, and -- whenever signatures are required -- be
+    signed by a trusted key. A row written straight into the database has no valid
+    signature and so never counts.
+    """
+    stored_subject = getattr(row, "subject_hash", None)
+    if signer.required():
+        return stored_subject == current_subject and signer.verify(
+            "approval", decision_record(row), getattr(row, "signature", None))
+    # Signing off (development, or migrating an installation): legacy rows without a
+    # subject still count, but a row bound to a different subject never does.
+    return stored_subject in (None, current_subject)
+
+
+def latest_per_person(decisions: Iterable) -> List:
+    """Each person's newest decision per target.
+
+    Decisions are append-only: changing your mind adds a row rather than editing
+    one, so history is never rewritten. Only the newest row per (approver, target)
+    is in force.
+    """
+    newest: Dict[Any, Any] = {}
+    ordered = sorted(enumerate(decisions), key=lambda pair: (
+        getattr(pair[1], "created_at", None) or datetime.min, getattr(pair[1], "id", None) or 0, pair[0]))
+    for _, d in ordered:
+        newest[(d.approver, getattr(d, "environment", None))] = d
+    return list(newest.values())
+
+
+def load_decisions(db, change) -> List:
+    """The decisions in force for a change: authentic, about its current subject,
+    and each person's latest per target. Use this rather than querying
+    ChangeApproval directly."""
+    from core.models import ChangeApproval
+
+    rows = db.query(ChangeApproval).filter(ChangeApproval.change_id == change.id).all()
+    current = subject_hash(change)
+    authentic = [r for r in rows if decision_is_authentic(r, current)]
+    rejected = len(rows) - len(authentic)
+    if rejected:
+        logger.warning("Change %s: %d decision(s) ignored -- unsigned, forged or about an earlier "
+                       "version of the change", change.id, rejected)
+    return latest_per_person(authentic)
 
 
 def change_authors(db, change) -> Set[str]:
@@ -76,13 +188,13 @@ def current_approvers(decisions: Iterable, commit: Optional[str], authors: Set[s
     (an identity mapping added later, or an MR of theirs merged since). With
     `environment`, only decisions for that target count (services.targets).
     """
-    return {d.approver for d in decisions
+    return {d.approver for d in latest_per_person(decisions)
             if d.decision == "approved" and is_current(d, commit) and d.approver not in authors
             and (environment is None or d.environment == environment)}
 
 
 def current_rejecters(decisions: Iterable, commit: Optional[str], environment: Optional[str] = None) -> Set[str]:
-    return {d.approver for d in decisions
+    return {d.approver for d in latest_per_person(decisions)
             if d.decision == "rejected" and is_current(d, commit)
             and (environment is None or d.environment == environment)}
 
@@ -113,11 +225,10 @@ async def required_approvers_for(change, environment: Optional[str] = None) -> i
 async def target_states(db, change, decisions=None):
     """Per target (in promotion order): approvals collected and needed for the
     current commit, who approved or rejected, and whether it is approved."""
-    from core.models import ChangeApproval
     from services import targets as targets_service
 
-    if decisions is None:
-        decisions = db.query(ChangeApproval).filter(ChangeApproval.change_id == change.id).all()
+    # Always the authenticated set: a caller's own query could include unsigned rows.
+    decisions = load_decisions(db, change)
     commit = change_commit(change)
     authors = change_authors(db, change)
     states = []
@@ -153,15 +264,15 @@ async def is_approved_for(db, change, environment: str) -> bool:
     from services import targets as targets_service
 
     if not targets_service.is_multi_target(change):
+        # `status` is a convenience for lists and the UI. It is a plain column anyone
+        # with database access can set, so it is necessary but never sufficient: the
+        # signed decisions are counted again here, every time.
         if change.status != "approved":
             return False
-        # Approved under the usual two; if policy now asks for more (security
-        # results arrived since), the approvals collected must meet that.
         required = await required_approvers_for(change)
-        if required <= MIN_APPROVERS:
-            return True
-        from core.models import ChangeApproval
-        decisions = db.query(ChangeApproval).filter(ChangeApproval.change_id == change.id).all()
+        decisions = load_decisions(db, change)
+        if current_rejecters(decisions, change_commit(change), change.environment):
+            return False
         have = current_approvers(decisions, change_commit(change), change_authors(db, change), change.environment)
         return len(have) >= required
     for state in await target_states(db, change):

@@ -98,6 +98,15 @@ required_approvers = 3 {
     input.change.security.level == "elevated"
 }
 
+# Not scanned is not clean: a production change whose commit has no completed
+# security result yet (level "unknown") also needs a third approver, so missing or
+# suppressed results cannot pass for a clean commit. Both rules yield 3, so a
+# change matching both is not a conflict.
+required_approvers = 3 {
+    input.change.security.level == "unknown"
+    input.change.environment == "production"
+}
+
 # Separate from approval_reason: two values for one complete rule fail the package.
 security_advice = reason {
     input.change.security.level == "elevated"

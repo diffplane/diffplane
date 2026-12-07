@@ -22,10 +22,39 @@ from core.db import get_db
 from core.models import Change, ChangeApproval
 from core.security import require_role
 from services import targets as targets_service
+from core import signer
 from services.approvals import (
-    change_authors, change_commit, current_approvers, current_rejecters, is_current, overall_status,
-    required_approvers_for, target_states,
+    change_authors, change_commit, current_approvers, current_rejecters, decision_is_authentic, is_current,
+    load_decisions, overall_status, required_approvers_for, sign_decision, subject_hash, target_states,
 )
+
+
+def _record_decision(db: Session, change: Change, user: Dict, decision: str, commit: Optional[str],
+                     environment: str) -> ChangeApproval:
+    """Append a signed decision. Decisions are never edited: a revised decision is a
+    new row, and the person's newest row per target is the one in force."""
+    row = ChangeApproval(
+        change_id=change.id,
+        approver=user["username"],
+        approver_role=user.get("role"),
+        decision=decision,
+        commit_sha=commit,
+        environment=environment,
+        subject_hash=subject_hash(change),
+    )
+    try:
+        sign_decision(row)
+    except signer.SignerUnavailable as e:
+        raise HTTPException(status_code=503, detail=f"The decision cannot be signed, so it was not recorded: {e}")
+    if signer.required() and not row.signature:
+        raise HTTPException(status_code=503, detail="Decisions must be signed but no signing key is configured.")
+    db.add(row)
+    return row
+
+
+def _own_latest(decisions, approver: str, environment: str):
+    mine = [d for d in decisions if d.approver == approver and d.environment == environment]
+    return mine[-1] if mine else None
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["approvals"])
@@ -94,9 +123,13 @@ async def list_change_approvals(
     if not change:
         raise HTTPException(status_code=404, detail="Change not found")
 
-    approvals = db.query(ChangeApproval).filter(
+    # The full history, oldest first, each marked with whether it counts.
+    history = db.query(ChangeApproval).filter(
         ChangeApproval.change_id == change_id
-    ).order_by(ChangeApproval.created_at).all()
+    ).order_by(ChangeApproval.created_at, ChangeApproval.id).all()
+    approvals = load_decisions(db, change)
+    in_force = {id(a) for a in approvals}
+    current_subject = subject_hash(change)
 
     required = await required_approvers_for(change)
     commit = change_commit(change)
@@ -125,12 +158,17 @@ async def list_change_approvals(
                 "decision": a.decision,
                 "environment": a.environment,
                 "commit_sha": a.commit_sha,
-                "current": is_current(a, commit),
+                "current": id(a) in in_force and is_current(a, commit),
+                # False for a row that is unsigned, carries a forged signature, or was
+                # made on an earlier version of the change. Such rows never count.
+                "authentic": decision_is_authentic(a, current_subject),
+                "signed": bool(a.signature),
                 "comment": a.comment,
                 "created_at": a.created_at,
             }
-            for a in approvals
+            for a in history
         ],
+        "subject_hash": current_subject,
     }
 
 
@@ -194,43 +232,25 @@ async def approve_change(
     # then satisfied by a follow-up commit should be able to approve, and that is a
     # normal part of a review. What must never happen is the same person counting
     # twice toward the required number, which the unique constraint prevents.
-    existing = db.query(ChangeApproval).filter(
-        ChangeApproval.change_id == change_id,
-        ChangeApproval.approver == approver,
-        ChangeApproval.environment == environment,
-    ).first()
+    existing = _own_latest(load_decisions(db, change), approver, environment)
 
     if existing and existing.decision == "approved" and is_current(existing, commit):
         raise HTTPException(status_code=400,
                             detail=f"You have already approved this change{_for(change, environment)}.")
 
-    # An approval of an earlier commit is replaced, not added to: one person still
-    # holds one decision. The audit log keeps the earlier one.
-    if existing:
-        existing.decision = "approved"
-        existing.approver_role = user.get("role")
-        existing.commit_sha = commit
-        existing.created_at = datetime.utcnow()
-    else:
-        db.add(ChangeApproval(
-            change_id=change_id,
-            approver=approver,
-            approver_role=user.get("role"),
-            decision="approved",
-            commit_sha=commit,
-            environment=environment,
-        ))
+    # A new row, never an edit: an earlier decision (an approval of a previous
+    # commit, or a rejection) stays in the table as history and is superseded.
+    _record_decision(db, change, user, "approved", commit, environment)
 
     # Flushed, not committed: the change's row lock is held until the count below
     # has been made, so the release sync cannot move the commit in between.
     try:
         db.flush()
     except IntegrityError:
-        # Belt and braces for concurrent requests from the same approver.
         db.rollback()
-        raise HTTPException(status_code=400, detail="You have already recorded a decision on this change.")
+        raise HTTPException(status_code=409, detail="The decision could not be recorded; try again.")
 
-    approvals = db.query(ChangeApproval).filter(ChangeApproval.change_id == change_id).all()
+    approvals = load_decisions(db, change)
     collected = len(current_approvers(approvals, commit, authors, environment))
 
     old_status = change.status
@@ -238,7 +258,7 @@ async def approve_change(
     if multi:
         # The target is approved once its count is reached; the change as a whole
         # once every target is.
-        status = overall_status(await target_states(db, change, approvals))
+        status = overall_status(await target_states(db, change))
         if status != change.status:
             change.status = status
             change.updated_at = datetime.utcnow()
@@ -299,27 +319,11 @@ async def reject_change(
 
     # Recorded like an approval so the audit trail shows who objected, but a single
     # rejection is decisive -- it does not need to reach a threshold.
-    existing = db.query(ChangeApproval).filter(
-        ChangeApproval.change_id == change_id,
-        ChangeApproval.approver == user["username"],
-        ChangeApproval.environment == environment,
-    ).first()
+    existing = _own_latest(load_decisions(db, change), user["username"], environment)
     if multi and existing and existing.decision == "rejected" and is_current(existing, commit):
         raise HTTPException(status_code=400,
                             detail=f"You have already rejected this change{_for(change, environment)}.")
-    if existing:
-        existing.decision = "rejected"
-        existing.commit_sha = commit
-        existing.created_at = datetime.utcnow()
-    else:
-        db.add(ChangeApproval(
-            change_id=change_id,
-            approver=user["username"],
-            approver_role=user.get("role"),
-            decision="rejected",
-            commit_sha=commit,
-            environment=environment,
-        ))
+    _record_decision(db, change, user, "rejected", commit, environment)
 
     if multi:
         db.flush()

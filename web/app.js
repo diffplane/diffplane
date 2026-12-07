@@ -554,8 +554,19 @@ function openDeploymentModal(changeId, environment = null) {
             if (plan && environment) plan = (plan.targets || []).find(t => t.environment === environment) || plan;
             currentDeployPlan = plan;
             const configured = plan && plan.configured;
-            manual.style.display = configured ? 'none' : '';
-            planDiv.style.display = configured ? '' : 'none';
+            // What runs is never chosen here: it is the repository's deploy settings or,
+            // without them, the run the change declared (payload.deploy) and reviewers
+            // approved. The old free-form fields stay hidden.
+            manual.style.display = 'none';
+            planDiv.style.display = plan ? '' : 'none';
+            if (plan && !configured) {
+                planDiv.innerHTML = plan.manual_error
+                    ? `<div style="color:#dc2626;">${esc(plan.manual_error)}</div>`
+                    : `<div style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
+                           <div><strong>Executor:</strong> ansible <span style="color:var(--text-muted);">(declared on the change and approved with it)</span></div>
+                           <div style="margin-top:6px; font-size:0.85rem;">${describeSettings(plan.manual_run)}</div>
+                       </div>`;
+            }
             if (configured) {
                 planDiv.innerHTML = plan.error
                     ? `<div style="color:#dc2626;">Deploy settings are invalid: ${esc(plan.error)}</div>`
@@ -610,8 +621,9 @@ async function submitDeployment() {
         && !confirm(`Security advises against deploying this commit:\n\n- ${(currentDeploySecurity.reasons || []).join('\n- ')}\n\nDeploy anyway?`)) {
         return;
     }
-    if (currentDeployPlan && currentDeployPlan.configured) {
-        // Everything else comes from the repository's deploy settings.
+    // Everything else comes from the repository's deploy settings, or from the run
+    // the change declared; the server refuses anything chosen here.
+    if (currentDeployPlan) {
         return startDeployment({ environment });
     }
     const playbook = document.getElementById('deployment-playbook').value;

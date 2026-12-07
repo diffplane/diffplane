@@ -20,10 +20,10 @@ def env_bool(name: str, default: bool) -> bool:
 
 class Settings(BaseSettings):
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./diffplane.db")
-    basic_auth_users: str = os.getenv(
-        "BASIC_AUTH_USERS",
-        "admin:adminpass:admin,editor:editorpass:editor,reviewer:reviewerpass:editor,viewer:viewpass:viewer",
-    )
+    # No built-in users. There used to be a default (admin/adminpass, ...), so a
+    # deployment that forgot to set this -- including a Keycloak one, because /login
+    # works in every mode -- accepted the documented demo passwords.
+    basic_auth_users: str = os.getenv("BASIC_AUTH_USERS", "")
     receptor_address: str = os.getenv("RECEPTOR_ADDRESS", "localhost:8888")
     receptor_node_id: str = os.getenv("RECEPTOR_NODE_ID", "vericontroller")
     ansible_playbook_dir: str = os.getenv("ANSIBLE_PLAYBOOK_DIR", "/etc/ansible/playbooks")
@@ -38,6 +38,19 @@ class Settings(BaseSettings):
     # in Docker, where the browser sees localhost:8180 and the API sees keycloak:8080).
     keycloak_issuer: str = os.getenv("KEYCLOAK_ISSUER", "")
     keycloak_verify_aud: bool = env_bool("KEYCLOAK_VERIFY_AUD", True)
+    # The token claim that names the user. Four-eyes compares these names, so it must
+    # be one the user cannot change: preferred_username is only safe when the realm
+    # does not let users edit their username (editUsernameAllowed=false). `sub` is
+    # immutable but is an opaque id.
+    keycloak_username_claim: str = os.getenv("KEYCLOAK_USERNAME_CLAIM", "preferred_username")
+
+    # Development stacks (docker-compose*.yml) ship fixed keys and demo users. The app
+    # refuses to start with any of them unless this is set; see core.startup_checks.
+    allow_insecure_dev_defaults: bool = env_bool("DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS", False)
+
+    # Rego policies are code that decides who may deploy. By default they are managed
+    # in version control and mounted read-only; the import API is off.
+    policy_import_enabled: bool = env_bool("POLICY_IMPORT_ENABLED", False)
 
     # Session cookie signing. SESSION_SECRET must be set and stable across
     # replicas and restarts; a generated per-process value would invalidate every

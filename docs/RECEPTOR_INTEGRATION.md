@@ -2,6 +2,15 @@
 
 ## Overview
 
+> **Security notes (December 2026).**
+> * The bundled `Dockerfile.receptor` no longer grants passwordless `sudo`. Pass
+>   `--build-arg RECEPTOR_SUDO=true` only for a lab image whose playbooks need
+>   `become`; the full `docker-compose.yml` does so for its demo.
+> * Diffplane submits only work that is part of an approved, signed deployment order;
+>   the worker re-checks the approval and the order's signature first. That
+>   guarantee ends at the mesh: protect Receptor's listener with TLS and client
+>   certificates (below), or anyone who can reach it can run playbooks directly.
+
 Diffplane uses Red Hat Receptor for distributed Ansible playbook execution across multiple datacenters and environments. Receptor creates a secure mesh network that allows you to execute automation tasks on remote nodes without direct network connectivity.
 
 ## What is Receptor?
@@ -299,7 +308,11 @@ Create `/etc/receptor/receptor.conf`:
     address: controller.example.com:8888
     redial: true
 
-# TLS for secure communication (recommended)
+# TLS for secure communication. Required outside a lab: a plain tcp-listener lets
+# anyone who can reach the port submit ansible-playbook work to this node, bypassing
+# Diffplane's approvals entirely. Require client certificates (tls-server with a ca),
+# and consider Receptor work signing (work-signing / work-verification) so a node
+# runs only work signed by the controller.
 - tls-server:
     name: receptor-tls
     cert: /etc/receptor/tls/server.crt

@@ -20,9 +20,25 @@ into Diffplane.
 *   `POST /api/plugins/pulumi_executor/executors`: Register or update a remote Pulumi executor node.
 *   `GET /api/plugins/pulumi_executor/executors`: List registered Pulumi executors.
 *   `GET /api/plugins/pulumi_executor/executors/{executor_id}/health`: Ping the remote executor's health check API.
-*   `POST /api/plugins/pulumi_executor/execute`: Trigger `preview`, `up`, or `destroy` command execution.
+*   `POST /api/plugins/pulumi_executor/execute`: Trigger `preview`, `up`, or `destroy` command execution (see the approval gate below).
 *   `GET /api/plugins/pulumi_executor/executions`: List execution run history.
 *   `GET /api/plugins/pulumi_executor/executions/{execution_id}`: Retrieve detailed log output of a specific execution run.
+
+## Approval Gate
+
+`preview` is read-only and needs the editor role. Every other command (`up`,
+`destroy`, `refresh`, `import`, ...) changes infrastructure, so it is refused unless:
+
+*   the request carries `change_id` of a change that is **approved** for the targeted
+    environment (`environment` in the request, defaulting to the change's environment);
+*   the OPA deployment window allows it. The check fails **closed**: if OPA cannot be
+    reached the request is refused with `503` (unless `OPA_FAIL_OPEN=true`), and a
+    decision without `allow: true` is a denial.
+
+Allowed and refused attempts are both written to the audit log, and the execution
+records `triggered_by`. Variable values are forwarded to the executor but never
+stored; the execution keeps only `variable_names`. Previously any editor could run
+`pulumi up`/`destroy` without an approved change.
 
 ## Executor API Interface
 

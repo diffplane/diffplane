@@ -103,7 +103,7 @@ class SecurityMitigation(Base):
     It applies to the finding's fingerprint in one repository, so it follows the
     finding from commit to commit and lapses when the finding changes (a new
     package version is a new fingerprint). Accepted risks and compensating controls
-    expire; a mitigation is a decision to revisit, not a fix."""
+    expire (false positives too); a mitigation is a decision to revisit, not a fix."""
     __tablename__ = "security_mitigations"
 
     id = Column(Integer, primary_key=True)
@@ -119,6 +119,12 @@ class SecurityMitigation(Base):
     cves = Column(JSONB, nullable=False, default=list)
     package = Column(String, nullable=True)
     location = Column(String, nullable=True)
+    # The worst view of the finding when proposed (any source): severity above is the
+    # highest reported; with these, a mitigation does not cover a finding later seen
+    # worse (mitigations.covers). Needs a migration adding the three columns.
+    known_exploited = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    public_exploit = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    sources = Column(JSONB, nullable=True)         # [{source, tool, severity, uploaded_by}]
     status = Column(String, nullable=False, default="proposed")  # proposed | approved | rejected | revoked
     expires_at = Column(DateTime, nullable=True)
     proposed_by = Column(String, nullable=False)

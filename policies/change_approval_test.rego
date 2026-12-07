@@ -89,3 +89,42 @@ test_mitigated_security_findings_keep_two_approvers {
 		}})},
 	)
 }
+
+# Not scanned is not clean: production without security results needs a third approver.
+test_unscanned_production_requires_three_approvers {
+	required_approvers == 3 with input as object.union(
+		production_medium,
+		{"change": object.union(production_medium.change, {"security": {
+			"scanned": false, "level": "unknown", "reasons": ["No security results for this commit yet"],
+		}})},
+	)
+}
+
+test_unscanned_development_keeps_two_approvers {
+	required_approvers == 2 with input as object.union(
+		dev_low,
+		{"change": object.union(dev_low.change, {"security": {
+			"scanned": false, "level": "unknown", "reasons": [],
+		}})},
+	)
+}
+
+# The per-target environment (services.approvals.required_approvers_for) is what counts.
+test_unscanned_production_target_requires_three_approvers {
+	required_approvers == 3 with input as object.union(
+		dev_low,
+		{"change": object.union(dev_low.change, {"environment": "production", "security": {
+			"scanned": false, "level": "unknown", "reasons": [],
+		}})},
+	)
+}
+
+# Elevated and unknown never both match, but if they did both yield 3: no conflict.
+test_elevated_production_requires_three_approvers {
+	required_approvers == 3 with input as object.union(
+		production_medium,
+		{"change": object.union(production_medium.change, {"security": {
+			"scanned": true, "level": "elevated", "reasons": ["1 critical finding(s)"],
+		}})},
+	)
+}

@@ -14,6 +14,7 @@ in `core/`.
 constructing the app.
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -36,6 +37,10 @@ from api import api_docs, approvals, audit, changes, compliance, compliance_temp
 from services.reconciliation import report_queue_state
 from services import worker as deployment_worker
 from services.notifications import init_notification_manager
+from services import audit_integrity
+
+_checkpoint_stop = asyncio.Event()
+_checkpoint_task = None
 
 load_dotenv()
 
@@ -49,6 +54,11 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 verify_connection()
+
+# Published development secrets, demo passwords or missing signing keys stop the
+# process here (core.startup_checks), unless explicitly allowed for development.
+from core import startup_checks  # noqa: E402
+startup_checks.enforce()
 
 
 def __getattr__(name):
@@ -157,6 +167,10 @@ async def _startup() -> None:
     report_queue_state()
     deployment_worker.start_embedded()
 
+    # Signed audit checkpoints, exported outside the database (services.audit_integrity).
+    global _checkpoint_task
+    _checkpoint_task = asyncio.create_task(audit_integrity.run_periodic_checkpoints(_checkpoint_stop))
+
     logger.info("🔌 Discovering plugins...")
     plugins.discover_plugins()
 
@@ -183,6 +197,7 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         await deployment_worker.stop_embedded()
+        _checkpoint_stop.set()
         for plugin_name in plugin_registry.list_plugins():
             plugin = plugin_registry.get_plugin(plugin_name)
             try:

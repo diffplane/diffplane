@@ -15,9 +15,84 @@ from sqlalchemy.orm import Session
 
 from plugins.base import BasePlugin
 from core import Base, get_db, require_role
+from core import policy as core_policy
 from audit_log import AuditLogger, AuditAction
 
 logger = logging.getLogger(__name__)
+
+# Commands that only read state. Anything else (up, destroy, refresh, import, ...)
+# changes infrastructure and goes through the approval gate.
+READ_ONLY_COMMANDS = {"preview"}
+
+
+def is_state_changing(command: str) -> bool:
+    return (command or "").strip().lower() not in READ_ONLY_COMMANDS
+
+
+def executor_base_url(address: str) -> str:
+    """The registered executor's address as a base URL (http:// when no scheme)."""
+    address = (address or "").strip().rstrip("/")
+    return address if address.startswith(("http://", "https://")) else f"http://{address}"
+
+
+async def authorize_state_change(db, audit, user, *, change_ref, environment,
+                                 resource_type, resource_id, details):
+    """Refuse a state-changing command unless it belongs to a change approved for
+    the targeted environment and the deployment window is open. Every refusal is
+    audited. Returns (change_id, environment)."""
+    from core.change_ref import resolve_change
+    from services.approvals import is_approved_for
+    from services.policy_gate import handle_opa_failure
+    from services.targets import change_targets
+
+    def deny(status_code, reason, change_id=None, env=None):
+        audit.log_denial(
+            actor=user.get("username"),
+            action=AuditAction.DEPLOYMENT_START,
+            reason=reason,
+            actor_role=user.get("role"),
+            resource_type=resource_type,
+            resource_id=resource_id,
+            details={**details, "change_id": change_id or change_ref, "environment": env or environment},
+        )
+        raise HTTPException(status_code=status_code, detail=reason)
+
+    command = details.get("command")
+    if not change_ref:
+        deny(400, f"'{command}' changes infrastructure and requires change_id of an approved change. "
+                  f"Deployments normally go through POST /api/changes/{{id}}/deploy.")
+    try:
+        change = resolve_change(db, change_ref)
+    except HTTPException as e:
+        deny(e.status_code, str(e.detail))
+
+    env = environment or change.environment
+    if env not in change_targets(change):
+        deny(403, f"Change {change.id} does not target environment '{env}'.", change.id, env)
+    if not await is_approved_for(db, change, env):
+        deny(403, f"Change {change.id} is not approved for '{env}'; '{command}' needs an approved change.",
+             change.id, env)
+
+    opa_client = core_policy.get_opa_client()
+    if opa_client:
+        try:
+            window = await opa_client.check_deployment_window({
+                "environment": env,
+                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "is_emergency": False
+            })
+        except Exception as e:
+            # Fail closed (503) unless OPA_FAIL_OPEN; either way it is audited.
+            handle_opa_failure("deployment window", e, audit, user, change.id,
+                               {**details, "environment": env})
+        else:
+            # A missing or non-true `allow` is a denial, not a pass.
+            if not isinstance(window, dict) or window.get("allow") is not True:
+                reasons = (window or {}).get("deny") if isinstance(window, dict) else None
+                reasons = reasons or ["Blocked by OPA deployment window policy"]
+                reason = ", ".join(reasons) if isinstance(reasons, list) else str(reasons)
+                deny(403, f"Blocked by deployment window policy: {reason}", change.id, env)
+    return change.id, env
 
 # Database Models
 class PulumiExecutor(Base):
@@ -75,9 +150,12 @@ class PulumiExecutorRequest(BaseModel):
 
 class PulumiExecutionRequest(BaseModel):
     executor_id: str
+    # Required for state-changing commands (up, destroy, refresh, ...): an approved change.
     change_id: Optional[str] = None
     command: str  # preview, up, destroy
     stack: Optional[str] = "dev"
+    # The environment being changed; defaults to the change's environment.
+    environment: Optional[str] = None
     variables: Optional[Dict] = {}
 
 
@@ -191,7 +269,7 @@ class PulumiExecutorPlugin(BasePlugin):
                 
             try:
                 async with httpx.AsyncClient(timeout=5.0) as client:
-                    response = await client.get(f"http://{executor.address}/health")
+                    response = await client.get(f"{executor_base_url(executor.address)}/health")
                     if response.status_code == 200:
                         executor.status = "active"
                         executor.last_seen_at = datetime.utcnow()
@@ -223,36 +301,58 @@ class PulumiExecutorPlugin(BasePlugin):
             if not executor:
                 raise HTTPException(status_code=404, detail=f"Executor {request.executor_id} not found")
                 
-            # Create execution record
+            command = (request.command or "").strip()
+            state_changing = is_state_changing(command)
+            change_id, environment = request.change_id, request.environment
+            if state_changing:
+                change_id, environment = await authorize_state_change(
+                    db, audit, user,
+                    change_ref=request.change_id,
+                    environment=request.environment,
+                    resource_type="pulumi_executor",
+                    resource_id=request.executor_id,
+                    details={"command": command, "stack": request.stack},
+                )
+
+            # Create execution record (variable values are never stored: they may
+            # hold secrets)
             import uuid
             execution_id = str(uuid.uuid4())
             execution = PulumiExecution(
                 execution_id=execution_id,
                 executor_id=request.executor_id,
-                change_id=request.change_id,
-                command=request.command,
+                change_id=change_id,
+                command=command,
                 stack=request.stack,
-                status="running"
+                status="running",
+                execution_metadata={
+                    "variable_names": sorted((request.variables or {}).keys()),
+                    "triggered_by": user.get("username"),
+                    "environment": environment,
+                    "state_changing": state_changing,
+                }
             )
             db.add(execution)
             db.commit()
             db.refresh(execution)
-            
+
             audit.log_success(
                 actor=user.get("username"),
-                action=AuditAction.DEPLOYMENT_START,
+                action=AuditAction.DEPLOYMENT_START if state_changing else "pulumi.execute",
                 actor_role=user.get("role"),
                 resource_type="pulumi_execution",
                 resource_id=execution_id,
-                details={"executor_id": request.executor_id, "command": request.command, "stack": request.stack}
+                details={"executor_id": request.executor_id, "command": command, "stack": request.stack,
+                         "change_id": change_id, "environment": environment,
+                         "triggered_by": user.get("username")}
             )
-            
+
             # Execute HTTP call to the Pulumi executor node
             try:
                 async with httpx.AsyncClient(timeout=30.0) as client:
-                    url = f"http://{executor.address}/execute"
+                    url = f"{executor_base_url(executor.address)}/execute"
                     payload = {
-                        "command": request.command,
+                        "command": command,
                         "stack": request.stack,
                         "variables": request.variables or {}
                     }

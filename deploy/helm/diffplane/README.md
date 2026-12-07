@@ -5,21 +5,43 @@ The chart installs the image published by each release,
 `image.tag` to use your own build.
 
 ```bash
-# ATTESTATION_SIGNING_KEY: generate with scripts/generate_signing_key.py
+# Two database roles: the schema owner runs migrations; the application connects as
+# an unprivileged role that cannot rewrite approvals or the audit log. Neither should
+# be a Postgres superuser.
+kubectl create secret generic diffplane-migrations \
+  --from-literal=MIGRATION_DATABASE_URL='postgresql://diffplane_owner:…@postgres:5432/diffplane' \
+  --from-literal=DIFFPLANE_APP_DB_PASSWORD='…'      # migrate.py creates/updates diffplane_app
+
+# ATTESTATION_SIGNING_KEY / GOVERNANCE_SIGNING_KEY: scripts/generate_signing_key.py
+#   (or SIGNER_BACKEND=vault-transit with VAULT_TRANSIT_TOKEN, so the key stays in Vault)
 # BASIC_AUTH_USERS: hash each password with scripts/hash_password.py
 kubectl create secret generic diffplane-secrets \
-  --from-literal=DATABASE_URL='postgresql://diffplane:…@postgres:5432/diffplane' \
+  --from-literal=DATABASE_URL='postgresql://diffplane_app:…@postgres:5432/diffplane' \
   --from-literal=SESSION_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
   --from-literal=LEDGER_HMAC_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
   --from-literal=ATTESTATION_SIGNING_KEY='…' \
+  --from-literal=GOVERNANCE_SIGNING_KEY='…' \
+  --from-literal=OPA_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
   --from-literal=BASIC_AUTH_USERS='admin:scrypt.…:admin'
 
 helm install diffplane deploy/helm/diffplane \
   --set existingSecret=diffplane-secrets \
-  --set config.OPA_SERVER=http://opa:8181
+  --set migrations.existingSecret=diffplane-migrations \
+  --set config.OPA_SERVER=http://opa:8181 \
+  --set config.AUDIT_ANCHOR_URL=https://collector.example/diffplane-checkpoints
 ```
 
-`SESSION_SECRET` and `DATABASE_URL` are required; the application exits without them.
+The application refuses to start without `SESSION_SECRET`, `DATABASE_URL`,
+`LEDGER_HMAC_KEY` and a governance signing key, and with any published development
+value or demo password (`core/startup_checks.py`).
+
+**Why two roles.** Approval decisions, the audit log and its checkpoints,
+attestations and signed release notes are append-only: a trigger refuses `UPDATE`,
+`DELETE` and `TRUNCATE`. The trigger only holds if the application cannot disable it,
+which means the application must not own the tables. `migrations.existingSecret` is
+read by the migration Job alone; app pods never receive the owner's credentials.
+Without it the Job migrates as `DATABASE_URL` and the database-level guarantee does
+not hold. See [TAMPER_EVIDENT_LEDGER.md](../../../docs/TAMPER_EVIDENT_LEDGER.md).
 
 ---
 
@@ -105,6 +127,8 @@ The chart fails to render, rather than deploying something that misbehaves:
 | `RUN_EMBEDDED_WORKER=false` without `worker.enabled` | no pod would run deployments |
 | `CORS_ALLOW_ORIGINS: "*"` | wildcard origins cannot be combined with cookie auth; the app rejects it at startup anyway |
 | No `existingSecret` and no `secrets` | the application cannot start without `SESSION_SECRET` and `DATABASE_URL` |
+| `config.DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS: "true"` | it lets the app start with published development secrets and demo passwords |
+| `config.POLICY_IMPORT_ENABLED: "true"` | one admin could rewrite approval and deployment-window policies through the API, effective at once; manage `policies/` in version control |
 
 ---
 
@@ -118,7 +142,9 @@ environment: register them as backends through the `secrets_manager` plugin's AP
 Also absent: HorizontalPodAutoscaler — the queue makes it safe, but a useful metric
 for it is deployment queue depth rather than CPU, so it is left to you. NetworkPolicy
 is worth adding for your environment; the useful rules depend on where Postgres, OPA
-and Vault sit.
+and Vault sit. At minimum, only Diffplane should reach OPA, Receptor and the Terraform
+executor: each can change what gets deployed. OPA and the executor also require a
+token (`OPA_TOKEN`, `TERRAFORM_EXECUTOR_TOKEN`).
 
 ---
 

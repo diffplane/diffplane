@@ -14,8 +14,13 @@ RUN dnf upgrade -y && \
     dnf install -y python3.14 sudo && \
     dnf clean all
 
-# Grant passwordless sudo to receptor user
-RUN echo "receptor ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/receptor
+# Passwordless sudo for the receptor user makes every job root on the node, so it
+# is off unless asked for. The local demo stack turns it on (docker-compose.yml)
+# because examples/ansible/deploy-change.yml uses `become` against the node itself.
+ARG RECEPTOR_SUDO=false
+RUN if [ "$RECEPTOR_SUDO" = "true" ]; then \
+        echo "receptor ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/receptor; \
+    fi
 
 # Ansible and ansible-runner, pinned, in their own virtualenv on Python 3.14.
 # Current Ansible needs Python 3.13 or later; installed for the system Python 3.9

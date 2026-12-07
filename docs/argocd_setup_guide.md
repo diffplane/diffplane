@@ -69,7 +69,8 @@ If you have an existing ArgoCD installation:
        ARGOCD_SERVER: https://argocd.yourcompany.com
        ARGOCD_ADMIN_PASSWORD: your-secure-password
        ARGOCD_USERNAME: admin
-       ARGOCD_INSECURE: "false"
+       # TLS is verified by default; for a private CA:
+       # ARGOCD_CA_BUNDLE: /etc/ssl/certs/argocd-ca.pem
    ```
 
 2. **Restart Diffplane:**
@@ -161,6 +162,18 @@ ansible-playbook -i examples/ansible/inventory/hosts \
 └─────────┘
 ```
 
+## Configuration
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `ARGOCD_SERVER` | `http://argocd-server:8080` | Server URL. A bare `host:port` is treated as `https://`; write `http://` explicitly for a plain-HTTP server |
+| `ARGOCD_ADMIN_PASSWORD` | *(none)* | Required. There is no built-in default any more (it used to fall back to `admin123`); without it the plugin reports `unconfigured` and its routes answer `503` |
+| `ARGOCD_USERNAME` | `admin` | Account used to log in |
+| `ARGOCD_VERIFY_TLS` | `true` | Verify the server's TLS certificate. Verification used to be off by default |
+| `ARGOCD_INSECURE` | `false` | Deprecated inverse alias of `ARGOCD_VERIFY_TLS` (`true` disables verification); `ARGOCD_VERIFY_TLS` wins when both are set |
+| `ARGOCD_CA_BUNDLE` | unset | CA file to verify the server's certificate against |
+| `ARGOCD_ALLOW_DIRECT_SYNC` | `false` | Break-glass: let **admins** run a real sync through the plugin API (audited) |
+
 ## API Endpoints
 
 | Endpoint | Method | Description | Role Required |
@@ -169,11 +182,25 @@ ansible-playbook -i examples/ansible/inventory/hosts \
 | `/api/plugins/argocd/applications` | GET | List applications | viewer |
 | `/api/plugins/argocd/applications/{name}` | GET | Get application details | viewer |
 | `/api/plugins/argocd/applications/{name}/status` | GET | Get sync status | viewer |
-| `/api/plugins/argocd/applications/{name}/sync` | POST | Trigger sync | editor |
+| `/api/plugins/argocd/applications/{name}/sync` | POST | Dry-run sync (`dry_run=true`); real syncs are refused, see below | editor |
 | `/api/plugins/argocd/applications` | POST | Create application | admin |
 | `/api/plugins/argocd/applications/{name}` | DELETE | Delete application | admin |
 | `/api/plugins/argocd/repositories` | GET | List repositories | viewer |
 | `/api/plugins/argocd/repositories` | POST | Register repository | admin |
+
+### Syncs go through the change flow
+
+A real (non-dry-run) sync deploys, so it must go through an approved change:
+`POST /api/changes/{id}/deploy` with a repository whose deploy executor is `argocd`.
+`POST /api/plugins/argocd/applications/{name}/sync` therefore only accepts
+`dry_run=true`; any other call is refused with `403` and recorded in the audit log.
+Previously any editor could sync directly, bypassing the two-approver rule.
+
+For emergencies, `ARGOCD_ALLOW_DIRECT_SYNC=true` lets an **admin** sync directly. Each
+such sync is audited as a break-glass action (`details.break_glass: true`).
+
+Sync (allowed or refused), application create/delete and repository registration
+are all written to the audit log. Repository credentials are never logged.
 
 ## Next Steps
 
@@ -210,9 +237,11 @@ ansible-playbook -i examples/ansible/inventory/hosts \
 **Error:** `ArgoCD client initialization failed`
 
 **Solution:** 
-1. Check ARGOCD_SERVER environment variable
-2. Verify ArgoCD is accessible: `curl http://argocd-server:8080/healthz`
-3. Check firewall/network settings
+1. Check ARGOCD_SERVER environment variable (a bare `host:port` now means `https://`)
+2. Check ARGOCD_ADMIN_PASSWORD is set (the plugin reports `unconfigured` otherwise)
+3. Verify ArgoCD is accessible: `curl http://argocd-server:8080/healthz`
+4. For certificate errors, set `ARGOCD_CA_BUNDLE`; `ARGOCD_VERIFY_TLS=false` only for local testing
+5. Check firewall/network settings
 
 ### Receptor Connection Failed
 

@@ -18,6 +18,47 @@ import httpx
 logger = logging.getLogger(__name__)
 
 
+def secrets_tls_verify():
+    """httpx `verify` for secret backends reached over HTTP (Vault): on by default.
+
+    SECRETS_VERIFY_TLS=false disables verification; SECRETS_CA_BUNDLE names a CA
+    file to verify against (for a private CA).
+    """
+    if os.getenv("SECRETS_VERIFY_TLS", "true").strip().lower() in ("false", "0", "no", "off"):
+        return False
+    ca_bundle = os.getenv("SECRETS_CA_BUNDLE", "").strip()
+    return ca_bundle or True
+
+
+def vault_secret_path(secret_path: str, allow_empty: bool = False) -> str:
+    """A secret path safe to put into a Vault API URL.
+
+    Refuses `..`/`.` segments, a leading `/`, empty segments (`a//b`) and URL
+    metacharacters, so a caller cannot step out of the mount (e.g. to
+    sys/ or another mount) or reshape the request. A single trailing `/` is
+    accepted when listing a folder.
+    """
+    if secret_path is None:
+        secret_path = ""
+    if not isinstance(secret_path, str):
+        raise ValueError("Secret path must be a string")
+    if secret_path == "":
+        if allow_empty:
+            return ""
+        raise ValueError("Secret path must not be empty")
+    if secret_path.startswith("/"):
+        raise ValueError("Secret path must not start with '/'")
+    if any(c in secret_path for c in "?#%\\") or any(ord(c) < 32 for c in secret_path):
+        raise ValueError("Secret path contains characters that are not allowed")
+    path = secret_path[:-1] if allow_empty and secret_path.endswith("/") else secret_path
+    segments = path.split("/")
+    if any(seg == "" for seg in segments):
+        raise ValueError("Secret path must not contain empty segments")
+    if any(seg in ("..", ".") for seg in segments):
+        raise ValueError("Secret path must not contain '.' or '..' segments")
+    return secret_path
+
+
 class SecretManagerClient(ABC):
     """Base class for secret manager clients"""
     
@@ -105,10 +146,10 @@ class VaultClient(SecretManagerClient):
             data["data"]["metadata"] = metadata
         
         # Write to Vault (KV v2)
-        path = secret_path.lstrip('/')
+        path = vault_secret_path(secret_path)
         url = f"{self.vault_addr}/v1/{self.mount_point}/data/{path}"
         
-        async with httpx.AsyncClient(verify=False) as client:
+        async with httpx.AsyncClient(verify=secrets_tls_verify()) as client:
             response = await client.post(
                 url,
                 headers=self.headers,
@@ -131,11 +172,11 @@ class VaultClient(SecretManagerClient):
     
     async def secret_exists(self, secret_path: str) -> bool:
         """Check if secret exists"""
-        path = secret_path.lstrip('/')
+        path = vault_secret_path(secret_path)
         url = f"{self.vault_addr}/v1/{self.mount_point}/metadata/{path}"
         
         try:
-            async with httpx.AsyncClient(verify=False) as client:
+            async with httpx.AsyncClient(verify=secrets_tls_verify()) as client:
                 response = await client.get(
                     url,
                     headers=self.headers,
@@ -148,11 +189,11 @@ class VaultClient(SecretManagerClient):
     
     async def list_secrets(self, path_prefix: str = "") -> List[str]:
         """List secrets at a path"""
-        path = path_prefix.lstrip('/')
+        path = vault_secret_path(path_prefix, allow_empty=True)
         url = f"{self.vault_addr}/v1/{self.mount_point}/metadata/{path}"
         
         try:
-            async with httpx.AsyncClient(verify=False) as client:
+            async with httpx.AsyncClient(verify=secrets_tls_verify()) as client:
                 response = await client.request(
                     "LIST",
                     url,
@@ -168,11 +209,11 @@ class VaultClient(SecretManagerClient):
     
     async def delete_secret(self, secret_path: str) -> bool:
         """Delete a secret"""
-        path = secret_path.lstrip('/')
+        path = vault_secret_path(secret_path)
         url = f"{self.vault_addr}/v1/{self.mount_point}/metadata/{path}"
         
         try:
-            async with httpx.AsyncClient(verify=False) as client:
+            async with httpx.AsyncClient(verify=secrets_tls_verify()) as client:
                 response = await client.delete(
                     url,
                     headers=self.headers,

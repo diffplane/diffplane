@@ -17,6 +17,49 @@ from core import get_db, require_role
 
 logger = logging.getLogger(__name__)
 
+
+def _env_bool(name: str) -> Optional[bool]:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return None
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def argocd_tls_verify():
+    """httpx `verify` for ArgoCD: on by default.
+
+    ARGOCD_VERIFY_TLS=false turns verification off; ARGOCD_INSECURE=true is kept as
+    its inverse alias (ARGOCD_VERIFY_TLS wins when both are set). ARGOCD_CA_BUNDLE
+    names a CA file to verify against (for a private CA).
+    """
+    verify = _env_bool("ARGOCD_VERIFY_TLS")
+    if verify is None:
+        insecure = _env_bool("ARGOCD_INSECURE")
+        verify = not insecure if insecure is not None else True
+    if not verify:
+        return False
+    ca_bundle = os.getenv("ARGOCD_CA_BUNDLE", "").strip()
+    return ca_bundle or True
+
+
+def direct_sync_allowed() -> bool:
+    """Break-glass: real syncs outside the change deployment flow (admins only)."""
+    return _env_bool("ARGOCD_ALLOW_DIRECT_SYNC") is True
+
+
+def _audit(db, user, action, resource_id, details, status="success", reason=None):
+    """Write an audit record; refusals use log_denial, failures log_failure."""
+    from audit_log import AuditLogger
+    audit = AuditLogger(db)
+    common = dict(actor=user.get("username"), action=action, actor_role=user.get("role"),
+                  resource_type="argocd_application", resource_id=resource_id, details=dict(details))
+    if status == "denied":
+        audit.log_denial(reason=reason, **common)
+    elif status == "failure":
+        audit.log_failure(error=reason, **common)
+    else:
+        audit.log_success(**common)
+
 # ArgoCD Client
 class ArgoCDClient:
     """Client for interacting with ArgoCD API"""
@@ -26,19 +69,24 @@ class ArgoCDClient:
         server_url: str,
         admin_password: str,
         username: str = "admin",
-        insecure: bool = True
+        insecure: bool = False,
+        verify=None
     ):
-        """Initialize ArgoCD client"""
-        # Accept a bare host:port as well as a full URL. docker-compose supplies
-        # ARGOCD_SERVER without a scheme, which made every request fail with
-        # "Request URL is missing an 'http://' or 'https://' protocol".
+        """Initialize ArgoCD client.
+
+        `verify` is the httpx verify setting (True, False or a CA bundle path); when
+        omitted it is `not insecure`. TLS verification is on by default.
+        """
+        # Accept a bare host:port as well as a full URL. A bare host is assumed to
+        # be HTTPS; give an explicit http:// URL for a plain-HTTP server.
         server_url = server_url.rstrip('/')
         if not server_url.startswith(("http://", "https://")):
-            server_url = f"{'http' if insecure else 'https'}://{server_url}"
+            server_url = f"https://{server_url}"
         self.server_url = server_url
         self.username = username
         self.admin_password = admin_password
-        self.insecure = insecure
+        self.verify = (not insecure) if verify is None else verify
+        self.insecure = self.verify is False
         self.token: Optional[str] = None
         self.token_expires_at: Optional[datetime] = None
         
@@ -54,7 +102,7 @@ class ArgoCDClient:
     async def _login(self):
         """Authenticate with ArgoCD and get a token"""
         try:
-            async with httpx.AsyncClient(verify=not self.insecure) as client:
+            async with httpx.AsyncClient(verify=self.verify) as client:
                 response = await client.post(
                     f"{self.server_url}/api/v1/session",
                     json={
@@ -94,7 +142,7 @@ class ArgoCDClient:
         url = f"{self.server_url}{path}"
         
         try:
-            async with httpx.AsyncClient(verify=not self.insecure, timeout=30.0) as client:
+            async with httpx.AsyncClient(verify=self.verify, timeout=30.0) as client:
                 response = await client.request(
                     method=method,
                     url=url,
@@ -271,7 +319,7 @@ class ArgoCDClient:
     async def health_check(self) -> Dict:
         """Check ArgoCD server health"""
         try:
-            async with httpx.AsyncClient(verify=not self.insecure, timeout=10.0) as client:
+            async with httpx.AsyncClient(verify=self.verify, timeout=10.0) as client:
                 response = await client.get(f"{self.server_url}/healthz")
                 return {
                     "healthy": response.status_code == 200,
@@ -300,34 +348,46 @@ class ArgoCDPlugin(BasePlugin):
         """Setup ArgoCD plugin"""
         # Get ArgoCD configuration from environment
         self.server_url = os.getenv("ARGOCD_SERVER", "http://argocd-server:8080")
-        admin_password = os.getenv("ARGOCD_ADMIN_PASSWORD", "admin123")
+        # No default password: without one the plugin stays unconfigured (routes
+        # answer 503, health reports unconfigured) rather than trying admin123.
+        admin_password = os.getenv("ARGOCD_ADMIN_PASSWORD", "")
         username = os.getenv("ARGOCD_USERNAME", "admin")
-        insecure = os.getenv("ARGOCD_INSECURE", "true").lower() == "true"
-        
-        # Initialize ArgoCD client
-        self.argocd_client = ArgoCDClient(
-            server_url=self.server_url,
-            admin_password=admin_password,
-            username=username,
-            insecure=insecure
-        )
-        
-        # Use the client's normalised URL so health checks and reporting agree with
-        # what requests actually target.
-        self.server_url = self.argocd_client.server_url
-        logger.info(f"ArgoCD plugin initialized (server: {self.server_url})")
+        self.verify = argocd_tls_verify()
+
+        if not admin_password:
+            self.argocd_client = None
+            logger.warning("ArgoCD plugin unconfigured: ARGOCD_ADMIN_PASSWORD is not set")
+        else:
+            self.argocd_client = ArgoCDClient(
+                server_url=self.server_url,
+                admin_password=admin_password,
+                username=username,
+                verify=self.verify
+            )
+            # Use the client's normalised URL so health checks and reporting agree
+            # with what requests actually target.
+            self.server_url = self.argocd_client.server_url
+            if self.verify is False:
+                logger.warning("ArgoCD TLS verification is disabled (ARGOCD_VERIFY_TLS=false / ARGOCD_INSECURE=true)")
+            logger.info(f"ArgoCD plugin initialized (server: {self.server_url})")
         
         # Setup API routes
         self._setup_routes()
     
+    def _client(self) -> "ArgoCDClient":
+        if self.argocd_client is None:
+            raise HTTPException(status_code=503, detail="ArgoCD is not configured (ARGOCD_ADMIN_PASSWORD is not set)")
+        return self.argocd_client
+
     def _setup_routes(self):
         """Setup API routes for ArgoCD"""
         
         @self.router.get("/health")
         async def argocd_health(user = Depends(require_role("viewer"))):
             """Check ArgoCD server health"""
+            client = self._client()
             try:
-                health = await self.argocd_client.health_check()
+                health = await client.health_check()
                 return health
             except Exception as e:
                 logger.error(f"ArgoCD health check failed: {e}")
@@ -339,8 +399,9 @@ class ArgoCDPlugin(BasePlugin):
             user = Depends(require_role("viewer"))
         ):
             """List all ArgoCD applications"""
+            client = self._client()
             try:
-                apps = await self.argocd_client.list_applications(project=project)
+                apps = await client.list_applications(project=project)
                 return {"applications": apps}
             except Exception as e:
                 logger.error(f"Error listing applications: {e}")
@@ -352,8 +413,9 @@ class ArgoCDPlugin(BasePlugin):
             user = Depends(require_role("viewer"))
         ):
             """Get details of a specific ArgoCD application"""
+            client = self._client()
             try:
-                app = await self.argocd_client.get_application(app_name)
+                app = await client.get_application(app_name)
                 if not app:
                     raise HTTPException(status_code=404, detail="Application not found")
                 return app
@@ -369,8 +431,9 @@ class ArgoCDPlugin(BasePlugin):
             user = Depends(require_role("viewer"))
         ):
             """Get sync and health status of an ArgoCD application"""
+            client = self._client()
             try:
-                status = await self.argocd_client.get_application_status(app_name)
+                status = await client.get_application_status(app_name)
                 return status
             except Exception as e:
                 logger.error(f"Error getting application status: {e}")
@@ -382,8 +445,9 @@ class ArgoCDPlugin(BasePlugin):
             user = Depends(require_role("viewer"))
         ):
             """Get deployment history for an ArgoCD application"""
+            client = self._client()
             try:
-                history = await self.argocd_client.get_application_history(app_name)
+                history = await client.get_application_history(app_name)
                 return {"history": history}
             except Exception as e:
                 logger.error(f"Error getting application history: {e}")
@@ -395,20 +459,45 @@ class ArgoCDPlugin(BasePlugin):
             revision: Optional[str] = None,
             prune: bool = False,
             dry_run: bool = False,
+            db = Depends(get_db),
             user = Depends(require_role("editor"))
         ):
-            """Trigger a sync for an ArgoCD application"""
+            """Trigger a sync for an ArgoCD application.
+
+            A dry run is open to editors. A real sync deploys, so it goes through the
+            change deployment flow (POST /api/changes/{id}/deploy), which enforces
+            approval. ARGOCD_ALLOW_DIRECT_SYNC=true permits a direct sync by an admin
+            as an audited break-glass action.
+            """
+            from audit_log import AuditAction
+            details = {"revision": revision, "prune": prune, "dry_run": dry_run}
+            if not dry_run:
+                if not direct_sync_allowed():
+                    reason = ("A real ArgoCD sync deploys without an approved change. Deploy through "
+                              "the change deployment flow: POST /api/changes/{id}/deploy. "
+                              "(Only dry_run=true syncs are allowed here.)")
+                    _audit(db, user, AuditAction.ARGOCD_SYNC, app_name, details, "denied", reason)
+                    raise HTTPException(status_code=403, detail=reason)
+                if user.get("role") != "admin":
+                    reason = "Direct ArgoCD sync (ARGOCD_ALLOW_DIRECT_SYNC) is break-glass and requires an admin."
+                    _audit(db, user, AuditAction.ARGOCD_SYNC, app_name, details, "denied", reason)
+                    raise HTTPException(status_code=403, detail=reason)
+                details["break_glass"] = True
+                logger.warning(f"Break-glass direct ArgoCD sync of {app_name} by {user.get('username')}")
+            client = self._client()
             try:
-                result = await self.argocd_client.sync_application(
+                result = await client.sync_application(
                     name=app_name,
                     revision=revision,
                     prune=prune,
                     dry_run=dry_run
                 )
-                return result
             except Exception as e:
                 logger.error(f"Error syncing application: {e}")
+                _audit(db, user, AuditAction.ARGOCD_SYNC, app_name, details, "failure", str(e))
                 raise HTTPException(status_code=500, detail=str(e))
+            _audit(db, user, AuditAction.ARGOCD_SYNC, app_name, details)
+            return result
         
         @self.router.post("/applications")
         async def create_application(
@@ -420,11 +509,17 @@ class ArgoCDPlugin(BasePlugin):
             project: str = "default",
             auto_sync: bool = False,
             revision: str = "HEAD",
+            db = Depends(get_db),
             user = Depends(require_role("admin"))
         ):
             """Create a new ArgoCD application"""
+            from audit_log import AuditAction
+            details = {"repo_url": repo_url, "path": path, "project": project, "revision": revision,
+                       "destination_server": destination_server,
+                       "destination_namespace": destination_namespace, "auto_sync": auto_sync}
+            client = self._client()
             try:
-                result = await self.argocd_client.create_application(
+                result = await client.create_application(
                     name=name,
                     repo_url=repo_url,
                     path=path,
@@ -434,30 +529,39 @@ class ArgoCDPlugin(BasePlugin):
                     auto_sync=auto_sync,
                     revision=revision
                 )
-                return result
             except Exception as e:
                 logger.error(f"Error creating application: {e}")
+                _audit(db, user, AuditAction.ARGOCD_APP_CREATE, name, details, "failure", str(e))
                 raise HTTPException(status_code=500, detail=str(e))
+            _audit(db, user, AuditAction.ARGOCD_APP_CREATE, name, details)
+            return result
         
         @self.router.delete("/applications/{app_name}")
         async def delete_application(
             app_name: str,
             cascade: bool = True,
+            db = Depends(get_db),
             user = Depends(require_role("admin"))
         ):
             """Delete an ArgoCD application"""
+            from audit_log import AuditAction
+            details = {"cascade": cascade}
+            client = self._client()
             try:
-                result = await self.argocd_client.delete_application(app_name, cascade=cascade)
-                return result
+                result = await client.delete_application(app_name, cascade=cascade)
             except Exception as e:
                 logger.error(f"Error deleting application: {e}")
+                _audit(db, user, AuditAction.ARGOCD_APP_DELETE, app_name, details, "failure", str(e))
                 raise HTTPException(status_code=500, detail=str(e))
+            _audit(db, user, AuditAction.ARGOCD_APP_DELETE, app_name, details)
+            return result
         
         @self.router.get("/repositories")
         async def list_repositories(user = Depends(require_role("viewer"))):
             """List all registered ArgoCD repositories"""
+            client = self._client()
             try:
-                repos = await self.argocd_client.list_repositories()
+                repos = await client.list_repositories()
                 return {"repositories": repos}
             except Exception as e:
                 logger.error(f"Error listing repositories: {e}")
@@ -470,21 +574,34 @@ class ArgoCDPlugin(BasePlugin):
             password: Optional[str] = None,
             ssh_private_key: Optional[str] = None,
             insecure: bool = False,
+            db = Depends(get_db),
             user = Depends(require_role("admin"))
         ):
             """Register a new repository with ArgoCD"""
+            from audit_log import AuditLogger
+            # Credentials are never written to the audit log, only whether they were given.
+            details = {"repo_url": repo_url, "insecure": insecure, "username": username,
+                       "password_supplied": bool(password), "ssh_key_supplied": bool(ssh_private_key)}
+            audit = AuditLogger(db)
+            client = self._client()
             try:
-                result = await self.argocd_client.create_repository(
+                result = await client.create_repository(
                     repo_url=repo_url,
                     username=username,
                     password=password,
                     ssh_private_key=ssh_private_key,
                     insecure=insecure
                 )
-                return result
             except Exception as e:
                 logger.error(f"Error creating repository: {e}")
+                audit.log_failure(actor=user.get("username"), action="argocd.repository.create", error=str(e),
+                                  actor_role=user.get("role"), resource_type="argocd_repository",
+                                  resource_id=repo_url, details=dict(details))
                 raise HTTPException(status_code=500, detail=str(e))
+            audit.log_success(actor=user.get("username"), action="argocd.repository.create",
+                              actor_role=user.get("role"), resource_type="argocd_repository",
+                              resource_id=repo_url, details=details)
+            return result
     
     def get_argocd_client(self) -> ArgoCDClient:
         """Get the ArgoCD client instance"""
@@ -499,8 +616,10 @@ class ArgoCDPlugin(BasePlugin):
         import httpx
 
         base = {"name": self.name, "server_url": self.server_url}
+        if self.argocd_client is None:
+            return {**base, "status": "unconfigured", "error": "ARGOCD_ADMIN_PASSWORD is not set"}
         try:
-            with httpx.Client(verify=False, timeout=5.0) as client:
+            with httpx.Client(verify=self.argocd_client.verify, timeout=5.0) as client:
                 response = client.get(f"{self.server_url}/healthz")
             if response.status_code == 200:
                 return {**base, "status": "healthy"}

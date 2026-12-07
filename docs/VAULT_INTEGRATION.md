@@ -86,6 +86,12 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
 
 ### 6. Rotate a Secret
 
+Rotation needs the **admin** role and writes a server-generated value (a supplied
+`new_value` is refused unless `SECRETS_ALLOW_SUPPLIED_VALUES=true`). The secret path
+may not start with `/` or contain `..`, `.` or empty segments; such paths are refused
+with `400` before any request reaches Vault, so a caller cannot address another mount
+or `sys/` endpoints.
+
 ```bash
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
   -H "Content-Type: application/json" \
@@ -172,6 +178,11 @@ These environment variables allow Diffplane to:
 - Automatically connect to the Vault instance
 - Use the dev root token for authentication
 - Access secrets in the `secret/` mount point
+
+**TLS:** the secrets manager verifies Vault's certificate by default (it used to
+skip verification). For a Vault with a private CA set `SECRETS_CA_BUNDLE=/path/to/ca.pem`;
+`SECRETS_VERIFY_TLS=false` turns verification off and should only be used against a
+local dev server. The dev stack above uses plain `http://`, which is unaffected.
 
 ## Access Points
 

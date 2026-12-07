@@ -9,7 +9,10 @@ gets a higher risk score and needs more approvals (3 instead of 2, set in
 policies/change_approval.rego). Deploying it stays possible once approved.
 
 Findings can be mitigated (false positive, compensating control, accepted risk):
-proposed by an editor, decided by a security approver who is not the proposer.
+proposed by an editor, decided by a security approver who is neither the proposer
+nor an author of a change carrying the finding. Every mitigation expires, and one
+decided on a milder view of a finding (lower severity, no KEV/exploit) stops
+covering it when it is seen worse.
 Each severity has a grace period to fix findings in; overdue findings elevate the
 level (mitigations.py).
 
@@ -49,7 +52,8 @@ class MitigationProposal(BaseModel):
     fingerprint: str
     kind: str = Field(description="false_positive | compensating_control | accepted_risk")
     reason: str
-    expires_in_days: Optional[int] = Field(None, description="Required for compensating_control and accepted_risk")
+    expires_in_days: Optional[int] = Field(None, description="Required for compensating_control and accepted_risk; "
+                                                             "false_positive defaults to SECURITY_FALSE_POSITIVE_DAYS")
 
 
 class MitigationDecision(BaseModel):
@@ -283,8 +287,11 @@ class SecurityScanPlugin(BasePlugin):
         @router.post("/mitigations/{mitigation_id}/approve")
         async def approve_mitigation(mitigation_id: int, body: MitigationDecision = Body(MitigationDecision()),
                                      db=Depends(get_db), user=Depends(require_role("viewer"))):
-            """Security approvers only, and not the proposer. The finding stops counting
-            in every commit of the repository until the mitigation expires or is revoked."""
+            """Security approvers only; not the proposer, nor an author of a change that
+            carries the finding. Refused (400) if the finding is now seen worse than the
+            mitigation records; it is updated to show that and can be decided again. The
+            finding stops counting in every commit of the repository until the mitigation
+            expires or is revoked, or the finding is seen worse."""
             return await decide_mitigation(db, user, mitigation_id, True, body.comment)
 
         @router.post("/mitigations/{mitigation_id}/reject")
@@ -361,7 +368,8 @@ class SecurityScanPlugin(BasePlugin):
         async def policy(user=Depends(require_role("viewer"))):
             """Grace periods per severity and how long a mitigation may last."""
             return {"grace_days": mitigations.grace_days(), "mitigation_kinds": mitigations.KINDS,
-                    "must_expire": sorted(mitigations.MUST_EXPIRE), "mitigation_max_days": mitigations.max_days()}
+                    "must_expire": sorted(mitigations.MUST_EXPIRE), "mitigation_max_days": mitigations.max_days(),
+                    "false_positive_days": mitigations.false_positive_days()}
 
         @router.get("/changes/{change_id}/sbom")
         async def change_sbom(change_id: str, db=Depends(get_db), user=Depends(require_role("viewer"))):
@@ -389,9 +397,18 @@ class SecurityScanPlugin(BasePlugin):
             """Add a report for a commit of a repository, from any tool Diffplane reads
             (SARIF, GitLab, Trivy, Veracode Pipeline Scan, Snyk, Checkov, Semgrep, Grype,
             Gitleaks, CycloneDX, SPDX), without knowing which change it belongs to: a CI
-            job posts what it has. Changes on that commit are re-evaluated."""
+            job posts what it has. The commit must be the current commit of a change
+            (404 otherwise); the uploader is recorded with the results. Uploads only
+            ever add findings. Changes on that commit are re-evaluated."""
             if not project_id or not re.fullmatch(r"[0-9a-f]{7,64}", commit or ""):
                 raise HTTPException(status_code=400, detail="project_id and a commit SHA are required")
+            targets = []
+            for change in db.query(Change):
+                target = sync.change_commit_ref(change)
+                if target and target["project_id"] == project_id and target["commit"] == commit:
+                    targets.append(change)
+            if not targets:
+                raise HTTPException(status_code=404, detail="No change is at this commit of this project")
             if len(json.dumps(report)) > MAX_UPLOAD_BYTES:
                 raise HTTPException(status_code=413, detail="Report too large")
             parsed = parse_report(name, report)
@@ -402,9 +419,8 @@ class SecurityScanPlugin(BasePlugin):
                                      report_name=name, created_by=user["username"])
                      for tool, version, findings, packages in parsed]
             changed = []
-            for change in db.query(Change).filter(Change.status.in_(("pending_review", "approved", "ready"))):
-                target = sync.change_commit_ref(change)
-                if target and target["project_id"] == project_id and target["commit"] == commit:
+            for change in targets:
+                if change.status in ("pending_review", "approved", "ready"):
                     status = await sync.reconcile_change(db, change)
                     if status:
                         changed.append({"change": change.id, "status": status})

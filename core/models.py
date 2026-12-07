@@ -54,11 +54,18 @@ def _author_is_fixed(target, value, oldvalue, initiator):
 class ChangeApproval(Base):
     """A single approve/reject decision on a change.
 
-    Four-eyes is counted from distinct rows here rather than tracked as a number on
+    Four-eyes is counted from distinct people here rather than tracked as a number on
     the change, so the audit question "who approved this, and when" is answerable
-    directly. UNIQUE (change_id, approver, environment) is enforced in the database, so
-    one person cannot supply two of the approvals a target requires even under
-    concurrency.
+    directly.
+
+    Append-only: a person who changes their mind adds a row, and their newest row per
+    target is the one in force (services.approvals.latest_per_person). Counting is by
+    distinct approver, so one person still supplies at most one approval. The
+    database refuses UPDATE and DELETE on this table (migration 0018).
+
+    Each row is bound to the change's subject (what was reviewed) and signed by the
+    governance key (core.signer); rows that are unsigned, carry a forged signature or
+    were made on an earlier subject are not counted.
     """
 
     __tablename__ = "change_approvals"
@@ -78,10 +85,10 @@ class ChangeApproval(Base):
     environment = Column(String, nullable=False)
     comment = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
-
-    __table_args__ = (
-        UniqueConstraint("change_id", "approver", "environment", name="uq_change_approvals_change_approver_env"),
-    )
+    # sha256 of the change's subject when the decision was made (services.approvals).
+    subject_hash = Column(String(64), nullable=True)
+    # Ed25519 signature over services.approvals.decision_record(row) (core.signer).
+    signature = Column(Text, nullable=True)
 
 
 class Plan(Base):
@@ -145,6 +152,12 @@ class Deployment(Base):
     claimed_at = Column(DateTime, nullable=True)
     heartbeat_at = Column(DateTime, nullable=True, index=True)
     attempts = Column(Integer, nullable=False, default=0, server_default="0")
+
+    # The deployment order: what was authorised to run, signed when it was queued
+    # (services.deploy_orders). The worker runs only rows whose order verifies, so a
+    # `pending` row inserted directly into the database is refused.
+    subject_hash = Column(String(64), nullable=True)
+    order_signature = Column(Text, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow)

@@ -230,6 +230,11 @@ curl --data-binary @check.log -H 'Content-Type: text/plain' -H "Authorization: B
 **From the UI:** in **Check run**, choose the log file, type the environment, and
 click **Upload**.
 
+A check run is evidence about a specific commit. When the change tracks one, a
+`commit_sha` that differs from the change's head is refused with 409 -- a dry run
+of other code cannot stand in for the one being approved. Without `commit_sha` the
+change's head is recorded.
+
 `push_check_run.py` uses only the Python standard library. It authenticates with
 `DIFFPLANE_TOKEN` (a Keycloak bearer token) or with `DIFFPLANE_USER` /
 `DIFFPLANE_PASSWORD`, needs an editor, and picks up `CI_COMMIT_SHA` / `CI_JOB_URL`.

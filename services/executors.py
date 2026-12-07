@@ -221,7 +221,11 @@ async def run_terraform(deployment, config: Dict[str, Any], db) -> Outcome:
 
     async def call():
         async with httpx.AsyncClient(timeout=settings.deployment_timeout_seconds) as client:
-            return await client.post(f"{url.rstrip('/')}/execute", json=request)
+            # The executor runs whatever archive it is sent, so it requires a token
+            # (examples/terraform/terraform_server.py, EXECUTOR_TOKEN).
+            token = os.getenv("TERRAFORM_EXECUTOR_TOKEN", "").strip()
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            return await client.post(f"{url.rstrip('/')}/execute", json=request, headers=headers)
 
     try:
         response = await _keeping_lease(deployment.deployment_id, call())

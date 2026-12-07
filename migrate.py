@@ -17,21 +17,44 @@ would fail partway and leave it in an unknown state.
     python migrate.py                # apply (default)
     python migrate.py --status       # report without changing anything
     python migrate.py --rebaseline   # legacy checksum repair, see below
+    python migrate.py --grants       # only (re)apply the application role's grants
 
 The ansible_facts plugin keeps its facts in a database of its own
 (FACTS_DATABASE_URL), with its own Alembic history in
 plugins/ansible_facts/migrations. It is upgraded after Diffplane's, when configured.
+
+**Two database roles.** Migrations run as the role that owns the schema, given by
+MIGRATION_DATABASE_URL (falling back to DATABASE_URL). The application should
+connect as a different, unprivileged role: the owner can disable the triggers that
+keep governance records append-only (migration 0018), the application role cannot.
+After upgrading, this script grants the application role (DIFFPLANE_APP_DB_ROLE,
+default `diffplane_app`) exactly what it needs -- and on the append-only tables only
+SELECT and INSERT. With DIFFPLANE_APP_DB_PASSWORD set it also creates the role, or
+resets its password.
 """
 
 import os
+import re
 import sys
 
-from alembic import command
-from alembic.config import Config
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, inspect, text
 
 load_dotenv()
+
+# Everything below that imports core.* (Alembic's env.py does) must see the owner's
+# URL, so swap it in before those imports happen.
+if os.getenv("MIGRATION_DATABASE_URL"):
+    os.environ["DATABASE_URL"] = os.environ["MIGRATION_DATABASE_URL"]
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from sqlalchemy import create_engine, inspect, text  # noqa: E402
+
+# Tables the application may only read and append to (see migration 0018).
+APPEND_ONLY_TABLES = (
+    "audit_log", "audit_checkpoints", "change_approvals", "compliance_attestations",
+    "release_notes_documents", "release_notes_signatures",
+)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BASELINE_REVISION = "0001_baseline"
@@ -141,6 +164,70 @@ def upgrade_facts() -> int:
     return 0
 
 
+def _app_role() -> str:
+    role = os.getenv("DIFFPLANE_APP_DB_ROLE", "diffplane_app").strip()
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", role):
+        raise SystemExit(f"ERROR: DIFFPLANE_APP_DB_ROLE {role!r} is not a plain role name")
+    return role
+
+
+def _managed_tables() -> set:
+    """Diffplane's own tables (Keycloak may share the database; its tables are not ours)."""
+    from core.db import Base
+    import core.models  # noqa: F401
+    import core.compliance  # noqa: F401
+    import audit_log  # noqa: F401
+    import webhook_replay_protection  # noqa: F401
+    import services.audit_integrity  # noqa: F401
+    import plugins
+    plugins.discover_plugins(include_disabled=True)
+    return set(Base.metadata.tables)
+
+
+def apply_grants() -> int:
+    """Create (optionally) and grant the application's database role."""
+    engine = _engine()
+    role = _app_role()
+    password = os.getenv("DIFFPLANE_APP_DB_PASSWORD", "")
+    with engine.begin() as conn:
+        owner = conn.execute(text("SELECT current_user")).scalar()
+        if owner == role:
+            print(f"WARNING: migrations run as {role!r}, the application role. Set MIGRATION_DATABASE_URL to "
+                  "the schema owner so the application cannot disable the append-only triggers.")
+            return 0
+        exists = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).scalar()
+        if not exists and not password:
+            print(f"Application role {role!r} does not exist and DIFFPLANE_APP_DB_PASSWORD is not set; "
+                  "no grants applied. The application is connecting as the schema owner.")
+            return 0
+        if password:
+            verb = "ALTER" if exists else "CREATE"
+            # DDL takes no bind parameters: let Postgres quote the name and password.
+            statement = conn.execute(text(
+                f"SELECT format('{verb} ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                f"NOREPLICATION NOBYPASSRLS PASSWORD %L', CAST(:r AS text), CAST(:pw AS text))"),
+                {"r": role, "pw": password}).scalar()
+            conn.execute(text(statement))
+        dbname = conn.execute(text("SELECT current_database()")).scalar()
+        conn.execute(text(f'GRANT CONNECT ON DATABASE "{dbname}" TO {role}'))
+        conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {role}"))
+        present = set(inspect(conn).get_table_names()) & _managed_tables()
+        for table in sorted(present):
+            if table in APPEND_ONLY_TABLES:
+                conn.execute(text(f'REVOKE ALL ON TABLE "{table}" FROM {role}'))
+                conn.execute(text(f'GRANT SELECT, INSERT ON TABLE "{table}" TO {role}'))
+            else:
+                conn.execute(text(f'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "{table}" TO {role}'))
+            seq = conn.execute(text("SELECT pg_get_serial_sequence(:t, 'id')"), {"t": f'public."{table}"'}).scalar() \
+                if "id" in {c["name"] for c in inspect(conn).get_columns(table)} else None
+            if seq:
+                conn.execute(text(f"GRANT USAGE, SELECT ON SEQUENCE {seq} TO {role}"))
+        conn.execute(text(f"REVOKE CREATE ON SCHEMA public FROM {role}"))
+    print(f"Granted {role!r}: read/write on {len(present)} tables, append-only on "
+          f"{', '.join(t for t in APPEND_ONLY_TABLES if t in present)}.")
+    return 0
+
+
 def main() -> int:
     if "--status" in sys.argv:
         rc = status()
@@ -150,7 +237,9 @@ def main() -> int:
         return rc
     if "--rebaseline" in sys.argv:
         return rebaseline()
-    return upgrade() or upgrade_facts()
+    if "--grants" in sys.argv:
+        return apply_grants()
+    return upgrade() or apply_grants() or upgrade_facts()
 
 
 if __name__ == "__main__":

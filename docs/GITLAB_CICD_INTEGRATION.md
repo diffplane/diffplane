@@ -116,6 +116,34 @@ reloads by itself when a sync finishes. Polling (`GITLAB_RELEASE_SYNC_INTERVAL_S
 stays on as the fallback for missed deliveries, and is the only route when GitLab
 cannot reach Diffplane (e.g. gitlab.com and a Diffplane on a laptop).
 
+#### Release changes and their authors
+
+Each release branch is one Change, created by `gitlab-sync`. Its authors -- who may
+not approve it (four-eyes, `services.approvals.change_authors`) -- are recorded in
+the Change's payload `authors`:
+
+- the authors of MRs merged into the release branch;
+- the **author and committer of every commit** on the branch that is not on the
+  project's default branch: GitLab's compare from the merge base of the branch and the
+  default branch to the branch head. This covers direct pushes, cherry-picks (the
+  original author and whoever picked it), and MRs that reached the release via another
+  branch such as `develop`.
+
+Commits name people by email. An email is resolved to a GitLab username from a GitLab
+noreply address (`123-jdoe@users.noreply.gitlab.com`) or through `GET /users?search=`
+(results cached an hour). GitLab only matches **public** emails unless the
+connection's token belongs to an admin, so many emails stay unresolved. An unresolved
+email is never dropped: it is listed in `authors` under the email itself (with
+`"unresolved": true`) and in `unresolved_authors`. To bind it to a Diffplane user, add
+a VCS identity with the email as the external username. Until then it blocks only a
+Diffplane user whose name is that email.
+
+Limits: committers include whoever merged an MR through the GitLab UI (the merge or
+squash commit), so release managers who merge are authors too. Without a merge base
+(unrelated histories) the branch's last 100 commits are used. The base is the merge
+base, not the last deployed commit: commits already on the default branch are not
+counted. `authors_base` in the payload records the base used.
+
 ### 4. Approval Gates
 
 Control which pipelines require manual approval:
@@ -244,10 +272,17 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/refresh
 
 ### Environment Variables
 
-```bash
-# No specific environment variables required
-# All configuration is done via API
-```
+Connections are configured through the API. Two optional variables control TLS
+for calls to the GitLab API:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `GITLAB_VERIFY_TLS` | `true` | Verify GitLab's TLS certificate. `false` disables verification (lab servers with self-signed certificates only) |
+| `GITLAB_CA_BUNDLE` | unset | CA file to verify GitLab's certificate against (private CA) |
+
+Certificate verification used to be disabled for every GitLab call, which let anyone
+on the network path impersonate GitLab and read the access token. It is now on by
+default; a self-hosted GitLab with a private CA needs `GITLAB_CA_BUNDLE`.
 
 ### Database Tables
 

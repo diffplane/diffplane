@@ -6,6 +6,9 @@ Integrates with AWS Secrets Manager (primary), Vault, Azure and GCP.
 Provides write-only access (rotate secrets without exposing values).
 """
 import logging
+import os
+import secrets as secrets_lib
+from pathlib import Path
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
@@ -19,6 +22,36 @@ from .discovery import SecretDiscoveryEngine, SecretReference
 from .clients import SecretManagerFactory, SecretManagerClient
 
 logger = logging.getLogger(__name__)
+
+
+def supplied_values_allowed() -> bool:
+    """Whether a caller may choose a secret's new value (SECRETS_ALLOW_SUPPLIED_VALUES).
+    Off by default: the server generates it, so no person ever knows the value."""
+    return os.getenv("SECRETS_ALLOW_SUPPLIED_VALUES", "false").strip().lower() == "true"
+
+
+def generate_secret_value() -> str:
+    return secrets_lib.token_urlsafe(32)
+
+
+def discovery_base_dir() -> Path:
+    """Directory that file-based discovery may read (SECRETS_DISCOVERY_BASE_DIR,
+    default the process working directory, i.e. the checkout the app runs from)."""
+    return Path(os.getenv("SECRETS_DISCOVERY_BASE_DIR") or os.getcwd()).resolve()
+
+
+def resolve_discovery_path(file_path: str) -> str:
+    """Resolve a discovery path, refusing anything outside the base directory
+    (absolute paths elsewhere, `..`, or symlinks pointing out)."""
+    base = discovery_base_dir()
+    candidate = Path(file_path)
+    if not candidate.is_absolute():
+        candidate = base / candidate
+    resolved = candidate.resolve()
+    if resolved != base and base not in resolved.parents:
+        raise HTTPException(status_code=400,
+                            detail="file_path must be inside the discovery base directory (SECRETS_DISCOVERY_BASE_DIR)")
+    return str(resolved)
 
 # Database Models
 class SecretBackend(Base):
@@ -270,6 +303,7 @@ class SecretsManagerPlugin(BasePlugin):
             
             if not request.content and not request.file_path:
                 raise HTTPException(status_code=400, detail="Either content or file_path must be provided")
+            file_path = None if request.content else resolve_discovery_path(request.file_path)
             
             try:
                 # Discover secrets
@@ -277,13 +311,13 @@ class SecretsManagerPlugin(BasePlugin):
                     if request.content:
                         secrets = self.discovery_engine.discover_from_yaml(request.content, "helm-content")
                     else:
-                        secrets = self.discovery_engine.discover_from_helm(request.file_path)
+                        secrets = self.discovery_engine.discover_from_helm(file_path)
                 
                 elif request.source_type == "terraform":
                     if request.content:
                         secrets = self.discovery_engine.discover_from_terraform_code(request.content, "tf-content")
                     else:
-                        secrets = self.discovery_engine.discover_from_terraform(request.file_path)
+                        secrets = self.discovery_engine.discover_from_terraform(file_path)
                 
                 else:
                     raise HTTPException(status_code=400, detail="Invalid source_type. Must be 'helm' or 'terraform'")
@@ -332,6 +366,8 @@ class SecretsManagerPlugin(BasePlugin):
                     "source_type": request.source_type
                 }
                 
+            except HTTPException:
+                raise
             except Exception as e:
                 logger.error(f"Failed to discover secrets: {e}", exc_info=True)
                 raise HTTPException(status_code=500, detail=f"Discovery failed: {str(e)}")
@@ -394,10 +430,12 @@ class SecretsManagerPlugin(BasePlugin):
         async def rotate_secret(
             request: RotateSecretRequest,
             db = Depends(get_db),
-            user = Depends(require_role("editor"))
+            user = Depends(require_role("admin"))
         ):
             """
-            Rotate a secret (write new value).
+            Rotate a secret (write new value). Admin only.
+            The value is generated server-side; a caller-supplied new_value is refused
+            unless SECRETS_ALLOW_SUPPLIED_VALUES=true.
             IMPORTANT: This does NOT return the secret value.
             """
             
@@ -407,6 +445,22 @@ class SecretsManagerPlugin(BasePlugin):
             
             from audit_log import AuditLogger, AuditAction
             audit = AuditLogger(db)
+
+            supplied = request.new_value is not None
+            if supplied and not supplied_values_allowed():
+                reason = ("Supplying new_value is disabled: the new value is generated server-side "
+                          "(set SECRETS_ALLOW_SUPPLIED_VALUES=true to allow it).")
+                audit.log_denial(
+                    actor=user.get("username"),
+                    action=AuditAction.CONFIG_UPDATE,
+                    reason=reason,
+                    actor_role=user.get("role"),
+                    resource_type="secret",
+                    resource_id=request.secret_path,
+                    details={"backend_id": request.backend_id, "rotation_type": "manual", "value_supplied": True}
+                )
+                raise HTTPException(status_code=400, detail=reason)
+            new_value = request.new_value if supplied else generate_secret_value()
             
             try:
                 # Get client
@@ -415,7 +469,7 @@ class SecretsManagerPlugin(BasePlugin):
                 # Rotate secret (write-only operation)
                 result = await client.rotate_secret(
                     secret_path=request.secret_path,
-                    new_value=request.new_value,
+                    new_value=new_value,
                     metadata=request.metadata
                 )
                 
@@ -441,7 +495,8 @@ class SecretsManagerPlugin(BasePlugin):
                     actor_role=user.get("role"),
                     resource_type="secret",
                     resource_id=request.secret_path,
-                    details={"backend_id": request.backend_id, "rotation_type": "manual"}
+                    details={"backend_id": request.backend_id, "rotation_type": "manual",
+                             "value_supplied": supplied}
                 )
                 
                 return rotation
@@ -466,12 +521,16 @@ class SecretsManagerPlugin(BasePlugin):
                     actor=user.get("username"),
                     action=AuditAction.CONFIG_UPDATE,
                     error=str(e),
+                    actor_role=user.get("role"),
                     resource_type="secret",
                     resource_id=request.secret_path,
-                    details={"backend_id": request.backend_id, "rotation_type": "manual"}
+                    details={"backend_id": request.backend_id, "rotation_type": "manual",
+                             "value_supplied": supplied}
                 )
                 
-                status = 404 if isinstance(e, LookupError) else 500
+                if isinstance(e, HTTPException):
+                    raise
+                status = 404 if isinstance(e, LookupError) else 400 if isinstance(e, ValueError) else 500
                 raise HTTPException(status_code=status, detail=f"Rotation failed: {str(e)}")
         
         @self.router.get("/rotations", response_model=List[SecretRotationResponse])
@@ -514,6 +573,10 @@ class SecretsManagerPlugin(BasePlugin):
                     "exists": exists,
                     "backend_id": backend_id
                 }
+            except HTTPException:
+                raise
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
             except Exception as e:
                 logger.error(f"Failed to check secret existence: {e}")
                 raise HTTPException(status_code=500, detail=str(e))
@@ -537,6 +600,10 @@ class SecretsManagerPlugin(BasePlugin):
                     "secrets": secrets,
                     "count": len(secrets)
                 }
+            except HTTPException:
+                raise
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
             except Exception as e:
                 logger.error(f"Failed to list secrets: {e}")
                 raise HTTPException(status_code=500, detail=str(e))
@@ -550,21 +617,32 @@ class SecretsManagerPlugin(BasePlugin):
             user = Depends(require_role("admin"))
         ):
             """Delete a secret from backend"""
+            from audit_log import AuditLogger, AuditAction
+            audit = AuditLogger(db)
+            audit_args = dict(actor=user.get("username"), action="secret.delete", actor_role=user.get("role"),
+                              resource_type="secret", resource_id=secret_path)
             try:
                 client = self._get_client(backend_id, db)
                 success = await client.delete_secret(secret_path)
-                
-                if not success:
-                    raise HTTPException(status_code=500, detail="Failed to delete secret")
-                
-                logger.info(f"Deleted secret {secret_path} from backend {backend_id}")
-                return None
-                
-            except HTTPException:
+            except HTTPException as e:
+                audit.log_failure(error=str(e.detail), details={"backend_id": backend_id}, **audit_args)
                 raise
+            except ValueError as e:
+                audit.log_failure(error=str(e), details={"backend_id": backend_id}, **audit_args)
+                raise HTTPException(status_code=400, detail=str(e))
             except Exception as e:
                 logger.error(f"Failed to delete secret: {e}")
+                audit.log_failure(error=str(e), details={"backend_id": backend_id}, **audit_args)
                 raise HTTPException(status_code=500, detail=str(e))
+
+            if not success:
+                audit.log_failure(error="Backend reported the delete failed", details={"backend_id": backend_id},
+                                  **audit_args)
+                raise HTTPException(status_code=500, detail="Failed to delete secret")
+
+            audit.log_success(details={"backend_id": backend_id}, **audit_args)
+            logger.info(f"Deleted secret {secret_path} from backend {backend_id}")
+            return None
         
         # Bulk Rotation
         @self.router.post("/rotate-bulk")
@@ -572,47 +650,32 @@ class SecretsManagerPlugin(BasePlugin):
             request: BulkRotationRequest,
             background_tasks: BackgroundTasks,
             db = Depends(get_db),
-            user = Depends(require_role("editor"))
+            user = Depends(require_role("admin"))
         ):
-            """Rotate multiple secrets in background"""
-            backend_id, secret_paths = request.backend_id, request.secret_paths
+            """Rotate multiple secrets in background (admin only; values are always
+            generated server-side). Each rotation is audited."""
+            backend_id, secret_paths = request.backend_id, list(request.secret_paths)
             backend = db.query(SecretBackend).filter(SecretBackend.id == backend_id).first()
             if not backend:
                 raise HTTPException(status_code=404, detail="Backend not found")
-            
+
+            from audit_log import AuditLogger
+            AuditLogger(db).log_success(
+                actor=user.get("username"), action="secret.rotate_bulk.request", actor_role=user.get("role"),
+                resource_type="secret_backend", resource_id=str(backend_id),
+                details={"secret_paths": secret_paths, "secret_count": len(secret_paths)}
+            )
+            actor = {"username": user.get("username"), "role": user.get("role")}
+
             async def rotate_all():
-                client = self._get_client(backend_id, db)
-                results = []
-                
-                for secret_path in secret_paths:
-                    try:
-                        result = await client.rotate_secret(secret_path)
-                        rotation = SecretRotation(
-                            backend_id=backend_id,
-                            secret_path=secret_path,
-                            rotation_type="bulk",
-                            rotated_by=user.get("username"),
-                            success=True,
-                            rotation_metadata=result
-                        )
-                        db.add(rotation)
-                        results.append({"secret_path": secret_path, "success": True})
-                    except Exception as e:
-                        logger.error(f"Failed to rotate {secret_path}: {e}")
-                        rotation = SecretRotation(
-                            backend_id=backend_id,
-                            secret_path=secret_path,
-                            rotation_type="bulk",
-                            rotated_by=user.get("username"),
-                            success=False,
-                            error_message=str(e)
-                        )
-                        db.add(rotation)
-                        results.append({"secret_path": secret_path, "success": False, "error": str(e)})
-                
-                db.commit()
-                logger.info(f"Bulk rotation completed for {len(secret_paths)} secrets")
-            
+                # The request's session is closed once the response is sent.
+                from core import SessionLocal
+                session = SessionLocal()
+                try:
+                    await self.rotate_bulk(session, backend_id, secret_paths, actor)
+                finally:
+                    session.close()
+
             background_tasks.add_task(rotate_all)
             
             return {
@@ -620,6 +683,55 @@ class SecretsManagerPlugin(BasePlugin):
                 "backend_id": backend_id,
                 "secret_count": len(secret_paths)
             }
+
+    async def rotate_bulk(self, db, backend_id: int, secret_paths: List[str], user: Dict[str, Any]) -> List[Dict]:
+        """Rotate each path to a server-generated value, recording and auditing each."""
+        from audit_log import AuditLogger, AuditAction
+        audit = AuditLogger(db)
+        results = []
+        try:
+            client = self._get_client(backend_id, db)
+        except Exception as e:
+            client, client_error = None, (e.detail if isinstance(e, HTTPException) else str(e))
+
+        for secret_path in secret_paths:
+            details = {"backend_id": backend_id, "rotation_type": "bulk"}
+            try:
+                if client is None:
+                    raise RuntimeError(client_error)
+                result = await client.rotate_secret(secret_path, new_value=generate_secret_value())
+                db.add(SecretRotation(
+                    backend_id=backend_id,
+                    secret_path=secret_path,
+                    rotation_type="bulk",
+                    rotated_by=user.get("username"),
+                    success=True,
+                    rotation_metadata=result
+                ))
+                db.commit()
+                audit.log_success(actor=user.get("username"), action=AuditAction.CONFIG_UPDATE,
+                                  actor_role=user.get("role"), resource_type="secret",
+                                  resource_id=secret_path, details=details)
+                results.append({"secret_path": secret_path, "success": True})
+            except Exception as e:
+                logger.error(f"Failed to rotate {secret_path}: {e}")
+                db.rollback()
+                db.add(SecretRotation(
+                    backend_id=backend_id,
+                    secret_path=secret_path,
+                    rotation_type="bulk",
+                    rotated_by=user.get("username"),
+                    success=False,
+                    error_message=str(e)
+                ))
+                db.commit()
+                audit.log_failure(actor=user.get("username"), action=AuditAction.CONFIG_UPDATE,
+                                  error=str(e), actor_role=user.get("role"), resource_type="secret",
+                                  resource_id=secret_path, details=details)
+                results.append({"secret_path": secret_path, "success": False, "error": str(e)})
+
+        logger.info(f"Bulk rotation completed for {len(secret_paths)} secrets")
+        return results
 
 
 # Export plugin class

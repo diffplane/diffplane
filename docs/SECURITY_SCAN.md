@@ -12,8 +12,16 @@ an extra approver. Once approved, it deploys.
 | GitLab CI | Job artifacts of the commit's newest pipeline that has security jobs (by report type, or a name/stage with *scan*, *security*, *kics*, *trivy*, *veracode*, *checkov*, *sbom*, ...) | Any [format below](#report-formats) found in the artifacts archive. Works on any GitLab plan. |
 | Own scanner | `trivy-scanner` container (Trivy, pinned and checksum-verified), sent the commit's code | Dependencies (CVEs), secrets, IaC misconfigurations, and the packages' licenses. Holds no credentials; the code is only read. |
 | OSV re-check | Daily, the package versions the scanner saw | Catches vulnerabilities published after the scan without scanning again. |
-| Upload to a change | `POST /api/plugins/security_scan/changes/{id}/reports` (editor) | A report for the change's current commit. Adds findings; never replaces CI or scanner results. |
-| Upload to a commit | `POST /api/plugins/security_scan/reports?project_id=&commit=&ref=&name=` (editor) | The same, for a commit of a repository, without knowing the change: what a CI job of any tool posts. Changes on that commit are re-evaluated at once. |
+| Upload to a change | `POST /api/plugins/security_scan/changes/{id}/reports` (editor) | A report for the change's current commit. Adds findings; never replaces CI or scanner results, nor an earlier upload. |
+| Upload to a commit | `POST /api/plugins/security_scan/reports?project_id=&commit=&ref=&name=` (editor) | The same, for a commit of a repository, without knowing the change: what a CI job of any tool posts. The commit must be the current commit of a change (404 otherwise). Changes on that commit are re-evaluated at once. |
+
+What counts for a commit: from CI, the scanner and OSV, the newest result per source
+and tool (a newer run of the same tool supersedes the older one); **every** upload, so
+an upload only ever adds findings, and an empty or milder upload cannot hide what an
+earlier upload or another source reported. A finding reported by several sources (same
+fingerprint) counts once, at the **highest** severity any of them gave, with all their
+CVEs; the finding lists each source (and who uploaded it). Each result shows who
+created it (`created_by`).
 
 ### Report formats
 
@@ -77,12 +85,17 @@ A commit's level is **elevated** when any of these holds:
 - a finding is past its **fix deadline** ([grace periods](#grace-periods));
 - a package is under a **denied license** ([license policy](#sbom-and-license-policy)).
 
-Findings with an approved [mitigation](#mitigations) are left out of all of these.
+Findings with an approved [mitigation](#mitigations) that still covers them are left
+out of all of these.
+
+A commit with **no** completed security result has level `unknown`. Not scanned is not
+clean: for a production change (`input.change.environment == "production"`, per deploy
+target) `unknown` also asks for the third approver.
 
 Then, through the policy engine (`input.change.security`):
 
 - `policies/change_approval.rego`: `required_approvers = 3` (instead of 2), for every
-  deploy target;
+  deploy target (and for `unknown` on production targets);
 - `policies/risk_assessment.rego`: `security_risk` = +30 (KEV) +20 (exploit) +10 (new
   high/critical) +15 (past a fix deadline) +10 (denied license), shown in the risk
   explanation;
@@ -137,7 +150,7 @@ not be held against a repository's commits, and who agreed:
 
 | Kind | Meaning | Expires |
 |---|---|---|
-| `false_positive` | The finding is wrong (the scanner misread the code, a test fixture, ...) | optional |
+| `false_positive` | The finding is wrong (the scanner misread the code, a test fixture, ...) | by default after `SECURITY_FALSE_POSITIVE_DAYS` (180) |
 | `compensating_control` | The finding is real, but something else covers it (WAF rule, network isolation, ...) | **required** |
 | `accepted_risk` | The finding is real and the risk is accepted for now | **required** |
 
@@ -149,8 +162,10 @@ How it works:
 2. A **security approver** approves or rejects it. Security approvers are a role of
    their own, assigned by name by an admin (Security → Mitigations, or
    `PUT /approvers/{username}`), apart from viewer/editor/admin: deciding about risk is
-   not a matter of rank. The proposer can never decide their own proposal, and an
-   admin who is not a security approver cannot either. A rejection needs a reason.
+   not a matter of rank. The proposer can never decide their own proposal, nor can an
+   author (`services.approvals.change_authors`) of the change it was proposed from or
+   of any open change of the repository that carries the finding; an admin who is not
+   a security approver cannot either. A rejection needs a reason.
 3. Once approved, the finding is still listed (marked with the mitigation) but no longer
    counts: not in the counts, the level, the KEV/exploit numbers, the grace periods or
    the policy input. Open changes of the repository are re-evaluated at once.
@@ -158,6 +173,19 @@ How it works:
    security approver or an admin **revokes** it; a proposal can be withdrawn by its
    proposer. The finding counts again immediately, and changes approved under the
    mitigation go back to review if they now need a third approver.
+
+A mitigation records the **worst view** of its finding when proposed: the highest
+severity any source reported for the fingerprint in the repository (CI, scanner, OSV,
+uploads), all its CVEs, whether one is in CISA KEV or has a public exploit, and the
+sources (shown to the approver). It covers the finding only as seen then: if the
+finding is later reported at a higher severity, or gains a KEV entry or public exploit
+the mitigation did not record, it counts again (`mitigation.needs_reapproval` on the
+finding) and a new mitigation can be proposed, which supersedes the old one. If the
+finding is seen worse between proposal and approval, the approval is refused (400) and
+the mitigation updated, so the approver decides on what holds now.
+
+False positives approved before they had to expire lapse `SECURITY_FALSE_POSITIVE_DAYS`
+after their decision.
 
 A mitigation applies to one finding (its fingerprint) in one repository, so it follows
 the finding across commits and branches. It lapses by itself when the finding changes:
@@ -210,6 +238,7 @@ the Security page counts changes past a fix deadline.
 | `SECURITY_MAX_ARTIFACT_MB` / `SECURITY_MAX_SOURCE_MB` | 50 / 100 | Download limits |
 | `SECURITY_GRACE_DAYS` | `critical=7,high=30,medium=90,low=180` | Days to fix per severity; empty: off |
 | `SECURITY_MITIGATION_MAX_DAYS` | 365 | Longest a mitigation may last |
+| `SECURITY_FALSE_POSITIVE_DAYS` | 180 | How long a false positive lasts when no expiry is given (at most the maximum above) |
 | `SECURITY_LICENSE_DENY` | `AGPL-*,SSPL-*,BUSL-*` | Licenses that make a package a high finding |
 | `SECURITY_LICENSE_REVIEW` | empty | Licenses that make a package a low finding |
 | `SECURITY_KEV_URL`, `SECURITY_EXPLOITDB_URL`, `SECURITY_EPSS_URL`, `SECURITY_OSV_URL` | official URLs | For mirrors |
@@ -222,7 +251,7 @@ the Security page counts changes past a fix deadline.
 | GET | `/changes/{id}` | viewer | Findings, matches, level and reasons for the change's commit |
 | POST | `/changes/{id}/scan` | editor | Collect CI results and run the scanner now |
 | POST | `/changes/{id}/reports?name=` | editor | Upload a report for the change's commit |
-| POST | `/reports?project_id=&commit=&ref=&name=` | editor | Upload a report for a commit of a repository |
+| POST | `/reports?project_id=&commit=&ref=&name=` | editor | Upload a report for the current commit of a change, by repository and commit |
 | GET | `/changes/{id}/sbom` | viewer | CycloneDX 1.5 SBOM of the change's commit (`X-SBOM-SHA256`) |
 | GET | `/recent?days=` | viewer | Recent KEV / Exploit-DB entries matching our results |
 | GET | `/feeds`, POST `/feeds/refresh` | viewer / admin | Source state, refresh |

@@ -373,16 +373,15 @@ async def deployment_task(deployment_id: str, change_id: str):
 
 ## Querying Audit Logs
 
-### API endpoint
+### API endpoints
 
-There is one audit endpoint, and it returns a **bare JSON array** rather than a
-wrapped object:
+The query endpoint returns a **bare JSON array** rather than a wrapped object:
 
 ```
 GET /api/audit-log?actor=&action=&resource_type=&resource_id=&log_status=&limit=100&offset=0
 ```
 
-Access is `viewer` and above. Each element carries `id`, `timestamp`, `actor`,
+Access is `viewer` and above; `limit` is capped at 1000. Each element carries `id`, `timestamp`, `actor`,
 `actor_role`, `action`, `resource_type`, `resource_id`, `status`, `details` and
 `remote_ip`.
 
@@ -390,6 +389,14 @@ Access is `viewer` and above. Each element carries `id`, `timestamp`, `actor`,
 curl -s -b cookies.txt \
   "localhost:8080/api/audit-log?resource_id=change-001&action=change.approve&limit=5" \
   | python3 -m json.tool
+```
+
+Two more, both admin-only, check integrity (see
+[TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md)):
+
+```
+GET  /api/audit-log/verify        # whole chain + every signed checkpoint
+POST /api/audit-log/checkpoints   # record and export a signed checkpoint now
 ```
 
 Filtering by time range, and the per-actor and per-resource convenience endpoints
@@ -663,18 +670,19 @@ def export_audit_logs_csv(output_file, start_date, end_date):
 2. **Include context**: Actor, resource, IP, user agent
 3. **Use structured details**: Store JSON in details field
 4. **Never modify logs**: Audit records are append-only and **tamper-evident**.
-   Each record stores the hash of its predecessor, keyed with `LEDGER_HMAC_KEY`, so a
-   modified, deleted or reordered record breaks the chain from that point on.
-   `GET /api/audit-log/verify` (admin) reports where.
+   * *Append-only*: the application's database role may only `SELECT` and `INSERT`
+     on `audit_log`, and a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for
+     everyone (migration 0018). Only the schema owner or a superuser can disable it.
+   * *Tamper-evident*: each record stores the HMAC (`LEDGER_HMAC_KEY`) of its
+     predecessor, so a modified, deleted, inserted or reordered record breaks the
+     chain. `GET /api/audit-log/verify` (admin) walks the whole chain.
+   * *Checkpointed*: every `AUDIT_CHECKPOINT_INTERVAL_SECONDS` the chain head is
+     signed with the governance key and exported (`AUDIT_ANCHOR_FILE`,
+     `AUDIT_ANCHOR_URL`). Deleting the newest records, or rebuilding the chain with
+     the HMAC key, contradicts an exported checkpoint.
 
-   This makes tampering *detectable*, not *impossible*: a database write can still
-   alter a row. Because the chain hash is an HMAC rather than a plain digest, an
-   attacker cannot repair the break without `LEDGER_HMAC_KEY` — so keep that key
-   outside the database's blast radius. For prevention rather than detection, combine
-   it with `REVOKE UPDATE, DELETE` and shipping to WORM storage.
-
-   Records written before chaining was introduced have no hash. They are reported as
-   `records_unchained` rather than silently counted as verified.
+   Records written before chaining was introduced have no hash and are counted as
+   unchained. A hash-less record *after* the chain began is reported as tampering.
 
    Full detail, including key handling and what to do when verification fails:
    [TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md).
@@ -706,34 +714,29 @@ CREATE TABLE audit_log_2026_05 PARTITION OF audit_log
 
 ### Archiving Old Logs
 
-```python
-def archive_old_logs(cutoff_days=365):
-    """Archive logs older than cutoff_days to separate table"""
-    
-    cutoff_date = datetime.now() - timedelta(days=cutoff_days)
-    
-    # Copy to archive
-    db.execute("""
-        INSERT INTO audit_log_archive 
-        SELECT * FROM audit_log 
-        WHERE timestamp < :cutoff
-    """, {"cutoff": cutoff_date})
-    
-    # Delete from main table
-    deleted = db.execute("""
-        DELETE FROM audit_log 
-        WHERE timestamp < :cutoff
-    """, {"cutoff": cutoff_date})
-    
-    db.commit()
-    
-    print(f"Archived {deleted.rowcount} audit logs older than {cutoff_days} days")
+Rows cannot be deleted by the application: the table is append-only. Retention means
+exporting and keeping, not deleting. If old rows must be pruned, do it as the schema
+owner in a maintenance window, and only up to a signed checkpoint so verification can
+still anchor the retained chain:
+
+```bash
+# 1. Record a checkpoint now and note its head_id
+python scripts/audit_integrity.py checkpoint
+
+# 2. Export everything up to it (e.g. the CSV export above), then, as the owner:
+#    ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only;
+#    DELETE FROM audit_log WHERE id <= <head_id>;
+#    ALTER TABLE audit_log ENABLE TRIGGER audit_log_append_only;
+
+# 3. Confirm the retained chain still verifies against the checkpoint
+python scripts/audit_integrity.py verify --anchors /path/to/audit-anchors.jsonl
 ```
 
 ## Security Considerations
 
-1. **Access control**: Only admins can query audit logs
-2. **Tamper detection**: Consider cryptographic signatures
+1. **Access control**: Viewers can query the audit log; verification and
+   checkpoints are admin-only
+2. **Tamper detection**: Keyed hash chain plus signed, exported checkpoints (above)
 3. **Retention policies**: Define how long to retain logs
 4. **PII handling**: Be careful with personal data in logs
 5. **Export security**: Encrypt exported audit logs
