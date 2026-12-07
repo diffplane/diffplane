@@ -48,33 +48,11 @@ jobs:
       - name: Documentation checks (static subset)
         run: python scripts/verify_docs.py --no-runtime
 
-      - name: Helm chart lint and render
+      - name: Helm chart lint, render and guards
+        # The same checks gate every chart release (release.yml).
         run: |
           curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
-          helm lint deploy/helm/diffplane
-          # Renders with a realistic configuration, then asserts the safety guards fire.
-          helm template diffplane deploy/helm/diffplane --set existingSecret=diffplane-secrets > /dev/null
-          # Several replicas are safe now that deployments are a durable queue, but
-          # only if some pod still runs the worker.
-          helm template diffplane deploy/helm/diffplane --set existingSecret=x --set replicaCount=3 > /dev/null
-          if helm template diffplane deploy/helm/diffplane --set existingSecret=x --set replicaCount=3 --set config.RUN_EMBEDDED_WORKER=false >/dev/null 2>&1; then
-            echo "guard failed: rendered with no worker"; exit 1
-          fi
-          # Standalone workers satisfy the guard, and must not share the web selector.
-          helm template diffplane deploy/helm/diffplane --set existingSecret=x --set worker.enabled=true \
-            --set config.RUN_EMBEDDED_WORKER=false > /tmp/worker.yaml
-          grep -q 'app.kubernetes.io/name: diffplane-worker' /tmp/worker.yaml
-          # The migration hook runs before the release's own ConfigMap, Secret and
-          # ServiceAccount exist, so it must only reference hook-scoped copies.
-          helm template diffplane deploy/helm/diffplane --set secrets.SESSION_SECRET=x \
-            --show-only templates/migration-job.yaml > /tmp/migrate.yaml
-          if grep -qE 'name: diffplane-(config|secrets)$|serviceAccountName' /tmp/migrate.yaml; then
-            echo "migration hook references a resource that does not exist on first install"; exit 1
-          fi
-          if helm template diffplane deploy/helm/diffplane --set existingSecret=x --set 'config.CORS_ALLOW_ORIGINS=*' >/dev/null 2>&1; then
-            echo "guard failed: wildcard CORS rendered"; exit 1
-          fi
-          echo "chart lints, renders, and the guards fire"
+          scripts/check-chart.sh deploy/helm/diffplane
       - name: Dependency audit
         # Blocking: a known vulnerability in a pinned dependency fails the build.
         # To accept one deliberately, add --ignore-vuln <ID> here with a comment saying why.

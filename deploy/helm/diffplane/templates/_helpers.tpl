@@ -112,3 +112,17 @@ Helm surfaces these at install/upgrade time, before anything reaches the cluster
 {{- fail "\n\nCORS_ALLOW_ORIGINS must not be \"*\". Wildcard origins cannot be combined with cookie\nauthentication; the application rejects this at startup. List exact origins.\n" }}
 {{- end }}
 {{- end }}
+
+{{/*
+The application image. With image.digest set (the release pipeline sets it to the
+digest the diffplane build produced) the reference is pinned: a tag moved or
+overwritten later in the registry cannot change what a release runs.
+*/}}
+{{- define "diffplane.image" -}}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
+{{- if .Values.image.digest -}}
+{{ .Values.image.repository }}:{{ $tag }}@{{ .Values.image.digest }}
+{{- else -}}
+{{ .Values.image.repository }}:{{ $tag }}
+{{- end -}}
+{{- end }}

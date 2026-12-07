@@ -3,6 +3,9 @@
 image:
   repository: ghcr.io/diffplane/diffplane
   tag: ""              # defaults to .Chart.AppVersion
+  # sha256:... -- set by the release pipeline to the digest of the image built for
+  # this appVersion, so the chart always runs exactly that build.
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 

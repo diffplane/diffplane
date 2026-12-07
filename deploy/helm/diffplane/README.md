@@ -1,8 +1,34 @@
 # Diffplane Helm chart
 
 The chart installs the image published by each release,
-`ghcr.io/diffplane/diffplane:<appVersion>`. Override `image.repository` and
-`image.tag` to use your own build.
+`ghcr.io/diffplane/diffplane:<appVersion>`. Override `image.repository`,
+`image.tag` and `image.digest` to use your own build.
+
+## Published charts
+
+Every Diffplane release (a `v*.*.*` tag) publishes this chart once its images are
+built, pushed and attested (`.github/workflows/release.yml`, job `chart`):
+
+* chart `version` = `appVersion` = the Diffplane version, so chart `X.Y.Z` runs
+  Diffplane `X.Y.Z`;
+* `image.digest` is pinned to the digest that release built: re-tagging the image
+  later cannot change what a chart release deploys;
+* the chart must pass `scripts/check-chart.sh` (lint, render, safety guards);
+* published versions are never overwritten;
+* it is signed with cosign, keyless, by the release workflow.
+
+```bash
+helm install diffplane oci://ghcr.io/diffplane/charts/diffplane --version <version> ...
+
+cosign verify ghcr.io/diffplane/charts/diffplane:<version> \
+  --certificate-identity-regexp '^https://github.com/diffplane/diffplane/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The first release creates `ghcr.io/diffplane/charts/diffplane` as a private package,
+like the repository; make it public in its package settings when others should
+install it. Install from a local checkout (`deploy/helm/diffplane`) the same way,
+with your own image settings.
 
 ```bash
 # Two database roles: the schema owner runs migrations; the application connects as
@@ -151,6 +177,7 @@ token (`OPA_TOKEN`, `TERRAFORM_EXECUTOR_TOKEN`).
 ## Verifying a render
 
 ```bash
+scripts/check-chart.sh            # lint, render and every safety guard (as CI runs it)
 helm lint deploy/helm/diffplane
 helm template diffplane deploy/helm/diffplane -f your-values.yaml | kubectl apply --dry-run=client -f -
 ```

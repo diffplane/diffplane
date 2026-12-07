@@ -3,7 +3,10 @@ name: Release
 # Push a tag like v0.1.0 to publish:
 #   ghcr.io/diffplane/diffplane:0.1.0, :0.1 and :latest   (the app)
 #   ghcr.io/diffplane/trivy-scanner:<same tags>          (the Trivy scanner sidecar)
-# and a GitHub release with generated notes.
+# and a GitHub release with generated notes. Once all of that has succeeded, the
+# Helm chart is published with the same version, pinned to the image digest built
+# here, and signed:
+#   oci://ghcr.io/diffplane/charts/diffplane:0.1.0
 on:
   push:
     tags: ['v*.*.*']
@@ -93,3 +96,85 @@ jobs:
           - ghcr.io/${{ github.repository_owner }}/diffplane:${TAG#v}
           - ghcr.io/${{ github.repository_owner }}/trivy-scanner:${TAG#v}
           EOF
+
+  chart:
+    name: Publish the Helm chart
+    # Only after the images are pushed and attested and the release exists, so the
+    # chart always points at a completed build -- the latest artifacts, every time.
+    needs: [images, release]
+    runs-on: ubuntu-latest
+    env:
+      CHART_DIR: deploy/helm/diffplane
+      CHART_REPO: oci://ghcr.io/${{ github.repository_owner }}/charts
+      IMAGE: ghcr.io/${{ github.repository_owner }}/diffplane
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.2
+      - uses: sigstore/cosign-installer@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the image this release built
+        id: build
+        run: |
+          version="${TAG#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad version: $version"; exit 1; }
+          digest=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "could not resolve $IMAGE:$version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to overwrite a published chart version
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          if helm show chart "$CHART_REPO/diffplane" --version "$VERSION" >/dev/null 2>&1; then
+            echo "chart $VERSION is already published; versions are immutable"; exit 1
+          fi
+
+      - name: Pin the build and check the chart
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          sed -i "s|^  digest: \"\"|  digest: \"$DIGEST\"|" "$CHART_DIR/values.yaml"
+          grep -q "^  digest: \"$DIGEST\"" "$CHART_DIR/values.yaml"
+          scripts/check-chart.sh "$CHART_DIR"
+          # Every workload must run exactly this build.
+          helm template diffplane "$CHART_DIR" --set existingSecret=x --set "image.tag=$VERSION" \
+            | grep -q "image: \"$IMAGE:$VERSION@$DIGEST\""
+
+      - name: Package and push
+        id: push
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          helm package "$CHART_DIR" --version "$VERSION" --app-version "$VERSION" --destination dist
+          out=$(helm push "dist/diffplane-$VERSION.tgz" "$CHART_REPO" 2>&1); echo "$out"
+          digest=$(echo "$out" | sed -n 's/^Digest: //p')
+          [[ "$digest" =~ ^sha256: ]] || { echo "no digest from helm push"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the chart (keyless, tied to this workflow)
+        run: cosign sign --yes "${CHART_REPO#oci://}/diffplane@${{ steps.push.outputs.digest }}"
+
+      - name: Summary
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<SUMMARY
+          Chart: \`${CHART_REPO}/diffplane:${VERSION}\` (${{ steps.push.outputs.digest }}), signed with cosign
+          Image: \`${IMAGE}:${VERSION}@${DIGEST}\`
+
+          \`\`\`bash
+          helm install diffplane ${CHART_REPO}/diffplane --version ${VERSION}
+          \`\`\`
+          SUMMARY
