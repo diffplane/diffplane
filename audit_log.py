@@ -91,6 +91,7 @@ class AuditAction(str, Enum):
     NODE_CREATE = "node.create"
     NODE_UPDATE = "node.update"
     NODE_DELETE = "node.delete"
+    NODE_CERT_ISSUE = "node.certificate.issue"
     
     # ArgoCD
     ARGOCD_SYNC = "argocd.sync"

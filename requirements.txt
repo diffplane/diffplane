@@ -14,6 +14,9 @@ pg8000==1.31.8
 ansible==12.3.0
 ansible-runner==2.4.3
 receptorctl==1.6.11
+# Receptor node certificates (plugins/ansible_receptor/pki.py); also the Ed25519
+# signatures in core/ledger.py and core/signer.py.
+cryptography==50.0.2
 websockets==17.4
 httpx==0.29.0
 

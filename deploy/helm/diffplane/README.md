@@ -144,6 +144,36 @@ the question.
 
 ---
 
+## Receptor controller (optional)
+
+`receptor.enabled=true` adds a Receptor controller for running Ansible on execution
+nodes outside the cluster, secured end to end:
+
+* the controller dials `receptor.peers` (or listens, `receptor.listener`) over mutual
+  TLS with the mesh CA, and **signs** the work it submits; nodes configured with
+  `verifysignature: true` run nothing else;
+* web and worker pods reach it through a mutual-TLS front
+  (`scripts/receptor_control_tls.py`) with a client certificate, never in plaintext;
+* certificates come from three Secrets, one per consumer, created with
+  `scripts/receptor-pki.sh` (`receptor.secrets.provider: kubernetes`, the default, or
+  `aws` for Secrets Manager through the Secrets Store CSI driver);
+* `receptor.secrets.ca` is optional and mounted on the web pods only: with it admins
+  can issue node install bundles from Diffplane (audited, key never stored).
+
+```bash
+scripts/receptor-pki.sh ./pki --controller-dns diffplane-receptor   # then run the printed kubectl commands
+helm upgrade diffplane oci://ghcr.io/diffplane/charts/diffplane --version <version> --reuse-values \
+  --set receptor.enabled=true \
+  --set receptor.secrets.client=diffplane-receptor-client \
+  --set receptor.secrets.controller=diffplane-receptor-controller \
+  --set receptor.secrets.ca=diffplane-receptor-ca \
+  --set 'receptor.peers[0].address=exec-01.dc1.example.com:27199'
+```
+
+The controller is a single replica on purpose (Receptor keeps work-unit state in its
+datadir, a PVC), with `Recreate` so two controllers never share a node ID. See
+[RECEPTOR_INTEGRATION.md](../../../docs/RECEPTOR_INTEGRATION.md#securing-the-mesh).
+
 ## Guards
 
 The chart fails to render, rather than deploying something that misbehaves:
@@ -154,6 +184,7 @@ The chart fails to render, rather than deploying something that misbehaves:
 | `CORS_ALLOW_ORIGINS: "*"` | wildcard origins cannot be combined with cookie auth; the app rejects it at startup anyway |
 | No `existingSecret` and no `secrets` | the application cannot start without `SESSION_SECRET` and `DATABASE_URL` |
 | `config.DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS: "true"` | it lets the app start with published development secrets and demo passwords |
+| `receptor.enabled` without `receptor.secrets.client`/`controller`, without any execution node, with an unknown `secrets.provider`, or `aws` without a region | the controller would run without its certificates or reach nothing |
 | `config.POLICY_IMPORT_ENABLED: "true"` | one admin could rewrite approval and deployment-window policies through the API, effective at once; manage `policies/` in version control |
 
 ---

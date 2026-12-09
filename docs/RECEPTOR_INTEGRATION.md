@@ -8,8 +8,12 @@
 >   `become`; the full `docker-compose.yml` does so for its demo.
 > * Diffplane submits only work that is part of an approved, signed deployment order;
 >   the worker re-checks the approval and the order's signature first. That
->   guarantee ends at the mesh: protect Receptor's listener with TLS and client
->   certificates (below), or anyone who can reach it can run playbooks directly.
+>   guarantee ends at the mesh unless the mesh is secured: see
+>   [Securing the mesh](#securing-the-mesh) -- mutual TLS, execution nodes that run
+>   only work signed with Diffplane's key, and node certificates Diffplane issues.
+>   The bundled `docker-compose.yml` demo does none of this.
+> * The image is pinned to receptor `v1.6.11` (it tracked the moving `:devel` build)
+>   and runs as the unprivileged `receptor` user.
 
 Diffplane uses Red Hat Receptor for distributed Ansible playbook execution across multiple datacenters and environments. Receptor creates a secure mesh network that allows you to execute automation tasks on remote nodes without direct network connectivity.
 
@@ -768,21 +772,98 @@ Add multiple nodes per datacenter for:
 - Fault tolerance
 - Parallel execution
 
-## Security Considerations
+## Securing the mesh
 
-### TLS Configuration
+A Receptor node runs whatever work reaches it. Unsecured, anyone who can reach a
+node's listener -- or the controller's control socket -- can run playbooks with no
+approval at all. In production, secure all three links:
 
-Always use TLS in production:
+| Link | Protection | Configured in |
+|---|---|---|
+| Controller <-> execution nodes | Mutual TLS with the mesh CA (TLS 1.3) | node: `tls-server` with `requireclientcert`; controller: `tls-client mesh` |
+| What a node runs | Nodes accept only work signed with Diffplane's work-signing key | node: `work-verification` + `verifysignature: true`; controller: `work-signing`; app: `RECEPTOR_SIGN_WORK=true` |
+| App -> controller | Mutual TLS: receptorctl presents a client certificate from the mesh CA | `scripts/receptor_control_tls.py` in front of the control socket; app: `RECEPTOR_ADDRESS=tls://...`, `RECEPTORCTL_CONFIG`, `RECEPTORCTL_TLSCLIENT` |
+
+The Helm chart sets all of this up with `receptor.enabled=true` (see its README): a
+single controller pod that dials `receptor.peers` (or listens, `receptor.listener`),
+signs work, and serves the app through the TLS front.
+
+**Why a TLS front and not Receptor's TCP control listener.** Over a non-Unix connection
+Receptor requires every command about signed remote work (`work results`, `release`,
+`cancel`) to carry its own signature, which receptorctl cannot produce: the app could
+submit jobs but never read their output. `receptor_control_tls.py` terminates mutual
+TLS and forwards to the Unix socket (its docstring has the details, including why not
+socat).
+
+### PKI
+
+`scripts/receptor-pki.sh OUT_DIR --controller-dns <fullname>-receptor` creates, with
+receptor's own tooling (run from the image if `receptor` is not installed):
+
+* the mesh CA (`ca.crt`, `ca.key`) and the work-signing key pair;
+* the controller's certificate (node ID `diffplane-controller`, the Service's DNS name)
+  and the app's client certificate;
+* `--node FQDN` certificates, if you issue node certificates offline;
+* the three secrets the chart reads, printed as `kubectl create secret` commands (or as
+  JSON for a secret store).
+
+Keep `ca.key` and `work-private.pem` offline once loaded: they are the keys to every
+node.
+
+**Node certificates from Diffplane (install bundles).** With the CA mounted
+(`receptor.secrets.ca`, `RECEPTOR_CA_DIR`), an admin can issue a registered node a new
+key and certificate:
+
+```bash
+curl -X POST -b cookies.txt "$DIFFPLANE/api/plugins/ansible_receptor/nodes/exec-01/bundle"
+```
+
+The response is the node's install bundle -- certificate, **private key**, CA
+certificate and work verification key -- returned once, with `Cache-Control:
+no-store`. Every call creates a new key. Diffplane records the serial, fingerprint,
+expiry and issuer on the node and in the audit log (`node.certificate.issue`), never
+the key. `GET .../ansible_receptor/pki` (viewer) serves only the public half.
+
+The trade-off: the web pods then hold the CA key, so a compromised web pod could mint
+node certificates. Work signing still stops such a node from receiving or running
+anything Diffplane did not sign, but if you would rather keep the CA out of the
+cluster, leave `receptor.secrets.ca` empty and issue node certificates offline with
+`--node`.
+
+### An execution node
 
 ```yaml
+- node:
+    id: exec-01.dc1.example.com          # = the certificate's node ID
+    datadir: /var/lib/receptor
 - tls-server:
-    name: receptor-tls
-    cert: /etc/receptor/tls/server.crt
-    key: /etc/receptor/tls/server.key
-    ca: /etc/receptor/tls/ca.crt
+    name: mesh_server
+    cert: /etc/receptor/tls/node.crt
+    key: /etc/receptor/tls/node.key
+    clientcas: /etc/receptor/tls/ca.crt
     requireclientcert: true
-    clientcas: /etc/receptor/tls/client-ca.crt
+    mintls13: true
+- tcp-listener:
+    port: 27199
+    tls: mesh_server
+- work-verification:
+    publickey: /etc/receptor/tls/work-public.pem
+- control-service:
+    service: control
+    filename: /var/run/receptor/receptor.sock
+    tls: mesh_server                     # RECEPTOR_WORK_TLS_CLIENT=mesh reaches it
+- work-command:
+    worktype: ansible-runner
+    command: python3
+    params: /app/ansible/ansible_runner_wrapper.py
+    allowruntimeparams: true
+    verifysignature: true                # unsigned work is refused
 ```
+
+Verified end to end with the published image: signed work submitted through the TLS
+front runs and its results come back; unsigned work is refused by the node ("could
+not verify signature: signature is empty"); clients without a certificate, or with
+one from another CA, are refused at the handshake.
 
 ### Access Control
 

@@ -297,6 +297,10 @@ Deployment-relevant behaviour, all verified by the test suites:
   valid signature and are ignored; signed audit checkpoints exported outside the
   database expose deleted or rebuilt history.
 * The app refuses to start with published development secrets or demo passwords.
+* **The Receptor mesh can be locked down end to end** (Helm `receptor.enabled`):
+  mutual TLS on every link, execution nodes that run only work signed with
+  Diffplane's key, and node certificates issued by Diffplane, audited, keys never
+  stored. See [Receptor Integration](docs/RECEPTOR_INTEGRATION.md#securing-the-mesh).
 * CORS requires an explicit origin allowlist.
 * Request headers are never logged.
 

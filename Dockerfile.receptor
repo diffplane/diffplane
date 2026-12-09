@@ -1,4 +1,14 @@
-FROM quay.io/ansible/receptor:devel
+# Diffplane Receptor node. One image, two roles, chosen by the mounted
+# /etc/receptor/receptor.conf:
+#   * execution node: runs ansible-runner work, and in production accepts only work
+#     signed with the Diffplane key, over mutual TLS (docs/RECEPTOR_INTEGRATION.md);
+#   * controller in Kubernetes (deploy/helm/diffplane, receptor.enabled): dials the
+#     execution nodes, signs the work it submits, and serves the app's receptorctl
+#     over mutual TLS through scripts/receptor_control_tls.py.
+# The container runs as the image's unprivileged receptor user (uid 998).
+#
+# Pinned to a release: :devel is a moving build of receptor's main branch.
+FROM quay.io/ansible/receptor:v1.6.11
 
 USER root
 
@@ -55,7 +65,17 @@ RUN curl -fsSL -o /tmp/task.tar.gz \
     rm /tmp/task.tar.gz && \
     task --version
 
-# Set HOME environment variable
+# Mesh tooling: the PKI script (also runnable from this image, see its header) and
+# the controller's mutual-TLS front for its control socket.
+COPY scripts/receptor-pki.sh /usr/local/bin/receptor-pki.sh
+COPY scripts/receptor_control_tls.py /usr/local/bin/receptor_control_tls.py
+
+# Writable state, owned by the receptor user: work unit data (the controller's
+# datadir, a volume in the chart) and the control socket.
+RUN mkdir -p /var/lib/receptor /var/run/receptor && \
+    chown 998:998 /var/lib/receptor /var/run/receptor && \
+    chmod 0755 /usr/local/bin/receptor-pki.sh /usr/local/bin/receptor_control_tls.py
+
 ENV HOME=/home/receptor
 
 USER receptor

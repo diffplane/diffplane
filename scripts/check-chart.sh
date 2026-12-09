@@ -49,4 +49,19 @@ pinned=$(helm template diffplane "$CHART" --set existingSecret=x --set worker.en
   | grep -c '@sha256:0000')
 [ "$pinned" -ge 3 ] || fail "image digest not applied to every workload ($pinned)"
 
+# Receptor controller: mutual TLS, signed work, and the CA only where bundles are issued.
+R=(--set existingSecret=x --set receptor.enabled=true --set receptor.secrets.client=rc-client
+   --set receptor.secrets.controller=rc-ctl --set 'receptor.peers[0].address=exec-01.example.com:27199')
+out=$(helm template diffplane "$CHART" "${R[@]}" --set receptor.secrets.ca=rc-ca --set worker.enabled=true)
+grep -q 'value: "tls://diffplane-receptor:27198"' <<<"$out" || fail "app does not reach the controller over TLS"
+grep -A1 'name: RECEPTOR_SIGN_WORK' <<<"$out" | grep -q '"true"' || fail "work is not signed"
+grep -q 'requireclientcert: true' <<<"$out" && fail "listener rendered although disabled"
+worker=$(helm template diffplane "$CHART" "${R[@]}" --set receptor.secrets.ca=rc-ca --set worker.enabled=true \
+  --set config.RUN_EMBEDDED_WORKER=false --show-only templates/worker-deployment.yaml)
+grep -q 'rc-client' <<<"$worker" || fail "workers cannot reach the controller"
+grep -q 'rc-ca' <<<"$worker" && fail "workers mount the mesh CA key"
+refuses "${R[@]}" --set receptor.secrets.client= || fail "receptor without a client certificate rendered"
+refuses "${R[@]}" --set receptor.peers=null || fail "receptor with no execution node rendered"
+refuses "${R[@]}" --set receptor.secrets.provider=aws || fail "aws provider without a region rendered"
+
 echo "chart lints, renders, and the guards fire"

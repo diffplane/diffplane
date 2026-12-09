@@ -3,6 +3,7 @@ name: Release
 # Push a tag like v0.1.0 to publish:
 #   ghcr.io/diffplane/diffplane:0.1.0, :0.1 and :latest   (the app)
 #   ghcr.io/diffplane/trivy-scanner:<same tags>          (the Trivy scanner sidecar)
+#   ghcr.io/diffplane/receptor:<same tags>               (Receptor controller / node)
 # and a GitHub release with generated notes. Once all of that has succeeded, the
 # Helm chart is published with the same version, pinned to the image digest built
 # here, and signed:
@@ -41,8 +42,15 @@ jobs:
         include:
           - image: diffplane
             dockerfile: Dockerfile
+            platforms: linux/amd64,linux/arm64
           - image: trivy-scanner
             dockerfile: Dockerfile.trivy-scanner
+            platforms: linux/amd64,linux/arm64
+          # The Receptor controller/execution node for the chart's receptor.enabled.
+          # amd64 only: its base image and the pinned Task binary are amd64.
+          - image: receptor
+            dockerfile: Dockerfile.receptor
+            platforms: linux/amd64
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -65,7 +73,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ matrix.platforms }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -95,6 +103,7 @@ jobs:
           Images:
           - ghcr.io/${{ github.repository_owner }}/diffplane:${TAG#v}
           - ghcr.io/${{ github.repository_owner }}/trivy-scanner:${TAG#v}
+          - ghcr.io/${{ github.repository_owner }}/receptor:${TAG#v}
           EOF
 
   chart:

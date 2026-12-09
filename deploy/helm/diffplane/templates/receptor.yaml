@@ -1,0 +1,242 @@
+{{- if .Values.receptor.enabled }}
+{{- $name := printf "%s-receptor" (include "diffplane.fullname" .) }}
+{{/*
+Receptor controller: the one node of Diffplane's Receptor mesh that runs in the cluster.
+It dials the execution nodes (or they dial it: receptor.listener) over mutual TLS and signs
+the work it submits with the Diffplane work-signing key; nodes configured with
+`verifysignature: true` run nothing else. See docs/RECEPTOR_INTEGRATION.md.
+
+The app reaches the control socket through the control-tls container: mutual TLS on
+receptor.controlPort, forwarded to the Unix socket. Not Receptor's own TCP control
+listener, because Receptor requires every command on a non-Unix connection about signed
+remote work (results, cancel, release) to carry its own signature, which receptorctl
+cannot produce (receptor pkg/workceptor/controlsvc.go, processSignature). Over that
+listener the app could submit jobs but never read their output. The front is
+scripts/receptor_control_tls.py rather than socat: see its docstring.
+
+A single replica on purpose: Receptor keeps the state of submitted work units in its
+datadir, so the controller that submitted a job is the one that can report on it. The
+datadir is a PVC so that state survives a restart; Recreate avoids two controllers with
+the same node ID.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+    app.kubernetes.io/component: receptor
+data:
+  receptor.conf: |
+    - node:
+        id: {{ .Values.receptor.nodeId }}
+        datadir: /var/lib/receptor
+
+    - log-level: {{ .Values.receptor.logLevel }}
+
+    # Mesh links and the execution nodes' control service (RECEPTOR_WORK_TLS_CLIENT).
+    - tls-client:
+        name: mesh
+        cert: /etc/receptor/tls/controller.crt
+        key: /etc/receptor/tls/controller.key
+        rootcas: /etc/receptor/tls/ca.crt
+        mintls13: true
+
+    - work-signing:
+        privatekey: /etc/receptor/tls/work-private.pem
+        tokenexpiration: {{ .Values.receptor.workSigningTokenExpiration }}
+
+    # Local only; the app comes in through control-tls.
+    - control-service:
+        service: control
+        filename: /var/run/receptor/receptor.sock
+    {{- range .Values.receptor.peers }}
+
+    - tcp-peer:
+        address: {{ .address }}
+        redial: true
+        tls: mesh
+    {{- end }}
+    {{- if .Values.receptor.listener.enabled }}
+
+    # Execution nodes dial in instead (when the cluster cannot reach them).
+    - tls-server:
+        name: mesh_server
+        cert: /etc/receptor/tls/controller.crt
+        key: /etc/receptor/tls/controller.key
+        clientcas: /etc/receptor/tls/ca.crt
+        requireclientcert: true
+        mintls13: true
+    - tcp-listener:
+        port: {{ .Values.receptor.listener.port }}
+        tls: mesh_server
+    {{- end }}
+  {{/* For the app: receptorctl reads the tls-client named by RECEPTORCTL_TLSCLIENT. */}}
+  receptorctl.yaml: |
+    - tls-client:
+        name: client
+        cert: /etc/receptorctl/tls/client.crt
+        key: /etc/receptorctl/tls/client.key
+        rootcas: /etc/receptorctl/tls/ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+    app.kubernetes.io/component: receptor
+spec:
+  type: ClusterIP
+  selector: {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "receptor") | nindent 4 }}
+  ports:
+    - name: control
+      port: {{ .Values.receptor.controlPort }}
+      targetPort: control
+    {{- if .Values.receptor.listener.enabled }}
+    - name: mesh
+      port: {{ .Values.receptor.listener.port }}
+      targetPort: mesh
+    {{- end }}
+{{- if .Values.receptor.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+    app.kubernetes.io/component: receptor
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.receptor.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.receptor.persistence.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "diffplane.labels" . | nindent 4 }}
+    app.kubernetes.io/component: receptor
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "receptor") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{/* The ConfigMap is rendered from these values only; roll the pod when they change. */}}
+        checksum/config: {{ toYaml .Values.receptor | sha256sum }}
+      labels: {{- include "diffplane.componentSelectorLabels" (dict "ctx" . "component" "receptor") | nindent 8 }}
+        app.kubernetes.io/component: receptor
+    spec:
+      {{/* Its own account if set: with provider aws its IAM role then reads only the controller secret. */}}
+      serviceAccountName: {{ include "diffplane.receptorServiceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 998
+        runAsGroup: 998
+        fsGroup: 998
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: receptor
+          image: "{{ .Values.receptor.image.repository }}:{{ .Values.receptor.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.receptor.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- if .Values.receptor.listener.enabled }}
+          ports:
+            - name: mesh
+              containerPort: {{ .Values.receptor.listener.port }}
+          {{- end }}
+          readinessProbe:
+            exec:
+              command: ["receptorctl", "--socket", "/var/run/receptor/receptor.sock", "status"]
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["receptorctl", "--socket", "/var/run/receptor/receptor.sock", "status"]
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources: {{- toYaml .Values.receptor.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/receptor/receptor.conf
+              subPath: receptor.conf
+            - name: tls
+              mountPath: /etc/receptor/tls
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/receptor
+            - name: run
+              mountPath: /var/run/receptor
+            - name: tmp
+              mountPath: /tmp
+        {{/* The app's receptorctl: mutual TLS (client certificate from the mesh CA). */}}
+        - name: control-tls
+          image: "{{ .Values.receptor.image.repository }}:{{ .Values.receptor.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.receptor.image.pullPolicy }}
+          command:
+            - python3
+            - /usr/local/bin/receptor_control_tls.py
+            - --port={{ .Values.receptor.controlPort }}
+            - --cert=/etc/receptor/tls/controller.crt
+            - --key=/etc/receptor/tls/controller.key
+            - --cafile=/etc/receptor/tls/ca.crt
+            - --socket=/var/run/receptor/receptor.sock
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: control
+              containerPort: {{ .Values.receptor.controlPort }}
+          readinessProbe:
+            tcpSocket: { port: control }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/receptor/tls
+              readOnly: true
+            - name: run
+              mountPath: /var/run/receptor
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        {{- include "diffplane.receptorVolume" (dict "root" $ "purpose" "controller" "name" "tls") | nindent 8 }}
+        - name: data
+          {{- if .Values.receptor.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

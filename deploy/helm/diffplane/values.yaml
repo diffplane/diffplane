@@ -279,3 +279,56 @@ podLabels: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# --- Receptor controller -------------------------------------------------------
+# Runs Ansible deployments on Receptor execution nodes outside the cluster. One
+# controller pod dials the nodes over mutual TLS, signs the work it submits (nodes with
+# `verifysignature: true` refuse anything else), and serves the app's receptorctl over
+# mutual TLS. Certificates and keys: scripts/receptor-pki.sh. See
+# docs/RECEPTOR_INTEGRATION.md ("Securing the mesh").
+receptor:
+  enabled: false
+  image:
+    repository: ghcr.io/diffplane/receptor
+    tag: ""              # defaults to .Chart.AppVersion, like the app image
+    pullPolicy: IfNotPresent
+  nodeId: diffplane-controller   # must match the controller certificate's node ID
+  logLevel: info
+  # Mesh PKI (scripts/receptor-pki.sh), one secret per consumer so each pod reads only
+  # its own:
+  #   ca         -> web pods, issue node install bundles  (ca_crt, ca_key, work_public_pem)
+  #   client     -> web and worker pods, receptorctl      (ca_crt, client_crt, client_key)
+  #   controller -> controller pod                         (ca_crt, controller_crt,
+  #                                                         controller_key, work_private_pem)
+  # provider kubernetes: Secret names in the release namespace.
+  # provider aws: AWS Secrets Manager names or ARNs, mounted with the Secrets Store CSI
+  #   driver (and its aws provider); the pods' service accounts need an IAM role that
+  #   may read them.
+  # Leave ca empty to keep the CA key out of the cluster and issue node certificates
+  # with scripts/receptor-pki.sh --node instead.
+  # The controller certificate must carry the DNS name <fullname>-receptor.
+  secrets:
+    provider: kubernetes
+    region: ""           # provider aws only
+    ca: ""
+    client: ""
+    controller: ""
+  # Service account of the controller pod. Empty: the app's.
+  serviceAccountName: ""
+  controlPort: 27198
+  workSigningTokenExpiration: 30m
+  # Execution nodes the controller dials, e.g.
+  #   - address: exec-01.dc1.example.com:27199
+  peers: []
+  # Alternatively the nodes dial the controller (exposing this port is up to you).
+  listener:
+    enabled: false
+    port: 27199
+  # Work unit state. Without it a controller restart forgets running jobs.
+  persistence:
+    enabled: true
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }

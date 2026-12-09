@@ -68,9 +68,30 @@ envFrom:
       name: {{ .configName }}
   - secretRef:
       name: {{ .secretName }}
-{{- with .ctx.Values.extraEnv }}
+{{- if or .ctx.Values.extraEnv .ctx.Values.receptor.enabled }}
 env:
+{{- if .ctx.Values.receptor.enabled }}
+  {{- /* The Receptor controller (templates/receptor.yaml), over mutual TLS. */}}
+  - name: RECEPTOR_ADDRESS
+    value: "tls://{{ include "diffplane.fullname" .ctx }}-receptor:{{ .ctx.Values.receptor.controlPort }}"
+  - name: RECEPTORCTL_CONFIG
+    value: /etc/receptorctl/receptorctl.yaml
+  - name: RECEPTORCTL_TLSCLIENT
+    value: client
+  {{- /* Execution nodes accept only signed work; the controller signs it. */}}
+  - name: RECEPTOR_SIGN_WORK
+    value: "true"
+  - name: RECEPTOR_WORK_TLS_CLIENT
+    value: mesh
+  {{- if .ctx.Values.receptor.secrets.ca }}
+  {{- /* The mesh CA, to issue node install bundles (mounted on the web pods only). */}}
+  - name: RECEPTOR_CA_DIR
+    value: /etc/diffplane/receptor-ca
+  {{- end }}
+{{- end }}
+{{- with .ctx.Values.extraEnv }}
 {{ toYaml . | indent 2 }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -108,6 +129,20 @@ Helm surfaces these at install/upgrade time, before anything reaches the cluster
 {{- if eq (.Values.config.POLICY_IMPORT_ENABLED | default "false" | toString | lower) "true" }}
 {{- fail "\n\nPOLICY_IMPORT_ENABLED=true lets one admin rewrite the approval and deployment-window\npolicies through the API, effective immediately. Manage policies in version control and\nmount them read-only; see docs/COMPLIANCE_AND_POLICIES.md.\n" }}
 {{- end }}
+{{- if .Values.receptor.enabled }}
+{{- if not (has .Values.receptor.secrets.provider (list "aws" "kubernetes")) }}
+{{- fail "\n\nreceptor.secrets.provider must be kubernetes or aws.\n" }}
+{{- end }}
+{{- if or (not .Values.receptor.secrets.controller) (not .Values.receptor.secrets.client) }}
+{{- fail "\n\nreceptor.enabled needs receptor.secrets.controller and receptor.secrets.client\n(scripts/receptor-pki.sh writes them; receptor.secrets.ca is needed to issue node bundles).\n" }}
+{{- end }}
+{{- if and (not .Values.receptor.peers) (not .Values.receptor.listener.enabled) }}
+{{- fail "\n\nreceptor.enabled with no receptor.peers and the listener off: the controller would\nreach no execution node.\n" }}
+{{- end }}
+{{- if and (eq .Values.receptor.secrets.provider "aws") (not .Values.receptor.secrets.region) }}
+{{- fail "\n\nreceptor.secrets.provider=aws needs receptor.secrets.region.\n" }}
+{{- end }}
+{{- end }}
 {{- if eq (.Values.config.CORS_ALLOW_ORIGINS | toString) "*" }}
 {{- fail "\n\nCORS_ALLOW_ORIGINS must not be \"*\". Wildcard origins cannot be combined with cookie\nauthentication; the application rejects this at startup. List exact origins.\n" }}
 {{- end }}
@@ -125,4 +160,90 @@ overwritten later in the registry cannot change what a release runs.
 {{- else -}}
 {{ .Values.image.repository }}:{{ $tag }}
 {{- end -}}
+{{- end }}
+
+{{/*
+Receptor mesh secrets, one per consumer so each pod reads only its own:
+  ca         app pod: issues node install bundles (plugins/ansible_receptor/pki.py)
+  client     app pod: receptorctl's client certificate for the controller
+  controller controller pod: mesh certificate and the work-signing private key
+Keys are the Secret's keys (provider kubernetes) or the JSON keys of the AWS secret
+(provider aws); path is the file name in the pod. scripts/receptor-pki.sh
+writes these documents.
+*/}}
+{{- define "diffplane.receptorFileMap" -}}
+ca:
+  - { key: ca_crt, path: ca.crt }
+  - { key: ca_key, path: ca.key }
+  - { key: work_public_pem, path: work-public.pem }
+client:
+  - { key: ca_crt, path: ca.crt }
+  - { key: client_crt, path: client.crt }
+  - { key: client_key, path: client.key }
+controller:
+  - { key: ca_crt, path: ca.crt }
+  - { key: controller_crt, path: controller.crt }
+  - { key: controller_key, path: controller.key }
+  - { key: work_private_pem, path: work-private.pem }
+{{- end }}
+
+{{/* A pod volume for one receptor secret. Call with (dict "root" $ "purpose" "ca" "name" "vol"). */}}
+{{- define "diffplane.receptorVolume" -}}
+{{- $root := .root -}}
+{{- $files := index (include "diffplane.receptorFileMap" $root | fromYaml) .purpose -}}
+- name: {{ .name }}
+{{- if eq $root.Values.receptor.secrets.provider "aws" }}
+  csi:
+    driver: secrets-store.csi.k8s.io
+    readOnly: true
+    volumeAttributes:
+      secretProviderClass: {{ include "diffplane.fullname" $root }}-receptor-{{ .purpose }}
+{{- else }}
+  secret:
+    secretName: {{ index $root.Values.receptor.secrets .purpose }}
+    defaultMode: 0440
+    items:
+    {{- range $files }}
+      - { key: {{ .key }}, path: {{ .path }} }
+    {{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "diffplane.receptorServiceAccountName" -}}
+{{- .Values.receptor.serviceAccountName | default (include "diffplane.serviceAccountName" .) }}
+{{- end }}
+
+{{/*
+Receptor client volumes for a pod that submits work (web and worker pods). The mesh CA,
+which issues node install bundles, only with "ca" true: the web pods serve that endpoint,
+workers never need the CA key.
+*/}}
+{{- define "diffplane.receptorMounts" -}}
+{{- if .root.Values.receptor.enabled }}
+- name: receptorctl
+  mountPath: /etc/receptorctl/receptorctl.yaml
+  subPath: receptorctl.yaml
+- name: receptorctl-tls
+  mountPath: /etc/receptorctl/tls
+  readOnly: true
+{{- if and .ca .root.Values.receptor.secrets.ca }}
+- name: receptor-ca
+  mountPath: /etc/diffplane/receptor-ca
+  readOnly: true
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "diffplane.receptorVolumes" -}}
+{{- if .root.Values.receptor.enabled }}
+- name: receptorctl
+  configMap:
+    name: {{ include "diffplane.fullname" .root }}-receptor
+    items:
+      - { key: receptorctl.yaml, path: receptorctl.yaml }
+{{ include "diffplane.receptorVolume" (dict "root" .root "purpose" "client" "name" "receptorctl-tls") }}
+{{- if and .ca .root.Values.receptor.secrets.ca }}
+{{ include "diffplane.receptorVolume" (dict "root" .root "purpose" "ca" "name" "receptor-ca") }}
+{{- end }}
+{{- end }}
 {{- end }}

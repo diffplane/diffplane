@@ -55,6 +55,7 @@ spec:
               mountPath: /app/policies
             - name: state
               mountPath: /var/lib/diffplane
+            {{- include "diffplane.receptorMounts" (dict "root" $ "ca" true) | nindent 12 }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -74,6 +75,7 @@ spec:
         */}}
         - name: state
           emptyDir: {}
+        {{- include "diffplane.receptorVolumes" (dict "root" $ "ca" true) | nindent 8 }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

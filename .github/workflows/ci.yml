@@ -23,7 +23,7 @@ jobs:
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
       - name: Compile check
-        run: python -m compileall -q main.py seed.py webhook_signatures.py audit_log.py opa_client.py notifications.py webhook_replay_protection.py migrate.py api/ core/ services/ plugins/ alembic/
+        run: python -m compileall -q main.py webhook_signatures.py audit_log.py opa_client.py notifications.py webhook_replay_protection.py migrate.py api/ core/ services/ plugins/ alembic/ scripts/receptor_control_tls.py
       - name: Unit tests
         run: pytest tests/unit -v
 

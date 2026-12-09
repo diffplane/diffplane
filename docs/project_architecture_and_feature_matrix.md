@@ -218,7 +218,7 @@ transition.
 | ~~Bypass routes~~ | Resolved. Terraform/Pulumi apply and destroy need an approved change, ArgoCD direct sync is off by default, secret rotation is admin-only with generated values, the policy import API is off, and a manual deploy runs only the `payload.deploy` the approvers saw. |
 | A database superuser can disable the append-only triggers | By design of Postgres. What they then change is detected (signatures, exported checkpoints) rather than prevented. Keep superuser credentials away from operators of the app. |
 | Local signing key sits in the app environment | With `SIGNER_BACKEND=local`, whoever holds both the app's environment and the database can forge approvals. Use `SIGNER_BACKEND=vault-transit` in production. |
-| Receptor mesh is not authenticated by default | The bundled compose uses a plain `tcp-listener`; anyone reaching it can submit work. Use TLS with client certificates and Receptor work signing in production (see [RECEPTOR_INTEGRATION.md](RECEPTOR_INTEGRATION.md)). |
+| Receptor mesh is not secured in the compose demo | Production setups get mutual TLS, signed work (nodes refuse anything else) and Diffplane-issued node certificates: the Helm chart's `receptor.enabled` sets it up ([RECEPTOR_INTEGRATION.md](RECEPTOR_INTEGRATION.md#securing-the-mesh)). The bundled `docker-compose.yml` still uses a plain `tcp-listener` for the demo. |
 | The Pulumi executor has no shared token | Unlike the Terraform executor, it is not authenticated; restrict it at the network level. |
 | Rate limiting is per-instance | `/login` is limited in-process only; it does not coordinate across replicas. |
 
