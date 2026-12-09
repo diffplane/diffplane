@@ -21,7 +21,7 @@ To test each plugin "with the real deal" in a local development environment, the
 ### B. ArgoCD Plugin (Mock Server)
 - **Problem**: The official ArgoCD server container crashes in standalone mode without access to a live Kubernetes API.
 - **Solution**: Replaced the ArgoCD image in `docker-compose.yml` with a lightweight custom Python mock server (`examples/argocd/argocd_mock_server.py`) that implements ArgoCD's REST API (`/healthz`, `/api/v1/session`, and `/api/v1/applications`). This permits testing the plugin's discovery, listing, and synchronization logic end-to-end.
-- **Recipe**: Standardized inside `docker-compose.yml` using `image: python:3.11-slim`.
+- **Recipe**: Standardized inside `docker-compose.yml` using `image: python:3.14-slim`.
 
 ### C. Ansible Receptor Plugin (Receptor Node)
 - **Service**: Uses `receptor-node-01` container running Receptor and Ansible Runner.

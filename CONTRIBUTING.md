@@ -28,7 +28,7 @@ Python code is baked into the image, so rebuild the `app` service after changing
 
 ### Without Docker
 
-You need Python 3.11, 3.12 or 3.13 and a PostgreSQL 14+ database.
+You need Python 3.14 (the version the images ship and CI tests) and a PostgreSQL 14+ database.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate

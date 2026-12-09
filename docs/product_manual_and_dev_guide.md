@@ -9,7 +9,7 @@ Diffplane is an open-source control plane for reviewing delivery changes across 
 ### Prerequisites
 
 - **Docker** and **Docker Compose V2** (`docker compose`)
-- **Python 3.11, 3.12 or 3.13** (for local development)
+- **Python 3.14** (for local development; the version the images ship and CI tests)
 - **PostgreSQL 16+** (managed by Docker Compose)
 
 ### Launch with Docker Compose
@@ -81,7 +81,7 @@ Diffplane comes with a complete stack:
 | **GitLab CI/CD Integration** | Pipeline monitoring, webhooks, approval gates | ✅ Active |
 | **GitHub Actions Integration** | Workflow monitoring, webhooks, approval gates | ✅ Active |
 | **Secrets Management** | Discover secrets in IaC, rotate across Vault/AWS/Azure/GCP | ✅ Active |
-| **Docker Build** | Python 3.13-slim image | ✅ Active |
+| **Docker Build** | Python 3.14-slim image | ✅ Active |
 | **Helm Chart** | Kubernetes deployment templates | ✅ Active |
 
 ### 📋 Future Features
@@ -135,7 +135,7 @@ Diffplane comes with a complete stack:
 Diffplane/
 ├── main.py                    # FastAPI application core
 ├── requirements.txt           # Python dependencies
-├── Dockerfile                 # Python 3.13-slim image
+├── Dockerfile                 # Python 3.14-slim image
 ├── docker-compose.yml         # Multi-service orchestration
 ├── migrate.py                 # Database migration runner
 │
@@ -473,7 +473,7 @@ helm upgrade diffplane ./deploy/helm/diffplane
 
 ### Environment Requirements
 
-- **Python**: 3.11+
+- **Python**: 3.14
 - **PostgreSQL**: 16+
 - **Redis**: 7+ (for plugins)
 - **Memory**: 512MB minimum, 2GB recommended

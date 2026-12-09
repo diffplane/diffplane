@@ -307,7 +307,7 @@ services:
       retries: 5
 
   argocd-server:
-    image: python:3.11-slim
+    image: python:3.14-slim
     command: python3 /argocd/argocd_mock_server.py
     ports:
       - "127.0.0.1:8081:8080"

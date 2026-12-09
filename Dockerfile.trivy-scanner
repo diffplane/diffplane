@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.14-slim
 
 # Trivy, pinned and checksum-verified (release v0.77.0, trivy_0.77.0_checksums.txt).
 ARG TRIVY_VERSION=0.77.0

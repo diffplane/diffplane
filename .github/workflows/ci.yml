@@ -7,19 +7,16 @@ on:
     branches: [ main, master ]
 
 jobs:
-  # Fast feedback: syntax and unit tests on every supported Python. No services needed.
+  # Fast feedback: syntax and unit tests. No services needed. One Python version:
+  # the one the images ship (Dockerfile), so CI tests what runs in production.
   python:
-    name: Python ${{ matrix.python-version }} unit tests
+    name: Python 3.14 unit tests
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.11', '3.12', '3.13']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: '3.14'
           cache: pip
       - name: Install dependencies
         run: |
@@ -38,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.14'
           cache: pip
       - name: Install dependencies
         run: |
@@ -199,7 +196,7 @@ jobs:
           ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.14'
           cache: pip
           cache-dependency-path: website/requirements.txt
 
