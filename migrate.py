@@ -53,7 +53,7 @@ from sqlalchemy import create_engine, inspect, text  # noqa: E402
 # Tables the application may only read and append to (see migration 0018).
 APPEND_ONLY_TABLES = (
     "audit_log", "audit_checkpoints", "change_approvals", "compliance_attestations",
-    "release_notes_documents", "release_notes_signatures",
+    "release_notes_documents", "release_notes_signatures", "installation_environments",
 )
 
 ROOT = os.path.dirname(os.path.abspath(__file__))

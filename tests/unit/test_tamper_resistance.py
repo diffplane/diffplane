@@ -35,6 +35,8 @@ def signing(monkeypatch):
     monkeypatch.delenv("REQUIRE_GOVERNANCE_SIGNATURES", raising=False)
     monkeypatch.setenv("SIGNER_BACKEND", "local")
     monkeypatch.setenv("GOVERNANCE_SIGNING_KEY", _new_key())
+    # Production: the protections under test are development features elsewhere.
+    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
 
 
 def _change(**payload):
@@ -86,11 +88,21 @@ def test_signatures_are_required_once_a_key_exists(signing):
     assert signer.required()
 
 
-def test_no_key_means_signatures_are_not_required(monkeypatch):
+def test_production_requires_signatures_even_without_a_key(monkeypatch):
     for name in ("GOVERNANCE_SIGNING_KEY", "ATTESTATION_SIGNING_KEY", "REQUIRE_GOVERNANCE_SIGNATURES"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
     monkeypatch.setenv("SIGNER_BACKEND", "local")
-    assert not signer.enabled() and not signer.required()
+    assert not signer.enabled() and signer.required()
+
+
+@pytest.mark.parametrize("env", ["", "dev", "DEV", "test", "STG"])
+def test_outside_production_signatures_are_optional(monkeypatch, env):
+    monkeypatch.delenv("REQUIRE_GOVERNANCE_SIGNATURES", raising=False)
+    monkeypatch.setenv("DIFFPLANE_ENV", env)
+    assert not signer.required()
+    monkeypatch.setenv("REQUIRE_GOVERNANCE_SIGNATURES", "true")
+    assert signer.required()
 
 
 # --- approvals ----------------------------------------------------------------------
@@ -311,7 +323,7 @@ def test_manual_run_paths_stay_inside_the_playbook_directory(path):
 def test_published_dev_secrets_are_refused(monkeypatch):
     from core import startup_checks
     monkeypatch.setenv("LEDGER_HMAC_KEY", "local-development-ledger-key-do-not-use-in-production")
-    monkeypatch.setattr(startup_checks.settings, "allow_insecure_dev_defaults", False)
+    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
     with pytest.raises(startup_checks.InsecureConfiguration, match="LEDGER_HMAC_KEY"):
         startup_checks.enforce()
 
@@ -324,8 +336,23 @@ def test_demo_passwords_are_refused(monkeypatch, signing):
     assert any("demo password" in p for p in startup_checks.problems())
 
 
-def test_dev_flag_allows_start_with_warnings(monkeypatch):
+@pytest.mark.parametrize("env", ["development", "test", "staging"])
+def test_non_production_starts_with_warnings(monkeypatch, env):
     from core import startup_checks
     monkeypatch.delenv("LEDGER_HMAC_KEY", raising=False)
-    monkeypatch.setattr(startup_checks.settings, "allow_insecure_dev_defaults", True)
+    monkeypatch.setenv("DIFFPLANE_ENV", env)
     startup_checks.enforce()  # does not raise
+
+
+def test_unsigned_order_runs_only_outside_production(monkeypatch):
+    from types import SimpleNamespace
+    for name in ("GOVERNANCE_SIGNING_KEY", "ATTESTATION_SIGNING_KEY", "REQUIRE_GOVERNANCE_SIGNATURES"):
+        monkeypatch.delenv(name, raising=False)
+    order = SimpleNamespace(deployment_id="d", change_id="c", environment="staging", executor="ansible",
+                            executor_config=None, playbook_name="p.yml", inventory=None, extra_vars=None,
+                            datacenter=None, target_node_id=None, commit_sha=None, subject_hash=None,
+                            triggered_by="alice", order_signature=None)
+    monkeypatch.setenv("DIFFPLANE_ENV", "development")
+    assert deploy_orders.order_is_authentic(order)
+    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    assert not deploy_orders.order_is_authentic(order)

@@ -152,8 +152,11 @@ async def logout(
 
 @router.get("/api/health")
 async def health():
-    """Liveness: the process is up and serving. Deliberately cheap."""
-    return {"status": "ok"}
+    """Liveness: the process is up and serving. Deliberately cheap. Also says which
+    kind of installation this is, so a non-production one is never mistaken for
+    production (the UI shows a banner)."""
+    from core import environment
+    return {"status": "ok", "environment": environment.current()}
 
 @router.get("/api/health/ready")
 async def readiness(response: Response):

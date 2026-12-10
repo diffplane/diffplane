@@ -39,8 +39,10 @@ helm template diffplane "$CHART" --set existingSecret=x --set migrations.existin
 
 # Unsafe settings refuse to render.
 refuses --set existingSecret=x --set 'config.CORS_ALLOW_ORIGINS=*' || fail "wildcard CORS rendered"
-refuses --set existingSecret=x --set config.DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true \
-  || fail "insecure dev defaults rendered"
+refuses --set existingSecret=x --set config.REQUIRE_GOVERNANCE_SIGNATURES=false \
+  || fail "unsigned governance rendered for production"
+helm template diffplane "$CHART" --set existingSecret=x --set config.DIFFPLANE_ENV=STG \
+  --set config.REQUIRE_GOVERNANCE_SIGNATURES=false >/dev/null || fail "staging could not relax signatures"
 refuses --set existingSecret=x --set config.POLICY_IMPORT_ENABLED=true || fail "policy import rendered"
 
 # A digest pins every container that runs the application image.

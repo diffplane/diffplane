@@ -99,8 +99,8 @@ prints the private key for `ATTESTATION_SIGNING_KEY` and the matching public key
 
 `LEDGER_HMAC_KEY` and a governance signing key (section 7) are **required**: the
 application refuses to start without them, and refuses the published development
-values from `docker-compose*.yml`, unless `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`
-marks a development machine (`core/startup_checks.py`). Without
+values from `docker-compose*.yml`, in production (`core/startup_checks.py`; see
+[Environments](#10-environments-development-features-and-the-production-lock)). Without
 `ATTESTATION_SIGNING_KEY`, attestations are recorded but unsigned and a warning is
 logged.
 
@@ -266,11 +266,10 @@ vault token create -policy=diffplane-signer -period=768h
 **Rotation.** Put the old public key in `GOVERNANCE_TRUSTED_PUBLIC_KEYS` before
 switching keys, or existing approvals and queued deployments stop verifying.
 
-**Upgrading.** Approvals recorded before signing have no signature and stop counting
-once a key is configured: changes awaiting deployment need re-approval. To phase
-this in, `REQUIRE_GOVERNANCE_SIGNATURES=false` lets unsigned legacy decisions count
-(decisions about a different subject still never do); turn it off again once
-in-flight changes are through.
+**Upgrading.** Approvals recorded before signing have no signature and do not count
+in production: changes awaiting deployment need re-approval. (Outside production
+unsigned decisions count -- section 10 -- but a decision about a different subject
+never does.)
 
 ## 8. Database roles and append-only tables
 
@@ -330,6 +329,41 @@ The tests are deliberately weighted toward the negative cases. An implementation
 ever exercised on untampered data proves nothing.
 
 ---
+
+## 10. Environments: development features and the production lock
+
+`DIFFPLANE_ENV=PROD` (or `PRODUCTION`, any case) turns development features off.
+**Any other value, or none, is development mode** -- so every production
+installation must set `PROD`. The Helm chart does by default; the compose files set
+`DEV`.
+
+| | `PROD` | anything else, or unset |
+|---|---|---|
+| Unsigned approval decisions | never count | count (a decision about a different subject still never does) |
+| Unsigned deployment orders (e.g. rows written by tests) | refused by the worker | run |
+| `REQUIRE_GOVERNANCE_SIGNATURES` | always on; `false` stops the process | off by default; `true` turns it on |
+| Published dev secrets, demo passwords, no signing key | the process stops | allowed, with warnings |
+| UI | -- | a **DEVELOPMENT MODE!** banner on every page, linking to `/static/development-mode.html`, which lists what is switched off; `/api/health` reports the environment |
+
+Signing itself does not change: with a key configured, everything is still signed
+in every environment.
+
+**The production lock.** Every start (web app and standalone worker) records its
+environment in `installation_environments` -- append-only, like the audit log -- and
+writes a `system.environment` audit record when it changes. Once a database has run
+as production, the application refuses to start against it with any other value:
+
+```
+This database has run in production; it cannot be started with DIFFPLANE_ENV=dev.
+```
+
+So the cheap attack -- restart a production installation without `PROD` for a
+minute, queue an unsigned deployment, switch back -- does not work, and neither does
+forgetting the variable on a later upgrade. A development database may be promoted to
+`PROD`; its unsigned records then stop counting and stop running. The lock only
+protects a database that has run as `PROD` once, so set it from the first start.
+
+The setting replaces `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS`, which is no longer read.
 
 ## See also
 

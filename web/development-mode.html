@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Development mode - Diffplane</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/styles.css">
+    <style>
+        body { background: var(--bg-primary, #f8fafc); }
+        .devmode { max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; line-height: 1.55; }
+        .devmode h1 { color: #b45309; letter-spacing: 0.04em; margin-bottom: 4px; }
+        .devmode h2 { margin-top: 32px; }
+        .devmode table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        .devmode th, .devmode td { text-align: left; vertical-align: top; padding: 8px 10px;
+                                   border-bottom: 1px solid var(--border-color, #e2e8f0); }
+        .devmode th { font-size: 0.85rem; text-transform: uppercase; opacity: 0.75; }
+        .devmode code { font-size: 0.9em; }
+        .devmode ul { padding-left: 22px; }
+        .devmode .callout { border-left: 4px solid #b45309; padding: 10px 14px; margin: 20px 0;
+                            background: rgba(180, 83, 9, 0.08); }
+    </style>
+</head>
+<body>
+<main class="devmode">
+    <p><a href="/">&larr; Back to Diffplane</a></p>
+    <h1>DEVELOPMENT MODE!</h1>
+    <p>This installation is not running with <code>DIFFPLANE_ENV=PROD</code>. Any other
+       value, or no value at all, is development mode. Some tamper protections are
+       switched off so that local stacks and automated tests can work with fixture data
+       written straight into the database.</p>
+
+    <div class="callout">
+        <strong>Never use development mode with production data.</strong> Approvals and
+        deployments recorded here are not proof that the right people approved what ran.
+    </div>
+
+    <h2>Not active in development mode</h2>
+    <table>
+        <thead>
+        <tr><th>Protection</th><th>In PROD</th><th>In development mode</th></tr>
+        </thead>
+        <tbody>
+        <tr>
+            <td>Approval signatures</td>
+            <td>Only decisions signed by a trusted governance key count.</td>
+            <td>Unsigned decisions count too, including rows inserted directly into the
+                database. A decision about a different commit or content still never counts.</td>
+        </tr>
+        <tr>
+            <td>Deployment order signatures</td>
+            <td>The worker refuses any deployment whose order is unsigned or was edited
+                after signing.</td>
+            <td>Unsigned deployment orders run.</td>
+        </tr>
+        <tr>
+            <td>Audit checkpoint signatures</td>
+            <td>Integrity verification rejects checkpoints without a valid signature.</td>
+            <td>Unsigned checkpoints are accepted as evidence.</td>
+        </tr>
+        <tr>
+            <td>Governance signing key</td>
+            <td>Required. Without one the application does not start, and no decision
+                is recorded unsigned.</td>
+            <td>Optional. Without one, decisions and orders are stored unsigned.</td>
+        </tr>
+        <tr>
+            <td>Published development secrets</td>
+            <td>The application refuses to start with any value from the repository's
+                compose files (<code>SESSION_SECRET</code>, <code>ENCRYPTION_KEY</code>,
+                <code>LEDGER_HMAC_KEY</code>, signing keys).</td>
+            <td>Allowed, with a warning in the log.</td>
+        </tr>
+        <tr>
+            <td>Audit chain key</td>
+            <td>Without <code>LEDGER_HMAC_KEY</code> the application does not start.</td>
+            <td>Allowed, with a warning: anyone with database access could rewrite the
+                audit chain.</td>
+        </tr>
+        <tr>
+            <td>Demo passwords</td>
+            <td>Local users with a published demo password (<code>adminpass</code>, ...)
+                stop the application from starting.</td>
+            <td>Allowed, with a warning.</td>
+        </tr>
+        <tr>
+            <td><code>REQUIRE_GOVERNANCE_SIGNATURES</code></td>
+            <td>Always on. Setting it to <code>false</code> stops the application.</td>
+            <td>Off by default. Set it to <code>true</code> to test the production
+                behaviour.</td>
+        </tr>
+        </tbody>
+    </table>
+
+    <h2>Still active</h2>
+    <ul>
+        <li>Sign-in, roles and per-repository deploy permissions.</li>
+        <li>Four-eyes: authors cannot approve their own changes, and the required number
+            of approvers is enforced.</li>
+        <li>OPA policies: risk, deployment windows and security levels.</li>
+        <li>Approvals bound to the reviewed commit and content.</li>
+        <li>Append-only approvals and audit log, and the audit hash chain.</li>
+        <li>Signing, whenever a governance key is configured.</li>
+    </ul>
+
+    <h2>Switching to production</h2>
+    <p>Set <code>DIFFPLANE_ENV=PROD</code> (the Helm chart does this by default), replace
+       every development secret and demo password, and configure a governance signing
+       key. Records stored unsigned in development mode stop counting and stop running.</p>
+    <p>Once a database has run with <code>PROD</code>, the application refuses to start
+       against it in development mode, so production data can never be switched back to
+       accept unsigned approvals or deployments.</p>
+</main>
+</body>
+</html>

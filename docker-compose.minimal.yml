@@ -63,9 +63,10 @@ services:
       LEDGER_HMAC_KEY: local-development-ledger-key-do-not-use-in-production
       ATTESTATION_SIGNING_KEY: "UAYXcpYOI5JLtz0trDXJR7hEw3kqZI3XV/Wyy+dP0DA="
       COOKIE_SECURE: "false"
-      # Every secret in this file is public. The app refuses to start with published
-      # values or demo passwords unless this says it is a development stack.
-      DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS: "true"
+      # Every secret in this file is public. Anything but PROD is development mode:
+      # the app starts with them (warnings only) and accepts unsigned approvals and
+      # deployment orders, so tests can write them directly. PROD allows neither.
+      DIFFPLANE_ENV: DEV
       # Signs approvals, deployment orders and audit checkpoints (core.signer). Dev key;
       # in production use SIGNER_BACKEND=vault-transit so the app never holds it.
       GOVERNANCE_SIGNING_KEY: "UAYXcpYOI5JLtz0trDXJR7hEw3kqZI3XV/Wyy+dP0DA="
@@ -78,8 +79,9 @@ services:
       OPA_TOKEN: local-development-opa-token
       CORS_ALLOW_ORIGINS: ""
       AUTH_MODE: basic
-      # admin/adminpass, editor/editorpass, reviewer/reviewerpass, viewer/viewpass
-      BASIC_AUTH_USERS: admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor
+      # admin/adminpass, editor/editorpass, reviewer/reviewerpass, approver/approverpass,
+      # viewer/viewpass
+      BASIC_AUTH_USERS: admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor,approver:scrypt.a011006828ab3403c8254ef091f35d8d.2bf4b76d7b5f169c4039a3f2bdf06e439bdd200bcec17177bdddc274500c3cf7:editor
       GITLAB_WEBHOOK_SECRET: supersecret
       GITHUB_WEBHOOK_SECRET: supersecret
       FLUX_WEBHOOK_SECRET: supersecret

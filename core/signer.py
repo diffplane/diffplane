@@ -175,11 +175,14 @@ def verify(kind: str, payload: Dict[str, Any], signature: Optional[str]) -> bool
 def required() -> bool:
     """Whether unsigned governance rows are refused.
 
-    On whenever a signer is configured. REQUIRE_GOVERNANCE_SIGNATURES=false turns it
-    off -- only for migrating an installation whose existing approvals predate
-    signing, and only until they are re-approved.
+    Always in production (DIFFPLANE_ENV, core.environment) -- with no signer the
+    application does not start, and nothing unsigned is ever accepted. Elsewhere off
+    by default, so tests and fixtures may write approvals and deployment orders
+    directly; REQUIRE_GOVERNANCE_SIGNATURES=true turns it on to exercise the real
+    behaviour. (=false in production is refused at startup.)
     """
+    from core import environment
+    if environment.is_production():
+        return True
     flag = _env("REQUIRE_GOVERNANCE_SIGNATURES")
-    if flag:
-        return flag.lower() in ("1", "true", "yes", "on")
-    return enabled()
+    return flag.lower() in ("1", "true", "yes", "on") if flag else False

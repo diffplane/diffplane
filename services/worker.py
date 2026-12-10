@@ -121,6 +121,11 @@ async def _main() -> None:
         level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
+    # The same refusals as the web app: this process runs the deployments.
+    from core.db import verify_connection
+    from core import startup_checks
+    verify_connection()
+    startup_checks.startup()
     worker = DeploymentWorker()
 
     loop = asyncio.get_running_loop()

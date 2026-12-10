@@ -33,6 +33,7 @@ from core.db import Base, database_url  # noqa: E402
 import core.models  # noqa: E402,F401
 import core.compliance  # noqa: E402,F401
 import audit_log  # noqa: E402,F401
+import core.environment  # noqa: E402,F401
 import services.audit_integrity  # noqa: E402,F401
 import webhook_replay_protection  # noqa: E402,F401
 import plugins  # noqa: E402

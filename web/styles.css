@@ -2106,3 +2106,28 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
     .cte-layout { grid-template-columns: 1fr; }
     .cte-placeholders { border-left: none; padding-left: 0; }
 }
+
+/* Non-production installation (DIFFPLANE_ENV), app.js showEnvironmentBanner */
+.environment-banner {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    padding: 6px 12px;
+    background: #b45309;
+    color: #ffffff;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.environment-banner a {
+    color: #ffffff;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-decoration: underline;
+}
+
+.environment-banner a:hover,
+.environment-banner a:focus {
+    text-decoration-thickness: 2px;
+}
