@@ -42,8 +42,6 @@ PLACEHOLDER_TABLES = {"your_table", "my_resources"}
 ILLUSTRATIVE = ("Illustrative", "NOT IMPLEMENTED")
 # "/home/" catches absolute paths from a developer machine leaking into the docs.
 STALE_STRINGS = ["Delta Inspector", "keycloak-config", "/home/", "go.mod", "main.go"]
-# The remediation log legitimately records the historical Go/Python discrepancy.
-STALE_EXEMPT = {"docs/history/repository_review_and_remediation_log.md"}
 
 
 def docs(include_superseded=False):
@@ -263,8 +261,6 @@ def main():
     # 6: stale strings
     bad = []
     for d in docs():
-        if d in STALE_EXEMPT:
-            continue
         txt = open(d, encoding="utf-8").read()
         for s in STALE_STRINGS:
             if s in txt:

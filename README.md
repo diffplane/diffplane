@@ -274,9 +274,6 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Deployment
 * **[Helm chart](deploy/helm/diffplane/README.md)** — Kubernetes install, security posture, scaling and standalone workers
 
-### Reference & history
-* **[Project history](docs/history/)** — review and remediation log, task history, earlier analyses and superseded documents. Kept for the record; not a description of the current code.
-
 ---
 
 ## Security
