@@ -138,6 +138,9 @@ class Deployment(Base):
     log_data = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
     result_summary = Column(Text, nullable=True)
+    # Who asked for it from outside the UI, as JSON: for GitLab CI the project, job,
+    # pipeline and GitLab user from the job's verified ID token (api.ci_deploy).
+    origin = Column(Text, nullable=True)
 
     # Work-queue lease. The deployments table *is* the queue: a row in `pending` is
     # unclaimed work, and a worker takes it with SELECT ... FOR UPDATE SKIP LOCKED.

@@ -1,5 +1,11 @@
 # Deployment Time Window Policy
-# Controls when deployments can be executed based on environment and time
+# Controls when deployments can be executed based on environment, datacenter, tool
+# and time. Evaluated when a deployment is requested (UI, API or GitLab CI) and again
+# by the worker just before it runs.
+#
+# input.deployment: environment, datacenter (null when the repository has none),
+# executor (ansible | task | terraform | argocd), repository, change_id, timestamp,
+# is_emergency.
 
 package diffplane.deployment_window
 
@@ -35,7 +41,57 @@ allow {
 
 allow {
     input.deployment.environment == "production"
+    not has_datacenter
     is_business_hours
+    not is_freeze_period
+}
+
+# --- Per datacenter and tool -------------------------------------------------
+# Production deployments that name a datacenter run only inside that datacenter's
+# window for the tool doing the work; "*" is the datacenter's window for any other
+# tool. A datacenter or tool with no window here is never deployed to (outside an
+# emergency). Days are as time.weekday() names them; hours are UTC, [from, to).
+#
+# These are the defaults. An installation sets its own as OPA data -- a JSON file in a
+# directory OPA loads, {"diffplane_windows": {"dc1": {...}}} -- which replaces them
+# whole (examples/gitlab-ci-datacenters/demo/windows/data.json).
+windows = w {
+    w := data.diffplane_windows
+} else = default_windows
+
+default_windows := {
+    "dc1": {
+        "terraform": {"days": ["Monday", "Tuesday", "Wednesday", "Thursday"], "hours": [9, 16]},
+        "ansible": {"days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "hours": [8, 18]},
+        "*": {"days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "hours": [9, 17]},
+    },
+    "dc2": {
+        "terraform": {"days": ["Tuesday", "Thursday"], "hours": [10, 15]},
+        "*": {"days": ["Monday", "Tuesday", "Wednesday", "Thursday"], "hours": [9, 16]},
+    },
+}
+
+has_datacenter {
+    is_string(input.deployment.datacenter)
+    input.deployment.datacenter != ""
+}
+
+window = w {
+    w := windows[input.deployment.datacenter][input.deployment.executor]
+} else = w {
+    w := windows[input.deployment.datacenter]["*"]
+}
+
+in_window {
+    window.days[_] == day_of_week
+    hour_of_day >= window.hours[0]
+    hour_of_day < window.hours[1]
+}
+
+allow {
+    input.deployment.environment == "production"
+    has_datacenter
+    in_window
     not is_freeze_period
 }
 
@@ -68,6 +124,27 @@ is_freeze_period {
 # Denial reasons
 deny[msg] {
     input.deployment.environment == "production"
+    has_datacenter
+    not window
+    input.deployment.is_emergency != true
+    msg := sprintf("No deployment window is defined for %s in %s, so it is not deployed there",
+                   [input.deployment.executor, input.deployment.datacenter])
+}
+
+deny[msg] {
+    input.deployment.environment == "production"
+    has_datacenter
+    window
+    not in_window
+    input.deployment.is_emergency != true
+    msg := sprintf("%s in %s may run %s, %d:00-%d:00 UTC; it is %s %d:xx UTC",
+                   [input.deployment.executor, input.deployment.datacenter, concat(", ", window.days),
+                    window.hours[0], window.hours[1], day_of_week, hour_of_day])
+}
+
+deny[msg] {
+    input.deployment.environment == "production"
+    not has_datacenter
     not is_business_hours
     input.deployment.is_emergency != true
     msg := "Production deployments only allowed during business hours (Mon-Fri 9 AM - 5 PM UTC) unless marked as emergency"

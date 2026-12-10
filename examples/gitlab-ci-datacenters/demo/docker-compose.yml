@@ -1,0 +1,243 @@
+# Local demo: GitLab CI deploys to two datacenters through Diffplane.
+#
+#   ../make-dc-keys.sh            # once: the dc1 and dc2 SSH keys (demo/keys, gitignored)
+#   ./run-demo.sh                 # builds, starts, sets up and runs the CI jobs
+#   docker compose down -v        # remove it all
+#
+# What runs where:
+#   app                   Diffplane, http://localhost:8095 (admin/adminpass)
+#   fake-gitlab           stands in for GitLab: repositories, archives, CI ID tokens
+#   receptor-controller   the mesh's entry point; the app submits work to it
+#   receptor-dc1/-dc2     execution node per datacenter, holding ONLY that dc's SSH key
+#   host-dc1/-dc2         a server per datacenter, accepting ONLY that dc's key
+#   tf-dc1/-dc2           Terraform executor per datacenter, holding ONLY that dc's credential
+#   ci-job                a GitLab CI job (profile "ci"): runs ../ci/diffplane_deploy.py
+#
+# The datacenter networks are separate: receptor-dc1 and host-dc1 share dc1-net,
+# receptor-dc2 and host-dc2 share dc2-net. Nothing else reaches the hosts.
+#
+# Every secret here is a public demo value. DIFFPLANE_ENV=development.
+name: diffplane-dc-demo
+
+x-diffplane-image: &diffplane-image
+  build:
+    context: ../../..
+    dockerfile: Dockerfile
+  image: diffplane-dc-demo-app:latest
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: diffplane
+      POSTGRES_PASSWORD: diffplane
+      POSTGRES_DB: diffplane
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U diffplane -d diffplane"]
+      interval: 3s
+      retries: 20
+
+  opa:
+    image: openpolicyagent/opa:0.68.0-debug
+    # The repository's policies, plus this demo's deployment windows as data.
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--authentication=token", "--authorization=basic",
+              "--watch", "/policies", "/windows"]
+    environment:
+      OPA_TOKEN: demo-opa-token
+    volumes:
+      - ../../../policies:/policies:ro
+      - ./windows:/windows:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8181/health"]
+      interval: 3s
+      retries: 20
+
+  fake-gitlab:
+    <<: *diffplane-image
+    command: ["python", "/demo/fake_gitlab.py", "serve"]
+    environment:
+      FAKE_GITLAB_URL: http://fake-gitlab:8080
+      REPOS: /demo/repos
+      KEY_FILE: /data/id-token-key.pem
+    volumes:
+      - ./fake_gitlab.py:/demo/fake_gitlab.py:ro
+      - ./repos:/demo/repos:ro
+      - fake_gitlab_data:/data
+    user: "0"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v4/version')"]
+      interval: 3s
+      retries: 20
+
+  app:
+    <<: *diffplane-image
+    environment:
+      DATABASE_URL: postgresql://diffplane_app:diffplane_app@db:5432/diffplane?sslmode=disable
+      MIGRATION_DATABASE_URL: postgresql://diffplane:diffplane@db:5432/diffplane?sslmode=disable
+      DIFFPLANE_APP_DB_PASSWORD: diffplane_app
+      DIFFPLANE_ENV: development
+      SESSION_SECRET: demo-session-secret-not-for-production
+      ENCRYPTION_KEY: demo-encryption-key-not-for-production
+      LEDGER_HMAC_KEY: demo-ledger-key-not-for-production
+      GOVERNANCE_SIGNING_KEY: "UAYXcpYOI5JLtz0trDXJR7hEw3kqZI3XV/Wyy+dP0DA="
+      ATTESTATION_SIGNING_KEY: "UAYXcpYOI5JLtz0trDXJR7hEw3kqZI3XV/Wyy+dP0DA="
+      COOKIE_SECURE: "false"
+      CORS_ALLOW_ORIGINS: ""
+      AUTH_MODE: basic
+      # admin/adminpass, editor/editorpass, reviewer/reviewerpass, viewer/viewpass
+      BASIC_AUTH_USERS: admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor
+      GITLAB_WEBHOOK_SECRET: demo-webhook-secret
+      WEBHOOK_REQUIRE_SIGNATURE: "true"
+      OPA_SERVER: http://opa:8181
+      OPA_TOKEN: demo-opa-token
+      OPA_FAIL_OPEN: "false"
+      # GitLab CI deployments (api/ci_deploy.py): ID tokens from this issuer, for this audience.
+      GITLAB_CI_ISSUER: http://fake-gitlab:8080
+      GITLAB_CI_AUDIENCE: diffplane
+      # Receptor: work goes to the controller, which routes it to receptor-dc1/-dc2.
+      RECEPTOR_ADDRESS: /tmp/receptor.sock
+      RECEPTOR_NODE_ID: receptor-controller
+      TERRAFORM_EXECUTOR_TOKEN: demo-executor-token
+      DEPLOYMENT_POLL_INTERVAL_SECONDS: "2"
+      DEPLOYMENT_TIMEOUT_SECONDS: "600"
+      AUDIT_ANCHOR_FILE: /anchors/audit-anchors.jsonl
+      LOG_LEVEL: INFO
+      PYTHONUNBUFFERED: 1
+    command: /bin/sh -c "python migrate.py && uvicorn main:app --host 0.0.0.0 --port 8080"
+    ports:
+      - "127.0.0.1:8095:8080"
+    group_add:
+      - "998"
+    volumes:
+      - receptor_control:/tmp
+      - anchors:/anchors
+    depends_on:
+      db: {condition: service_healthy}
+      opa: {condition: service_healthy}
+      fake-gitlab: {condition: service_healthy}
+      receptor-controller: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/api/health/ready"]
+      interval: 5s
+      retries: 30
+
+  receptor-controller:
+    build: &receptor-build
+      context: ../../..
+      dockerfile: Dockerfile.receptor
+    image: diffplane-dc-demo-receptor:latest
+    command: ["receptor", "--config", "/etc/receptor/receptor.conf"]
+    volumes:
+      - ./receptor/controller.conf:/etc/receptor/receptor.conf:ro
+      - receptor_control:/tmp
+    healthcheck:
+      test: ["CMD", "test", "-S", "/tmp/receptor.sock"]
+      interval: 3s
+      retries: 20
+
+  receptor-dc1: &receptor-dc
+    build: *receptor-build
+    image: diffplane-dc-demo-receptor:latest
+    depends_on:
+      receptor-controller: {condition: service_healthy}
+    # Installs the datacenter's key for the unprivileged receptor user, then runs
+    # receptor as that user. The key is mounted into this container only.
+    user: "0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        install -d -o receptor -g receptor -m 700 /home/receptor/.ssh &&
+        install -o receptor -g receptor -m 600 /run/dc-key/id_ed25519 /home/receptor/.ssh/id_ed25519 &&
+        exec setpriv --reuid=receptor --regid=receptor --init-groups env HOME=/home/receptor
+        receptor --config /etc/receptor/receptor.conf
+    volumes:
+      - ./receptor/dc1.conf:/etc/receptor/receptor.conf:ro
+      - ./keys/dc1/id_ed25519:/run/dc-key/id_ed25519:ro
+      - ../../ansible/ansible_runner_wrapper.py:/app/ansible/ansible_runner_wrapper.py:ro
+    networks: [default, dc1-net]
+    healthcheck:
+      test: ["CMD", "test", "-S", "/tmp/receptor.sock"]
+      interval: 3s
+      retries: 20
+
+  receptor-dc2:
+    <<: *receptor-dc
+    volumes:
+      - ./receptor/dc2.conf:/etc/receptor/receptor.conf:ro
+      - ./keys/dc2/id_ed25519:/run/dc-key/id_ed25519:ro
+      - ../../ansible/ansible_runner_wrapper.py:/app/ansible/ansible_runner_wrapper.py:ro
+    networks: [default, dc2-net]
+
+  host-dc1: &host
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3.21
+        RUN apk add --no-cache openssh-server python3 && ssh-keygen -A \
+         && adduser -D -s /bin/sh deploy && sed -i 's/^deploy:!/deploy:*/' /etc/shadow \
+         && printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nStrictModes no\nAuthorizedKeysFile /etc/ssh/authorized/%%u\n' > /etc/ssh/sshd_config.d/demo.conf
+        CMD ["/usr/sbin/sshd", "-D", "-e"]
+    image: diffplane-dc-demo-host:latest
+    hostname: host-dc1
+    volumes:
+      # Only dc1's public key: this host accepts dc1's executor and nobody else.
+      - ./keys/dc1/id_ed25519.pub:/etc/ssh/authorized/deploy:ro
+    networks: [dc1-net]
+
+  host-dc2:
+    <<: *host
+    hostname: host-dc2
+    volumes:
+      - ./keys/dc2/id_ed25519.pub:/etc/ssh/authorized/deploy:ro
+    networks: [dc2-net]
+
+  tf-dc1: &tf
+    build:
+      context: ../../..
+      dockerfile: Dockerfile.terraform
+    image: diffplane-dc-demo-terraform:latest
+    entrypoint: python3 /terraform/terraform_server.py
+    environment:
+      TF_EXECUTOR_ID: tf-dc1
+      EXECUTOR_TOKEN: demo-executor-token
+      # This datacenter's credentials live here, and only here.
+      TF_VAR_datacenter: dc1
+      TF_VAR_dc_api_token: dc1-demo-credential
+    volumes:
+      - ../../terraform:/terraform:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider --quiet http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 3s
+      retries: 20
+
+  tf-dc2:
+    <<: *tf
+    environment:
+      TF_EXECUTOR_ID: tf-dc2
+      EXECUTOR_TOKEN: demo-executor-token
+      TF_VAR_datacenter: dc2
+      TF_VAR_dc_api_token: dc2-demo-credential
+
+  # A GitLab CI job, as GitLab's runner would start it: the predefined variables, the
+  # job's ID token, and the script from ../.gitlab-ci.yml. run-demo.sh starts it with
+  # `docker compose run`.
+  ci-job:
+    <<: *diffplane-image
+    profiles: ["ci"]
+    entrypoint: ["python", "/ci/diffplane_deploy.py"]
+    environment:
+      DIFFPLANE_URL: http://app:8080
+      DIFFPLANE_POLL_SECONDS: "2"
+    volumes:
+      - ../ci:/ci:ro
+
+networks:
+  dc1-net:
+    internal: true
+  dc2-net:
+    internal: true
+
+volumes:
+  receptor_control:
+  anchors:
+  fake_gitlab_data:

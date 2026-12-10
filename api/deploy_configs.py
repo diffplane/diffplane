@@ -209,8 +209,18 @@ def _plan_for(db, user, change, environment: str) -> Dict:
             return {**plan, "configured": False, "manual_run": run}
         except ValueError as e:
             return {**plan, "configured": False, "manual_run": None, "manual_error": str(e)}
+    # A repository deployed per datacenter: what each datacenter would run, so the
+    # deploy dialog can offer the choice (and the deployment must name one).
+    datacenters = {}
+    for name in sorted((resolved["settings"].get("datacenters") or {})):
+        try:
+            datacenters[name] = deploy_config.for_datacenter(resolved, name)["settings"]
+        except ValueError as e:
+            return {**plan, "configured": True, "error": f"datacenter {name}: {e}"}
+    settings = {k: v for k, v in resolved["settings"].items() if k != "datacenters"}
     return {**plan, "configured": True, "repository": change.repository,
-            "commit_sha": change_commit(change), **resolved}
+            "commit_sha": change_commit(change), **resolved, "settings": settings,
+            "datacenters": datacenters}
 
 
 @router.get("/api/changes/{change_id}/deploy-plan")

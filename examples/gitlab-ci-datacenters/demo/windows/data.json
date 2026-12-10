@@ -1,0 +1,38 @@
+{
+  "diffplane_windows": {
+    "dc1": {
+      "*": {
+        "days": [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday"
+        ],
+        "hours": [
+          0,
+          24
+        ]
+      }
+    },
+    "dc2": {
+      "ansible": {
+        "days": [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday"
+        ],
+        "hours": [
+          0,
+          24
+        ]
+      }
+    }
+  }
+}

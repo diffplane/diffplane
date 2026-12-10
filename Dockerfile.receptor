@@ -17,11 +17,12 @@ RUN mkdir -p /home/receptor && \
     chown -R 998:998 /home/receptor
 
 # Security updates published since the base image was built, Python 3.14 for
-# Ansible, and sudo. The system python3 (3.9) stays: dnf depends on it.
+# Ansible, sudo, and ssh (Ansible's connection to managed hosts). The system
+# python3 (3.9) stays: dnf depends on it.
 # python3.14-pip is not needed: `python3.14 -m venv` bootstraps pip from the
 # python3.14-pip-wheel that python3.14 already depends on.
 RUN dnf upgrade -y && \
-    dnf install -y python3.14 sudo && \
+    dnf install -y python3.14 sudo openssh-clients && \
     dnf clean all
 
 # Passwordless sudo for the receptor user makes every job root on the node, so it

@@ -258,7 +258,10 @@ def run_repository(job):
 
 
 def main():
-    print(f"Wrapper received arguments: {sys.argv}", flush=True)
+    # Not the arguments themselves: job_b64 carries the extra-vars, which may hold
+    # secrets, and this output is the deployment log (shown in Diffplane and, for CI
+    # deployments, in the GitLab job log).
+    print(f"Wrapper started ({', '.join(a.split('=', 1)[0] for a in sys.argv[1:]) or 'no arguments'})", flush=True)
 
     if "source=archive" in sys.argv[1:]:
         job_b64 = next(a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("job_b64="))

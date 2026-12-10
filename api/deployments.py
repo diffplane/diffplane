@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import true
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.deps import get_audit_logger
@@ -109,6 +110,44 @@ def source_matches_repository(db: Session, project_id, repository: str) -> bool:
     return any(repository in (r.web_url, r.project_path) for r in rows)
 
 
+ACTIVE_STATES = ("pending", "running")
+
+
+class AlreadyActive(Exception):
+    """A deployment of the same change to the same place is queued or running."""
+
+    def __init__(self, deployment: Deployment):
+        super().__init__(deployment.deployment_id)
+        self.deployment = deployment
+
+
+def active_deployment(db: Session, change_id: str, environment: str, datacenter: Optional[str]) -> Optional[Deployment]:
+    """The queued or running deployment of this change to this environment and
+    datacenter, if any. One at a time: a second would run the same change twice, or
+    two commits of it in an order nobody chose."""
+    query = db.query(Deployment).filter(
+        Deployment.change_id == change_id,
+        Deployment.environment == environment,
+        Deployment.status.in_(ACTIVE_STATES),
+    )
+    query = query.filter(Deployment.datacenter == datacenter) if datacenter else \
+        query.filter(Deployment.datacenter.is_(None))
+    return query.order_by(Deployment.id.desc()).first()
+
+
+def live_deployment(db: Session, change_id: str, environment: str, datacenter: Optional[str]) -> Optional[Deployment]:
+    """The last deployment of this change that succeeded in this environment and
+    datacenter: what is running there now (a rollback included)."""
+    query = db.query(Deployment).filter(
+        Deployment.change_id == change_id,
+        Deployment.environment == environment,
+        Deployment.status == "succeeded",
+    )
+    query = query.filter(Deployment.datacenter == datacenter) if datacenter else \
+        query.filter(Deployment.datacenter.is_(None))
+    return query.order_by(Deployment.completed_at.desc().nullslast(), Deployment.id.desc()).first()
+
+
 @router.post("/api/changes/{change_id}/deploy", response_model=DeploymentModel)
 async def trigger_deployment(
     change_id: str,
@@ -118,11 +157,40 @@ async def trigger_deployment(
     user: Dict = Depends(require_role("editor")),
     audit: AuditLogger = Depends(get_audit_logger)
 ):
-    """Trigger an Ansible deployment for a change via Receptor"""
-    # Get the change
+    """Trigger a deployment of an approved change"""
     change = db.query(Change).filter(Change.id == change_id).first()
     if not change:
         raise HTTPException(status_code=404, detail="Change not found")
+    try:
+        deployment = await queue_deployment(db, audit, change, deployment_request, user)
+    except AlreadyActive as e:
+        raise HTTPException(status_code=409, detail=(
+            f"Deployment {e.deployment.deployment_id} of {change_id} to {e.deployment.environment}"
+            f"{' / ' + e.deployment.datacenter if e.deployment.datacenter else ''} is already "
+            f"{e.deployment.status}; wait for it to finish."))
+    return DeploymentModel.model_validate(deployment)
+
+
+async def queue_deployment(
+    db: Session,
+    audit: AuditLogger,
+    change: Change,
+    deployment_request: DeploymentRequest,
+    user: Dict,
+    *,
+    datacenter: Optional[str] = None,
+    origin: Optional[Dict] = None,
+    require_settings: bool = False,
+) -> Deployment:
+    """Check everything a deployment needs and queue it as a signed order.
+
+    Shared by the UI/API (trigger_deployment) and GitLab CI (api.ci_deploy), so
+    both pass the same gates: target, who may deploy, approval of the current
+    commit, promotion order, deploy settings, datacenter, one deployment at a time,
+    and the deployment window. Raises HTTPException, or AlreadyActive when the same
+    deployment is already queued or running.
+    """
+    change_id = change.id
     environment = deployment_request.environment
     targets = targets_service.change_targets(change)
 
@@ -185,10 +253,25 @@ async def trigger_deployment(
         resolved = deploy_config.resolve(db, change.repository, environment)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Deploy settings for {change.repository}: {e}")
+    if resolved is None and require_settings:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"{change.repository} has no deploy settings for {environment}: configure the executor "
+                    "(and its datacenters) in Repositories -> Deploy settings first."),
+        )
     executor_config = None
     if resolved is not None:
+        # The datacenter says where the configured run happens; it is the one
+        # thing a deployment of a configured repository names itself.
+        datacenter = datacenter or deployment_request.datacenter
+        try:
+            resolved = deploy_config.for_datacenter(resolved, datacenter)
+        except ValueError as e:
+            deny("Datacenter not deployable", 400, f"Deploy settings for {change.repository}: {e}",
+                 datacenter=datacenter)
+        datacenter = resolved["datacenter"]
         manual = {k: v for k, v in deployment_request.model_dump().items()
-                  if k != "environment" and v not in (None, {}, "")}
+                  if k not in ("environment", "datacenter") and v not in (None, {}, "")}
         if manual:
             raise HTTPException(
                 status_code=400,
@@ -227,16 +310,32 @@ async def trigger_deployment(
             manual_run = reviewed_manual_run(change, deployment_request)
         except ValueError as e:
             deny("Deployment differs from the approved change", 400, str(e))
+        datacenter = manual_run.get("datacenter")
+
+    # One deployment of a change to one place at a time.
+    running = active_deployment(db, change_id, environment, datacenter)
+    if running is not None:
+        raise AlreadyActive(running)
+
+    # Never the same commit twice to one place, whoever asks (admins included): what
+    # is deployed there already is that commit. After a rollback the live commit is
+    # the earlier one, so deploying this one again (rolling forward) is allowed.
+    live = live_deployment(db, change_id, environment, datacenter)
+    commit = change_commit(change)
+    if live is not None and live.commit_sha == commit:
+        place = environment + (f" / {datacenter}" if datacenter else "")
+        deny("Already deployed", 409,
+             f"{change_id}{' at ' + commit[:12] if commit else ''} is already deployed to {place} "
+             f"({live.deployment_id}). Deploying it again needs a new commit, or a rollback first.",
+             datacenter=datacenter, deployed_by=live.deployment_id)
 
     # Check deployment window via OPA if enabled
     opa_client = core_policy.get_opa_client()
     if opa_client:
         try:
-            window = await opa_client.check_deployment_window({
-                "environment": deployment_request.environment,
-                "timestamp": datetime.utcnow().isoformat() + "Z",
-                "is_emergency": False
-            })
+            window = await opa_client.check_deployment_window(window_input(
+                change, environment, datacenter,
+                executor_config["executor"] if executor_config else "ansible"))
         except Exception as e:
             handle_opa_failure("deployment window", e, audit, user, change_id,
                                 {"environment": deployment_request.environment})
@@ -285,13 +384,14 @@ async def trigger_deployment(
                    else manual_run["inventory"]),
         extra_vars=(json.dumps(manual_run["extra_vars"]) if manual_run and manual_run.get("extra_vars")
                     else None),
-        datacenter=manual_run.get("datacenter") if manual_run else None,
+        datacenter=datacenter,
         target_node_id=manual_run.get("target_node_id") if manual_run else None,
         # The commit the approval covers (None for changes not bound to one).
         commit_sha=change_commit(change),
         # What the approvals were for; the worker refuses the order if it changed.
         subject_hash=subject_hash(change),
-        triggered_by=user["username"]
+        triggered_by=user["username"],
+        origin=json.dumps(origin) if origin else None,
     )
     try:
         sign_order(deployment)
@@ -299,7 +399,16 @@ async def trigger_deployment(
         raise HTTPException(status_code=503, detail=f"The deployment order cannot be signed: {e}")
 
     db.add(deployment)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two requests raced past the check above; the database's unique index on
+        # active deployments (migration 0021) let only one of them in.
+        db.rollback()
+        running = active_deployment(db, change_id, environment, datacenter)
+        if running is None:
+            raise
+        raise AlreadyActive(running)
     db.refresh(deployment)
     
     # Update change with deployment info
@@ -315,16 +424,28 @@ async def trigger_deployment(
         resource_type="change",
         resource_id=change_id,
         details={"deployment_id": deployment_id, "environment": deployment_request.environment,
-                 "executor": deployment.executor, "commit_sha": deployment.commit_sha,
-                 "settings": executor_config and executor_config["settings"]}
+                 "datacenter": datacenter, "executor": deployment.executor, "commit_sha": deployment.commit_sha,
+                 "settings": executor_config and executor_config["settings"], "origin": origin}
     )
 
     # The row is the work item. It is created as `pending` and a worker claims it
     # with SELECT ... FOR UPDATE SKIP LOCKED, so the deployment survives this process
     # exiting and is picked up by whichever worker is free -- rather than being tied
     # to a background task in the process that happened to receive the request.
-    
-    return DeploymentModel.model_validate(deployment)
+    return deployment
+
+
+def window_input(change: Change, environment: str, datacenter: Optional[str], executor: str) -> Dict:
+    """What the deployment window policy decides on: where, with which tool, when."""
+    return {
+        "environment": environment,
+        "datacenter": datacenter,
+        "executor": executor,
+        "repository": change.repository,
+        "change_id": change.id,
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "is_emergency": False,
+    }
 
 @router.get("/api/deployments/{deployment_id}", response_model=DeploymentModel)
 async def get_deployment(
@@ -379,13 +500,15 @@ async def rollback_change(
     change_id: str,
     background_tasks: BackgroundTasks,
     environment: Optional[str] = None,
+    datacenter: Optional[str] = None,
     db: Session = Depends(get_db),
     user: Dict = Depends(require_role("editor")),
     audit: AuditLogger = Depends(get_audit_logger)
 ):
     """Roll back a change by triggering the rollback playbook against the last succeeded deployment.
 
-    A change with several targets rolls back one of them: pass ?environment=.
+    A change with several targets rolls back one of them: pass ?environment=. A
+    repository deployed per datacenter rolls back one datacenter: ?datacenter=.
     """
     change = db.query(Change).filter(Change.id == change_id).first()
     if not change:
@@ -416,14 +539,24 @@ async def rollback_change(
     # Find the last succeeded deployment to roll back (single-target changes: any,
     # as before; older deployments may predate their change's environment name).
     in_target = (Deployment.environment == environment) if len(targets) > 1 else true()
+    in_datacenter = (Deployment.datacenter == datacenter.strip().lower()) if datacenter else true()
     last_ok = (
         db.query(Deployment)
-        .filter(Deployment.change_id == change_id, Deployment.status == "succeeded", in_target)
+        .filter(Deployment.change_id == change_id, Deployment.status == "succeeded", in_target, in_datacenter)
         .order_by(Deployment.completed_at.desc())
         .first()
     )
     if not last_ok:
         raise HTTPException(status_code=400, detail="No succeeded deployment found to roll back")
+    if not datacenter and last_ok.datacenter and db.query(Deployment).filter(
+            Deployment.change_id == change_id, Deployment.status == "succeeded", in_target,
+            Deployment.datacenter.isnot(None), Deployment.datacenter != last_ok.datacenter).first():
+        raise HTTPException(status_code=400, detail="This change was deployed to several datacenters; "
+                                                    "say which to roll back (datacenter).")
+    running = active_deployment(db, change_id, last_ok.environment, last_ok.datacenter)
+    if running is not None:
+        raise HTTPException(status_code=409, detail=(f"Deployment {running.deployment_id} is {running.status} "
+                                                     "there; wait for it to finish before rolling back."))
 
     rollback_id = f"dep-rb-{secrets.token_hex(8)}"
     if last_ok.executor_config:
@@ -433,6 +566,8 @@ async def rollback_change(
             db.query(Deployment)
             .filter(Deployment.change_id == change_id, Deployment.status == "succeeded",
                     Deployment.environment == last_ok.environment,
+                    (Deployment.datacenter == last_ok.datacenter) if last_ok.datacenter
+                    else Deployment.datacenter.is_(None),
                     Deployment.executor_config.isnot(None),
                     Deployment.completed_at < last_ok.completed_at)
             .order_by(Deployment.completed_at.desc())
@@ -447,6 +582,7 @@ async def rollback_change(
             deployment_id=rollback_id,
             change_id=change_id,
             environment=previous.environment,
+            datacenter=previous.datacenter,
             status="pending",
             executor=previous.executor,
             executor_config=previous.executor_config,

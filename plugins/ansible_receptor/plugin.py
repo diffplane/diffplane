@@ -235,13 +235,16 @@ class ReceptorClient:
             
             stdout, stderr = await process.communicate()
             
+            output = stdout.decode(errors="replace")
             if process.returncode != 0:
-                error_msg = stderr.decode() if stderr else "Unknown error"
-                logger.error(f"Failed to get Receptor job results: {error_msg}")
-                return f"Error: {error_msg}"
-            
-            results = stdout.decode()
-            return results
+                # receptorctl also exits non-zero for a unit that failed, and still
+                # prints its output: that output is the deployment log people need
+                # (and what goes back to the CI job). Keep it, with the error first.
+                error_msg = stderr.decode(errors="replace").strip() or "Unknown error"
+                if not output.strip():
+                    logger.error(f"Failed to get Receptor job results: {error_msg}")
+                return f"Error: {error_msg}\n{output}" if output.strip() else f"Error: {error_msg}"
+            return output
             
         except Exception as e:
             logger.error(f"Error getting Receptor job results: {str(e)}")

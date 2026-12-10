@@ -240,6 +240,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 
 ### Start here
 * **[Quick Start](docs/QUICKSTART.md)** — first run, verification, common failures
+* **[Help](docs/HELP.md)** — task guides: development mode, approvals, deploying, audit verification, secret rotation, Receptor nodes, Helm install
 * **[Product Manual & Developer Guide](docs/product_manual_and_dev_guide.md)** — what the stack contains, feature status, API reference
 * **[Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md)** — components, plugins, data model, what is and is not implemented
 
@@ -253,6 +254,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Integrations
 * **[GitLab CI/CD](docs/GITLAB_CICD_INTEGRATION.md)** · **[CI/CD Summary](docs/CICD_INTEGRATION_SUMMARY.md)** · **[CI/CD Quick Start](docs/CICD_QUICKSTART.md)**
 * **[Ansible Receptor](docs/RECEPTOR_INTEGRATION.md)** — distributed playbook execution
+* **[Deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md)** — pipelines ask, Diffplane deploys: per-datacenter executors and windows, no credentials in GitLab, the log back in the job ([example with dc1/dc2](examples/gitlab-ci-datacenters/README.md))
 * **[ArgoCD Setup](docs/argocd_setup_guide.md)** · **[ArgoCD Examples](examples/ARGOCD_INTEGRATION.md)**
 * **[Secrets Management](docs/SECRETS_MANAGEMENT.md)** · **[Quick Start](docs/SECRETS_MANAGEMENT_QUICKSTART.md)** · **[Vault (optional)](docs/VAULT_INTEGRATION.md)**
 * **[Notifications](docs/NOTIFICATIONS.md)** — Slack, Teams, email

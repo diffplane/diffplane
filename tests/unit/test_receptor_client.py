@@ -65,3 +65,29 @@ def test_no_tls_client_by_default(captured, monkeypatch):
     monkeypatch.delenv("RECEPTOR_WORK_TLS_CLIENT", raising=False)
     _submit(ReceptorClient("/tmp/receptor.sock", "ctl"))
     assert "--tls-client" not in captured[0]
+
+
+class _Failed:
+    """`receptorctl work results` of a unit that failed: non-zero, output kept."""
+    def __init__(self, out):
+        self.returncode, self.out = 1, out
+
+    async def communicate(self):
+        return self.out, b"ERROR: Remote unit failed: exit status 2\n"
+
+
+def _results(monkeypatch, proc):
+    async def fake_exec(*cmd, **kwargs):
+        return proc
+    monkeypatch.setattr(receptor_plugin.asyncio, "create_subprocess_exec", fake_exec)
+    return asyncio.run(ReceptorClient("/tmp/x.sock", "node").get_job_results("job1"))
+
+
+def test_failed_job_keeps_its_output(monkeypatch):
+    log = _results(monkeypatch, _Failed(b"TASK [deploy]\nfatal: [host-dc1]: FAILED!\n"))
+    assert log.startswith("Error: ERROR: Remote unit failed: exit status 2\n")
+    assert "fatal: [host-dc1]: FAILED!" in log
+
+
+def test_failed_job_without_output_is_the_error(monkeypatch):
+    assert _results(monkeypatch, _Failed(b"")) == "Error: ERROR: Remote unit failed: exit status 2"

@@ -98,6 +98,40 @@ async def deployment_refusal(db, deployment, change) -> str:
         return "the change was modified after this deployment was ordered"
     if not await is_approved_for(db, change, deployment.environment):
         return f"change {change.id} is not approved for {deployment.environment} ({change.status})"
+    return await window_refusal(deployment, change)
+
+
+async def window_refusal(deployment, change) -> str:
+    """The deployment window, checked again when the deployment is about to run.
+
+    It was checked when the deployment was requested; a deployment that waited in
+    the queue (or was reclaimed from a dead worker) must still not start outside
+    its window. Fails closed like the request-time check, unless OPA_FAIL_OPEN.
+    """
+    from core import policy as core_policy
+
+    opa_client = core_policy.get_opa_client()
+    if not opa_client:
+        return ""
+    try:
+        window = await opa_client.check_deployment_window({
+            "environment": deployment.environment,
+            "datacenter": deployment.datacenter,
+            "executor": deployment.executor or "ansible",
+            "repository": change.repository,
+            "change_id": change.id,
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "is_emergency": False,
+        })
+    except Exception as e:
+        if settings.opa_fail_open:
+            logger.warning("Deployment window of %s not evaluated (%s); OPA_FAIL_OPEN allows it",
+                           deployment.deployment_id, e)
+            return ""
+        return f"the deployment window could not be evaluated ({e})"
+    if window.get("allow") is not True:
+        reasons = window.get("deny") or ["blocked by the deployment window policy"]
+        return "outside its deployment window: " + "; ".join(reasons if isinstance(reasons, list) else [str(reasons)])
     return ""
 
 

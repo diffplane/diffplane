@@ -129,6 +129,11 @@ config:
   AUDIT_ANCHOR_URL: ""
   # Plugins: TLS verification and break-glass switches (all safe by default).
   GITLAB_VERIFY_TLS: "true"
+  # Deployments requested by GitLab CI jobs with their ID token
+  # (docs/HELP_GITLAB_CI_DEPLOY.md). Empty issuer: off.
+  GITLAB_CI_ISSUER: ""
+  GITLAB_CI_AUDIENCE: "diffplane"
+  GITLAB_CI_REQUIRE_PROTECTED_REF: "true"
   ARGOCD_VERIFY_TLS: "true"
   SECRETS_VERIFY_TLS: "true"
   ARGOCD_ALLOW_DIRECT_SYNC: "false"

@@ -33,7 +33,7 @@ from core.settings import settings
 import plugins
 from plugins import registry as plugin_registry
 
-from api import api_docs, approvals, audit, changes, compliance, compliance_templates, deploy_configs, deployments, identities, notifications, plans, policies, release_notes, security_keys, system
+from api import api_docs, approvals, audit, changes, ci_deploy, compliance, compliance_templates, deploy_configs, deployments, identities, notifications, plans, policies, release_notes, security_keys, system
 from services.reconciliation import report_queue_state
 from services import worker as deployment_worker
 from services.notifications import init_notification_manager
@@ -137,6 +137,7 @@ app.include_router(changes.router)
 app.include_router(approvals.router)
 app.include_router(plans.router)
 app.include_router(deployments.router)
+app.include_router(ci_deploy.router)
 app.include_router(deploy_configs.router)
 app.include_router(identities.router)
 app.include_router(audit.router)

@@ -1,0 +1,30 @@
+# Deploys the payments service's release marker to the hosts of ONE datacenter.
+# Diffplane runs this on that datacenter's Receptor node, the only machine holding
+# the datacenter's SSH key; the inventory is chosen per datacenter in the deploy
+# settings (datacenters.dcN.inventory).
+- name: Deploy payments
+  hosts: payments
+  gather_facts: false
+  tasks:
+    - name: Who and where
+      ansible.builtin.command: hostname
+      register: host
+      changed_when: false
+
+    - name: Write the release marker
+      ansible.builtin.copy:
+        dest: /home/deploy/release.json
+        mode: "0644"
+        content: "{{ release | to_nice_json }}\n"
+      vars:
+        release:
+          service: payments
+          datacenter: "{{ datacenter }}"
+          host: "{{ host.stdout }}"
+          commit: "{{ diffplane_commit_sha }}"
+          change: "{{ diffplane_change_id }}"
+          deployment: "{{ diffplane_deployment_id }}"
+
+    - name: Show it
+      ansible.builtin.debug:
+        msg: "payments {{ diffplane_commit_sha[:8] }} deployed to {{ host.stdout }} in {{ datacenter }}"

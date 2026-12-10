@@ -13,12 +13,31 @@ Resolution for (repository, environment):
 """
 
 import json
-from typing import Any, Dict, List, Literal, Optional, Tuple
+import re
+from typing import Any, ClassVar, Dict, FrozenSet, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 DEFAULT_ENVIRONMENT = "*"
 EXECUTORS = ("ansible", "task", "terraform", "argocd")
+
+# Datacenter names, as GitLab CI sends them and OPA's window policy matches them.
+DATACENTER_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+
+
+def _check_datacenters(datacenters: Dict[str, Dict[str, Any]], allowed: FrozenSet[str]) -> Dict[str, Dict[str, Any]]:
+    """Per-datacenter overrides: valid names, and only the keys that say *where* a run
+    happens (its executor node and targets), never *what* runs."""
+    for name, override in datacenters.items():
+        if not DATACENTER_NAME.match(name):
+            raise ValueError(f"{name!r} is not a valid datacenter name (lowercase letters, digits, - and _)")
+        if not isinstance(override, dict):
+            raise ValueError(f"datacenters.{name} must be an object")
+        unknown = set(override) - allowed
+        if unknown:
+            raise ValueError(f"datacenters.{name}: {', '.join(sorted(unknown))} cannot be set per datacenter "
+                             f"(allowed: {', '.join(sorted(allowed))})")
+    return datacenters
 
 # Captured with the facts unless a repository sets its own fact_commands.
 DEFAULT_FACT_COMMANDS = {
@@ -58,6 +77,15 @@ class AnsibleSettings(BaseModel):
     fact_commands: Dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_FACT_COMMANDS),
         description="name -> command, e.g. {\"ip_addr\": \"ip -j addr\"}; {} for none")
+    # Where to run per datacenter, e.g. {"dc1": {"target_node_id": "receptor-dc1",
+    # "inventory": "inventories/dc1.ini"}}. The deployment names its datacenter.
+    datacenters: Dict[str, Dict[str, Any]] = {}
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"target_node_id", "inventory", "limit", "extra_vars"})
+
+    @field_validator("datacenters")
+    @classmethod
+    def datacenter_overrides(cls, v):
+        return _check_datacenters(v, cls.DATACENTER_KEYS)
 
     @field_validator("playbook", "inventory", "galaxy_requirements")
     @classmethod
@@ -88,6 +116,13 @@ class TaskSettings(BaseModel):
     target_node_id: Optional[str] = Field(None, description="Receptor node; default node if empty")
     galaxy_requirements: Optional[str] = Field(
         None, description="requirements.yml to install with ansible-galaxy before the run")
+    datacenters: Dict[str, Dict[str, Any]] = {}
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"target_node_id", "vars"})
+
+    @field_validator("datacenters")
+    @classmethod
+    def datacenter_overrides(cls, v):
+        return _check_datacenters(v, cls.DATACENTER_KEYS)
 
     @field_validator("taskfile", "dir", "galaxy_requirements")
     @classmethod
@@ -118,6 +153,15 @@ class TerraformSettings(BaseModel):
     workspace: Optional[str] = None
     variables: Dict[str, Any] = {}
     executor_id: Optional[str] = Field(None, description="Registered Terraform executor; default if empty")
+    # e.g. {"dc1": {"executor_id": "tf-dc1", "workspace": "dc1"}}: each datacenter's
+    # executor holds that datacenter's credentials.
+    datacenters: Dict[str, Dict[str, Any]] = {}
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"executor_id", "workspace", "variables", "working_dir"})
+
+    @field_validator("datacenters")
+    @classmethod
+    def datacenter_overrides(cls, v):
+        return _check_datacenters(v, cls.DATACENTER_KEYS)
 
     @field_validator("working_dir")
     @classmethod
@@ -128,6 +172,13 @@ class TerraformSettings(BaseModel):
 class ArgoCDSettings(BaseModel):
     application: str
     prune: bool = False
+    datacenters: Dict[str, Dict[str, Any]] = {}
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"application"})
+
+    @field_validator("datacenters")
+    @classmethod
+    def datacenter_overrides(cls, v):
+        return _check_datacenters(v, cls.DATACENTER_KEYS)
 
 
 SETTINGS_MODELS = {
@@ -216,6 +267,37 @@ def resolve(db, repository: str, environment: str) -> Optional[Dict[str, Any]]:
         "settings": validate(executor, settings),
         "from": [r.environment for r in (default, override) if r is not None],
     }
+
+
+# Dictionaries an override adds to rather than replaces.
+_MERGED_KEYS = ("extra_vars", "vars", "variables")
+
+
+def for_datacenter(resolved: Dict[str, Any], datacenter: Optional[str]) -> Dict[str, Any]:
+    """Resolved settings for one datacenter; raises ValueError.
+
+    A repository that lists datacenters deploys only to one of them, named by the
+    deployment. One that lists none takes no datacenter.
+    """
+    settings = dict(resolved["settings"])
+    datacenters = settings.pop("datacenters", None) or {}
+    if not datacenters:
+        if datacenter:
+            raise ValueError(f"no datacenters are configured, so datacenter {datacenter!r} cannot be chosen")
+        return {**resolved, "settings": settings, "datacenter": None}
+    if not datacenter:
+        raise ValueError(f"name the datacenter to deploy to: one of {', '.join(sorted(datacenters))}")
+    datacenter = datacenter.strip().lower()
+    if datacenter not in datacenters:
+        raise ValueError(f"datacenter {datacenter!r} is not configured (configured: {', '.join(sorted(datacenters))})")
+    for key, value in datacenters[datacenter].items():
+        if key in _MERGED_KEYS and isinstance(value, dict):
+            settings[key] = {**(settings.get(key) or {}), **value}
+        else:
+            settings[key] = value
+    settings = validate(resolved["executor"], settings)
+    settings.pop("datacenters", None)
+    return {**resolved, "settings": settings, "datacenter": datacenter}
 
 
 def check_row(db, data: DeployConfigInput) -> Dict[str, Any]:

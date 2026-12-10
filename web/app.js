@@ -568,13 +568,28 @@ function openDeploymentModal(changeId, environment = null) {
                        </div>`;
             }
             if (configured) {
+                // Repositories deployed per datacenter: one deployment per datacenter,
+                // each running that datacenter's settings.
+                const dcs = Object.keys(plan.datacenters || {});
+                const dcPicker = dcs.length
+                    ? `<div style="margin-top:6px;"><label for="deployment-plan-datacenter"><strong>Datacenter:</strong></label>
+                           <select id="deployment-plan-datacenter" class="filter-select" style="margin-left:6px;">
+                               ${dcs.map(dc => `<option value="${esc(dc)}">${esc(dc)}</option>`).join('')}
+                           </select></div>`
+                    : '';
+                const settingsFor = dc => describeSettings(dc ? plan.datacenters[dc] : plan.settings);
                 planDiv.innerHTML = plan.error
                     ? `<div style="color:#dc2626;">Deploy settings are invalid: ${esc(plan.error)}</div>`
                     : `<div style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
                            <div><strong>Executor:</strong> ${esc(plan.executor)} <span style="color:var(--text-muted);">(settings: ${esc(plan.from.join(' + '))})</span></div>
                            <div><strong>Commit:</strong> <code>${esc((plan.commit_sha || 'none').slice(0, 12))}</code></div>
-                           <div style="margin-top:6px; font-size:0.85rem;">${describeSettings(plan.settings)}</div>
+                           ${dcPicker}
+                           <div id="deployment-plan-settings" style="margin-top:6px; font-size:0.85rem;">${settingsFor(dcs[0])}</div>
                        </div>`;
+                const picker = document.getElementById('deployment-plan-datacenter');
+                if (picker) picker.onchange = () => {
+                    document.getElementById('deployment-plan-settings').innerHTML = settingsFor(picker.value);
+                };
             }
         })
         .catch(() => {});
@@ -624,7 +639,8 @@ async function submitDeployment() {
     // Everything else comes from the repository's deploy settings, or from the run
     // the change declared; the server refuses anything chosen here.
     if (currentDeployPlan) {
-        return startDeployment({ environment });
+        const picker = document.getElementById('deployment-plan-datacenter');
+        return startDeployment(picker ? { environment, datacenter: picker.value } : { environment });
     }
     const playbook = document.getElementById('deployment-playbook').value;
     const inventory = document.getElementById('deployment-inventory').value;

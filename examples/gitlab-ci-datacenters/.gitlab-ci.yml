@@ -1,0 +1,77 @@
+# Deploy through Diffplane, per datacenter. Works on GitLab Free.
+#
+# This pipeline holds NO production credentials: no SSH keys, no cloud keys, no
+# kubeconfig. The deploy jobs only *ask* Diffplane to deploy this commit to a
+# datacenter. Diffplane checks that the commit is approved (two people, neither of
+# them its author), that the datacenter's deployment window is open for the tool
+# involved, and that the same deployment is not already running or done -- then runs
+# it on its own executor in that datacenter, which holds that datacenter's key. The
+# deployment log comes back into this job's log.
+#
+# Removing or editing these jobs cannot deploy anything: without Diffplane there is
+# no credential that reaches the datacenters.
+#
+# CI/CD variables (Settings -> CI/CD -> Variables):
+#   DIFFPLANE_URL   https://diffplane.example.com   (not secret)
+# Nothing else. Authentication is the job's ID token, signed by GitLab per job.
+
+stages:
+  - validate
+  - deploy
+
+variables:
+  DEPLOY_ENVIRONMENT: production
+
+# Checks that need no credentials stay in GitLab as usual.
+lint:
+  stage: validate
+  image: python:3.14-alpine
+  script:
+    - pip install --quiet ansible-lint
+    - ansible-lint site.yml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+.diffplane-deploy:
+  stage: deploy
+  image: python:3.14-alpine
+  # GitLab signs this token for the job: project, commit, ref, pipeline, job and
+  # user are its claims. `aud` must match GITLAB_CI_AUDIENCE in Diffplane.
+  id_tokens:
+    DIFFPLANE_ID_TOKEN:
+      aud: diffplane
+  script:
+    - python3 ci/diffplane_deploy.py
+  # Only the default branch (protected) deploys; Diffplane also refuses tokens
+  # from unprotected refs (GITLAB_CI_REQUIRE_PROTECTED_REF).
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  # Diffplane may take longer than a window check; the job waits for the result.
+  timeout: 2h
+  retry:
+    max: 1
+    when: [runner_system_failure, stuck_or_timeout_failure]
+
+deploy:dc1:
+  extends: .diffplane-deploy
+  variables:
+    DEPLOY_DATACENTER: dc1
+  # One job per datacenter at a time in GitLab too. Diffplane enforces one active
+  # deployment per change and datacenter itself; this only avoids starting a job
+  # that would be told so.
+  resource_group: deploy-dc1
+  environment:
+    name: production/dc1
+
+deploy:dc2:
+  extends: .diffplane-deploy
+  variables:
+    DEPLOY_DATACENTER: dc2
+  resource_group: deploy-dc2
+  environment:
+    name: production/dc2
+  # dc2 after dc1 in the same pipeline. (Diffplane's own promotion rules, if any,
+  # apply on top of this.)
+  needs: ["deploy:dc1"]
