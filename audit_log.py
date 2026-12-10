@@ -52,6 +52,8 @@ def audit_record_payload(record) -> dict:
 
 class AuditAction(str, Enum):
     """Enum of audit actions"""
+    # Installation (core.environment): the environment it was started in changed
+    SYSTEM_ENVIRONMENT = "system.environment"
     # Authentication
     LOGIN_SUCCESS = "auth.login.success"
     LOGIN_FAILED = "auth.login.failed"

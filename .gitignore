@@ -18,7 +18,8 @@ node_modules/
 scripts/*.log
 *.pyc
 test-results/
-
+# Historical data, brainstorming ideas, feature comparisons, etc
+docs/history
 # Local agent/session settings (accumulated tool permissions, not project config)
 .claude/
 

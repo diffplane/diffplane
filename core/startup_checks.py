@@ -4,16 +4,18 @@ Development stacks (docker-compose*.yml) ship fixed secrets and demo users so th
 work out of the box. Those values are public -- they are in this repository -- so a
 deployment that inherits any of them has no real session signing, no real audit
 chain key and an admin password anyone can read. Previously each degraded with a log
-line; now the application stops, unless DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true
-says this is a development stack.
+line; now the application stops in production (DIFFPLANE_ENV=PROD). In development
+mode -- any other value, or none -- they are allowed, with a warning (core.environment).
+
+Every process that serves or runs deployments calls `startup()`: the web app (main.py)
+and the standalone worker (services.worker).
 """
 
 import logging
 import os
 from typing import List
 
-from core import signer
-from core.settings import settings
+from core import environment, signer
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +29,7 @@ KNOWN_DEV_SECRETS = {
 }
 
 # The demo users' passwords (README, compose comments).
-DEMO_PASSWORDS = ("adminpass", "editorpass", "reviewerpass", "viewpass")
+DEMO_PASSWORDS = ("adminpass", "editorpass", "reviewerpass", "approverpass", "viewpass")
 
 
 class InsecureConfiguration(RuntimeError):
@@ -57,14 +59,28 @@ def problems() -> List[str]:
 
 
 def enforce() -> None:
+    environment.check_settings()
+    env = environment.current()
     found = problems()
-    if not found:
-        return
-    if settings.allow_insecure_dev_defaults:
+    if env != environment.PRODUCTION:
+        logger.warning("DIFFPLANE_ENV=%s: development features are on -- unsigned approvals and "
+                       "deployment orders are accepted. Never use this with production data.", env)
         for p in found:
-            logger.warning("INSECURE (allowed by DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS): %s", p)
+            logger.warning("INSECURE (allowed with DIFFPLANE_ENV=%s): %s", env, p)
         return
-    raise InsecureConfiguration(
-        "Refusing to start with an insecure configuration:\n  - " + "\n  - ".join(found)
-        + "\nFix these, or set DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true on a development machine."
-    )
+    if found:
+        raise InsecureConfiguration(
+            "Refusing to start with an insecure configuration:\n  - " + "\n  - ".join(found)
+            + "\nFix these: DIFFPLANE_ENV=PROD allows none of them."
+        )
+
+
+def startup() -> str:
+    """Configuration checks, then the database's environment lock. Returns the environment."""
+    enforce()
+    from core.db import SessionLocal
+    db = SessionLocal()
+    try:
+        return environment.lock(db)
+    finally:
+        db.close()

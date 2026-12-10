@@ -1,4 +1,11 @@
 Diffplane {{ .Chart.AppVersion }} installed as {{ .Release.Name }}.
+{{- if ne (include "diffplane.environment" .) "production" }}
+
+  !! DIFFPLANE_ENV={{ include "diffplane.environment" . }}: this installation is NOT production.
+  !! Unsigned approvals and deployment orders are accepted, and published development
+  !! secrets are allowed. Never point it at production data -- a database that has run
+  !! in production refuses to start like this.
+{{- end }}
 
 {{- if .Values.ingress.enabled }}
 Reachable at:

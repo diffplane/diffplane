@@ -41,7 +41,11 @@ Out of scope:
 
 * The fixed development secrets and demo users in `docker-compose.yml` and
   `docker-compose.minimal.yml`. They are documented as local-only, and the app
-  refuses to start with them unless `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`.
+  refuses to start with them in production (`DIFFPLANE_ENV=PROD`).
+* Development features on an installation without `DIFFPLANE_ENV=PROD` (any other
+  value, or none): unsigned approvals and deployment orders are accepted there by
+  design. Production installations must set `PROD`. Reports that a production installation can be made to accept them, or that a
+  database which has run in production starts in development mode, are in scope.
 * A Postgres superuser disabling the append-only triggers. That is detected
   (signatures, exported checkpoints), not prevented; see
   [TAMPER_EVIDENT_LEDGER.md](docs/TAMPER_EVIDENT_LEDGER.md).

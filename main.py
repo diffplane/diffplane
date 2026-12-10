@@ -56,9 +56,10 @@ logger = logging.getLogger(__name__)
 verify_connection()
 
 # Published development secrets, demo passwords or missing signing keys stop the
-# process here (core.startup_checks), unless explicitly allowed for development.
+# process here in production; a database that has run in production refuses
+# development mode (core.startup_checks, core.environment).
 from core import startup_checks  # noqa: E402
-startup_checks.enforce()
+startup_checks.startup()
 
 
 def __getattr__(name):

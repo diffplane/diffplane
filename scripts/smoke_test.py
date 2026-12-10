@@ -207,12 +207,32 @@ def test_repository_deploy_settings():
                          json={"environment": "staging", "playbook_name": "other.yml"})
         print_result("Ad-hoc settings are refused for a configured repository", r.status_code == 400, f"HTTP {r.status_code}")
         r = session.post(f"{BASE_URL}/api/changes/{change_id}/deploy", json={"environment": "staging"})
+        print_result("A source project that is not the change's repository is refused",
+                     r.status_code == 400 and "999999" in r.text, f"HTTP {r.status_code}: {r.text[:200]}")
+
+        # Register project 999999 as this repository, on an inactive connection: the
+        # deployment is then accepted, and the worker cannot fetch the code.
+        from plugins.gitlab_cicd.plugin import GitLabConnection, GitLabProject
+        db = SessionLocal()
+        try:
+            conn = GitLabConnection(connection_name=f"smoke-inactive-{change_id}",
+                                    gitlab_url="https://gitlab.example", access_token="unused",
+                                    is_active=False)
+            db.add(conn)
+            db.flush()
+            db.add(GitLabProject(connection_id=conn.id, project_id=999999, project_name="smoke deploy",
+                                 project_path=repo.split("gitlab.example/", 1)[1], web_url=repo))
+            db.commit()
+        finally:
+            db.close()
+
+        r = session.post(f"{BASE_URL}/api/changes/{change_id}/deploy", json={"environment": "staging"})
         dep = r.json() if r.status_code == 200 else {}
         print_result("Configured deployment records executor, settings and commit",
                      dep.get("executor") == "ansible" and dep.get("commit_sha") == sha
                      and (dep.get("executor_config") or {}).get("settings", {}).get("limit") == "localhost",
                      f"HTTP {r.status_code}: {r.text[:200]}")
-        # The worker cannot fetch project 999999 (not monitored), and must say so.
+        # The worker cannot fetch project 999999 (its connection is inactive), and must say so.
         status = {}
         for _ in range(30):
             time.sleep(2)
@@ -335,6 +355,7 @@ def test_release_targets():
     change_id = f"smoke-targets-{int(time.time())}"
     editor = login_as("editor", "editorpass")
     reviewer = login_as("reviewer", "reviewerpass")
+    approver = login_as("approver", "approverpass")
     url = f"{BASE_URL}/api/changes/{change_id}"
 
     def decide(who, verdict, environment=None):
@@ -378,8 +399,12 @@ def test_release_targets():
         r = session.post(f"{url}/deploy", json={"environment": "staging"})
         print_result("A non-target environment is refused", r.status_code == 400, f"HTTP {r.status_code}")
 
+        # No security result for the commit: PROD needs a third approver.
         decide(session, "approve", "production")
         decide(reviewer, "approve", "production")
+        print_result("Two approvals do not approve an unscanned PROD target",
+                     not plan_target("production")["approved"], str(plan_target("production"))[:160])
+        decide(approver, "approve", "production")
         status = session.get(url).json()["status"]
         r = session.post(f"{url}/deploy", json={"environment": "production"})
         print_result("PROD waits for the commit to deploy to PIT",
@@ -396,11 +421,11 @@ def test_release_targets():
         finally:
             db.close()
         r = session.post(f"{url}/deploy", json={"environment": "production"})
-        # Past every gate: what stops it now is the missing deploy settings (or the
-        # production deployment window, depending on the time of day).
+        # Past every gate: what stops it now is that the change declares nothing to
+        # run (or the production deployment window, depending on the time of day).
         print_result("After PIT succeeded, PROD passes the approval and promotion gates",
                      plan_target("production")["promotion_ok"] is True and r.status_code == 400
-                     and ("playbook_name is required" in r.text or "window" in r.text.lower()),
+                     and ("must declare what it runs" in r.text or "window" in r.text.lower()),
                      f"HTTP {r.status_code}: {r.text[:160]}")
 
         r = decide(reviewer, "reject", "production")
@@ -420,13 +445,13 @@ def test_release_targets():
                         "head_sha": sha, "targets": ["pit", "production"],
                         "target_after": {"pit": None, "production": None}}})
         free = f"{BASE_URL}/api/changes/{free_id}"
-        for who in (session, reviewer):
+        for who in (session, reviewer, approver):
             who.post(f"{free}/approve", json={"commit_sha": sha, "environment": "production"})
         r = session.post(f"{free}/deploy", json={"environment": "production"})
         prod = next(t for t in session.get(f"{free}/deploy-plan").json()["targets"] if t["environment"] == "production")
         print_result("An unlinked target deploys without waiting for another",
                      prod["requires"] is None and prod["promotion_ok"] and r.status_code == 400
-                     and ("playbook_name is required" in r.text or "window" in r.text.lower()),
+                     and ("must declare what it runs" in r.text or "window" in r.text.lower()),
                      f"HTTP {r.status_code}: {r.text[:160]}")
     except Exception as e:
         import traceback
@@ -592,7 +617,16 @@ def main():
         "payload": {
             "title": "Smoke Test Change",
             "description": "Validation of Diffplane flow",
-            "risk_level": "medium"
+            "risk_level": "medium",
+            # What the deployment in step 6 runs. Reviewers approve it; the deploy
+            # request may repeat it but not change it.
+            "deploy": {
+                "playbook": "deploy-change.yml",
+                "inventory": "inventory/hosts",
+                "extra_vars": {"change_id": "change-smoke-test-1", "deployment_id": "deploy-smoke-1",
+                               "environment": "staging"},
+                "datacenter": "dc1-local",
+            },
         }
     }
     try:
@@ -652,15 +686,19 @@ def main():
         else:
             print_result("Register Secrets Backend", True, f"(Already registered ID: {backend_id})")
 
-        # Rotate secret
+        # Rotate secret. The new value is generated server-side and never returned;
+        # a caller-supplied value is refused (SECRETS_ALLOW_SUPPLIED_VALUES is off).
         rotate_payload = {
             "backend_id": backend_id,
             "secret_path": "myapp/db-password",
-            "new_value": "MySuperNewPassword456!",
             "metadata": {}
         }
+        supplied_resp = session.post(f"{BASE_URL}/api/plugins/secrets_manager/rotate",
+                                     json={**rotate_payload, "new_value": "MySuperNewPassword456!"})
+        print_result("Rotate Refuses a Supplied Value", supplied_resp.status_code == 400,
+                     f"HTTP {supplied_resp.status_code}: {supplied_resp.text[:160]}")
         rotate_resp = session.post(f"{BASE_URL}/api/plugins/secrets_manager/rotate", json=rotate_payload)
-        if rotate_resp.status_code == 200 and "MySuperNewPassword456!" not in rotate_resp.text:
+        if rotate_resp.status_code == 200 and "new_value" not in rotate_resp.text:
             print_result("Rotate Secret in AWS", True)
         else:
             print_result("Rotate Secret in AWS", False, f"HTTP {rotate_resp.status_code}: {rotate_resp.text}")
@@ -1136,6 +1174,16 @@ def main():
             print_result("Change Reject", False, f"HTTP {reject_resp.status_code}: {reject_resp.text}")
 
         delete_resp = session.delete(f"{BASE_URL}/api/changes/{reject_change_id}")
+        print_result("A rejected change is kept as a record", delete_resp.status_code == 409,
+                     f"HTTP {delete_resp.status_code}: {delete_resp.text[:160]}")
+
+        # A change nobody has decided on yet may still be deleted.
+        undecided_id = f"change-smoke-delete-{int(time.time())}"
+        session.post(f"{BASE_URL}/api/changes", json={
+            "id": undecided_id, "repository": "git@example.com/repo.git",
+            "environment": "staging", "status": "ready", "risk_score": 0, "payload": {}
+        })
+        delete_resp = session.delete(f"{BASE_URL}/api/changes/{undecided_id}")
         if delete_resp.status_code == 204:
             print_result("Change Delete (admin)", True)
         else:
@@ -1256,6 +1304,7 @@ def main():
         change_id = release_sync.change_id_for(project.project_id, branch)
         editor = login_as("editor", "editorpass")
         reviewer = login_as("reviewer", "reviewerpass")
+        approver = login_as("approver", "approverpass")
         approve = f"{BASE_URL}/api/changes/{change_id}/approve"
         sha_a, sha_b, sha_c = "a" * 40, "b" * 40, "c" * 40
 
@@ -1282,7 +1331,10 @@ def main():
 
         session.post(approve, json={"commit_sha": sha_b})
         r = reviewer.post(approve, json={"commit_sha": sha_b})
-        print_result("Two approvals of the new commit approve the change",
+        print_result("Two approvals do not approve an unscanned production commit",
+                     r.status_code == 202 and "1 more" in r.text, f"HTTP {r.status_code}: {r.text[:200]}")
+        r = approver.post(approve, json={"commit_sha": sha_b})
+        print_result("A third approval of the new commit approves the change",
                      r.status_code == 200 and r.json().get("status") == "approved", f"HTTP {r.status_code}: {r.text[:200]}")
 
         move_branch(sha_c)

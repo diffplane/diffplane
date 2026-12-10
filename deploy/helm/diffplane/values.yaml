@@ -90,6 +90,11 @@ secrets: {}
 
 # --- Non-secret configuration --------------------------------------------------
 config:
+  # PROD turns development features off. Any other value (DEV, STG, TEST, ...) or
+  # none is development mode: unsigned approvals and deployment orders and the
+  # published development secrets are accepted -- for test clusters only. A database
+  # that has once run as PROD refuses every other value (core.environment).
+  DIFFPLANE_ENV: "PROD"
   LOG_LEVEL: "INFO"
   AUTH_MODE: "basic"
   COOKIE_SECURE: "true"

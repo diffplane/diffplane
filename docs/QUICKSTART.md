@@ -102,15 +102,19 @@ Open **http://localhost:8080**.
 | `admin` | `adminpass` | admin |
 | `editor` | `editorpass` | editor |
 | `reviewer` | `reviewerpass` | editor |
+| `approver` | `approverpass` | editor |
 | `viewer` | `viewpass` | viewer |
 
 These come from `BASIC_AUTH_USERS` in the compose file; the application itself has
 no built-in users. The default `AUTH_MODE` is `basic`, so the app serves its own login
 form — you are **not** redirected to Keycloak.
 
-The compose files set `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`, which is what
-lets the app start with these passwords and the fixed development secrets. Without
-it — anywhere but your laptop — the app refuses to start until each is replaced.
+The compose files set `DIFFPLANE_ENV=DEV`. Anything but `PROD` (or no value at all)
+is development mode, which lets the app start with these passwords and the fixed
+development secrets, and accept unsigned approvals and deployment orders. A
+**DEVELOPMENT MODE!** banner across the UI says so, and links to a page listing what
+is switched off. With `DIFFPLANE_ENV=PROD` the app refuses to start until each is
+replaced and never accepts anything unsigned.
 They also run the app as an unprivileged database role (`diffplane_app`) while
 migrations run as the owner, so even locally the audit log and approvals are
 append-only.

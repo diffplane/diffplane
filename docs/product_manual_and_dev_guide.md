@@ -30,7 +30,7 @@ open http://localhost:8080
 - Password: `adminpass`
 - Role: `admin` (full access)
 
-Other accounts: `editor:editorpass` and `reviewer:reviewerpass` (editor role), `viewer:viewpass` (viewer role). Every change needs two approvers other than its author, so approving one locally takes two of `admin`, `editor` and `reviewer`.
+Other accounts: `editor:editorpass`, `reviewer:reviewerpass` and `approver:approverpass` (editor role), `viewer:viewpass` (viewer role). Every change needs two approvers other than its author, so approving one locally takes two of `admin`, `editor`, `reviewer` and `approver`. A production change whose commit has no security scan result yet needs a third.
 
 ### Initialize Vault with Test Secrets
 
@@ -211,8 +211,8 @@ python scripts/hash_password.py admin 'a-long-passphrase' admin
 export BASIC_AUTH_USERS='admin:scrypt.…:admin,alice:scrypt.…:editor,bob:scrypt.…:editor'
 ```
 
-The demo passwords (`adminpass`, …) are refused at startup unless
-`DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true`, which is for local development only.
+The demo passwords (`adminpass`, …) are refused at startup with `DIFFPLANE_ENV=PROD`.
+In development mode -- any other value, or none -- they are allowed, with a warning.
 
 ### Database Setup
 
@@ -241,7 +241,7 @@ pip install -r requirements.txt
 export MIGRATION_DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane'
 export DATABASE_URL='postgresql://diffplane_app:diffplane_app@localhost:5432/diffplane'
 export DIFFPLANE_APP_DB_PASSWORD=diffplane_app   # migrate.py creates the app role
-export DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true  # local only: allows demo passwords
+export DIFFPLANE_ENV=DEV   # anything but PROD: demo passwords, unsigned fixtures
 export BASIC_AUTH_USERS='admin:adminpass:admin'
 export SESSION_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export LEDGER_HMAC_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"

@@ -44,9 +44,8 @@ class Settings(BaseSettings):
     # immutable but is an opaque id.
     keycloak_username_claim: str = os.getenv("KEYCLOAK_USERNAME_CLAIM", "preferred_username")
 
-    # Development stacks (docker-compose*.yml) ship fixed keys and demo users. The app
-    # refuses to start with any of them unless this is set; see core.startup_checks.
-    allow_insecure_dev_defaults: bool = env_bool("DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS", False)
+    # Development stacks ship fixed keys and demo users; DIFFPLANE_ENV (core.environment)
+    # decides whether they are allowed. Production allows none of them.
 
     # Rego policies are code that decides who may deploy. By default they are managed
     # in version control and mounted read-only; the import API is off.

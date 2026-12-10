@@ -123,8 +123,8 @@ Helm surfaces these at install/upgrade time, before anything reaches the cluster
 {{- if and (not .Values.existingSecret) (not .Values.secrets) }}
 {{- fail "\n\nNo secrets configured. Set `existingSecret` to a Secret you manage (preferred), or\npopulate `secrets` and let the chart create one.\n\nSESSION_SECRET and DATABASE_URL are required -- the application will not start\nwithout them.\n" }}
 {{- end }}
-{{- if eq (.Values.config.DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS | default "false" | toString | lower) "true" }}
-{{- fail "\n\nDIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS=true lets the application start with published\ndevelopment secrets and demo passwords. It is for docker-compose on a laptop only.\n" }}
+{{- if and (eq (include "diffplane.environment" .) "production") (hasKey .Values.config "REQUIRE_GOVERNANCE_SIGNATURES") (eq (.Values.config.REQUIRE_GOVERNANCE_SIGNATURES | toString | lower) "false") }}
+{{- fail "\n\nREQUIRE_GOVERNANCE_SIGNATURES=false is refused in production: nothing unsigned is ever accepted there.\n" }}
 {{- end }}
 {{- if eq (.Values.config.POLICY_IMPORT_ENABLED | default "false" | toString | lower) "true" }}
 {{- fail "\n\nPOLICY_IMPORT_ENABLED=true lets one admin rewrite the approval and deployment-window\npolicies through the API, effective immediately. Manage policies in version control and\nmount them read-only; see docs/COMPLIANCE_AND_POLICIES.md.\n" }}
@@ -246,4 +246,11 @@ workers never need the CA key.
 {{ include "diffplane.receptorVolume" (dict "root" .root "purpose" "ca" "name" "receptor-ca") }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{/* "production" when config.DIFFPLANE_ENV is PROD (or PRODUCTION); otherwise its value, or
+"development" -- the application's own rule (core/environment.py). */}}
+{{- define "diffplane.environment" -}}
+{{- $e := .Values.config.DIFFPLANE_ENV | default "" | toString | trim | lower -}}
+{{- if has $e (list "prod" "production") }}production{{ else }}{{ $e | default "development" }}{{ end -}}
 {{- end }}

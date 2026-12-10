@@ -183,7 +183,7 @@ The chart fails to render, rather than deploying something that misbehaves:
 | `RUN_EMBEDDED_WORKER=false` without `worker.enabled` | no pod would run deployments |
 | `CORS_ALLOW_ORIGINS: "*"` | wildcard origins cannot be combined with cookie auth; the app rejects it at startup anyway |
 | No `existingSecret` and no `secrets` | the application cannot start without `SESSION_SECRET` and `DATABASE_URL` |
-| `config.DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS: "true"` | it lets the app start with published development secrets and demo passwords |
+| `config.REQUIRE_GOVERNANCE_SIGNATURES: "false"` in production | production never accepts anything unsigned |
 | `receptor.enabled` without `receptor.secrets.client`/`controller`, without any execution node, with an unknown `secrets.provider`, or `aws` without a region | the controller would run without its certificates or reach nothing |
 | `config.POLICY_IMPORT_ENABLED: "true"` | one admin could rewrite approval and deployment-window policies through the API, effective at once; manage `policies/` in version control |
 

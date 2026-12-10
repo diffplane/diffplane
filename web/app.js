@@ -2334,7 +2334,30 @@ function setupRoleBasedUI(userRole) {
 }
 
 // Initialize when DOM is ready
+// Without DIFFPLANE_ENV=PROD the installation is in development mode: unsigned
+// approvals and deployment orders are accepted. Say so on every page, linking to what
+// is switched off, so it is never mistaken for production.
+async function showEnvironmentBanner() {
+    try {
+        const response = await fetch('/api/health');
+        const { environment } = await response.json();
+        if (!environment || environment === 'production') return;
+        const banner = document.createElement('div');
+        banner.className = 'environment-banner';
+        banner.setAttribute('role', 'status');
+        const link = document.createElement('a');
+        link.href = '/static/development-mode.html';
+        link.textContent = 'DEVELOPMENT MODE!';
+        link.title = `DIFFPLANE_ENV=${environment}: see what is not active in development mode`;
+        banner.appendChild(link);
+        document.body.prepend(banner);
+    } catch (e) {
+        console.warn('Could not read the installation environment', e);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    showEnvironmentBanner();
     performance.mark('dom-ready');
     const domReadyTime = performance.now() - PAGE_LOAD_START;
     console.log(`⏱️ [${domReadyTime.toFixed(2)}ms] 🚀 DOM Content Loaded`);
