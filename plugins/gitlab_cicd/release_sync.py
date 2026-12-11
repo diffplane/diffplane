@@ -138,15 +138,19 @@ def webhook_wants_sync(payload: Dict[str, Any], prefix: str, tracked_iids: Itera
     return False
 
 
-def fingerprint(branches: Iterable[Dict[str, Any]], open_mrs: Iterable[Dict[str, Any]]) -> str:
+def fingerprint(branches: Iterable[Dict[str, Any]], open_mrs: Iterable[Dict[str, Any]],
+                approvers: Optional[Dict[int, List[int]]] = None) -> str:
     """What a sync would see of the release branches and their open MRs, hashed.
 
     It changes when a release branch is created, deleted or moves, or when an MR is
-    opened, updated, retargeted, merged or closed (it leaves the open list).
+    opened, updated, retargeted, merged or closed (it leaves the open list), and --
+    with `approvers` (MR iid -> GitLab user ids) -- when a release MR is approved.
     """
     state = sorted((b["name"], (b.get("commit") or {}).get("id")) for b in branches)
     state += sorted((mr["iid"], mr.get("updated_at"), mr.get("source_branch"), mr.get("target_branch"))
                     for mr in open_mrs)
+    if approvers:
+        state += sorted((iid, sorted(ids)) for iid, ids in approvers.items())
     return hashlib.sha1(json.dumps(state, default=str).encode("utf-8")).hexdigest()
 
 
@@ -155,7 +159,17 @@ async def project_fingerprint(project, client) -> str:
     branches = [b for b in await client.list_branches(project.project_id, search="^" + prefix)
                 if is_release_branch(b["name"], prefix)]
     open_mrs = release_merge_requests(await client.list_merge_requests(project.project_id, state="opened"), prefix)
-    return fingerprint(branches, open_mrs)
+    approvers = None
+    from .mr_approvals import approval_targets
+    if approval_targets(project):
+        # Approving does not always touch the MR's updated_at; ask for the approvals of
+        # the MRs that review a release (from a release branch).
+        approvers = {}
+        for mr in open_mrs:
+            if is_release_branch(mr.get("source_branch"), prefix):
+                found = await client.get_merge_request_approvals(project.project_id, mr["iid"])
+                approvers[mr["iid"]] = [(a.get("user") or {}).get("id") for a in found.get("approved_by") or []]
+    return fingerprint(branches, open_mrs, approvers)
 
 
 def change_id_for(gitlab_project_id: int, branch: str) -> str:
@@ -487,6 +501,17 @@ def _upsert_change(db, audit, project, payload: Dict[str, Any]) -> Optional[str]
     # Locked against a concurrent approval, which holds the same lock while it counts.
     change = db.query(Change).filter(Change.id == change_id).with_for_update().first()
 
+    try:
+        previous = json.loads(change.payload or "{}") if change is not None else {}
+    except ValueError:
+        previous = {}
+    # When Diffplane first saw the branch at this commit. A GitLab approval counts only
+    # if given after it (mr_approvals): one given earlier was of older code.
+    if previous.get("head_sha") == payload["head_sha"] and previous.get("head_seen_at"):
+        payload["head_seen_at"] = previous["head_seen_at"]
+    else:
+        payload["head_seen_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+
     if change is None:
         db.add(Change(
             id=change_id,
@@ -508,11 +533,6 @@ def _upsert_change(db, audit, project, payload: Dict[str, Any]) -> Optional[str]
                      "head_sha": payload["head_sha"]},
         )
         return "created"
-
-    try:
-        previous = json.loads(change.payload or "{}")
-    except ValueError:
-        previous = {}
 
     change.opened_at = _opened(payload) or change.opened_at
     # Release targets are a project setting and may change; the Change follows.
@@ -629,8 +649,13 @@ async def sync_project(db, project, client) -> Dict[str, Any]:
             latest_by_ref[ref] = pipelines[0]  # GitLab returns newest first
     db.commit()
 
+    from . import mr_approvals
+    from services.user_directory import UserDirectory
+
     created = updated = 0
     changed_ids = []
+    imported = []
+    directory = UserDirectory.from_settings(db) if mr_approvals.approval_targets(project) else None
     tags = await client.list_tags(pid)
     for branch in branches:
         merged = await client.list_merge_requests(pid, state="merged", target_branch=branch["name"])
@@ -640,7 +665,17 @@ async def sync_project(db, project, client) -> Dict[str, Any]:
         result = _upsert_change(db, audit, project, payload)
         created += result == "created"
         updated += result == "updated"
-        changed_ids.append(change_id_for(project.project_id, branch["name"]))
+        change_id = change_id_for(project.project_id, branch["name"])
+        changed_ids.append(change_id)
+        if directory is not None:
+            # Approvals given on the release's GitLab MR. A failure here leaves the
+            # release synced: its approvals are read again next round.
+            try:
+                imported += await mr_approvals.import_for_change(db, audit, project, client, directory,
+                                                                 change_id, open_mrs)
+            except Exception as e:
+                db.rollback()
+                logger.warning(f"Could not import GitLab approvals of {change_id}: {e}")
     await _assess_risk(db, changed_ids)
     missing = _mark_missing_branches(db, project, set(branch_names))
 
@@ -652,6 +687,7 @@ async def sync_project(db, project, client) -> Dict[str, Any]:
         "changes_created": created,
         "changes_updated": updated,
         "branches_gone": missing,
+        "gitlab_approvals_counted": sum(1 for r in imported if r.get("counted")),
     }
     logger.info(f"Release sync {project.project_path}: {summary}")
     return summary

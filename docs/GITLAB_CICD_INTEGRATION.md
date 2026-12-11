@@ -144,6 +144,69 @@ squash commit), so release managers who merge are authors too. Without a merge b
 base, not the last deployed commit: commits already on the default branch are not
 counted. `authors_base` in the payload records the base used.
 
+#### Approving a release in GitLab
+
+Reviewers can approve a release on its merge request in GitLab; Diffplane counts the
+approval as theirs (`plugins/gitlab_cicd/mr_approvals.py`). It is off until an admin
+turns it on per repository and target: **Repositories > Deployment Environments >
+GitLab MR approvals count**, or
+
+```bash
+curl -X PUT http://localhost:8080/api/plugins/gitlab_cicd/projects/1/release-settings \
+  -H "Content-Type: application/json" -b admin.cookies \
+  -d '{"release_targets": ["pit", "production"], "gitlab_approval_targets": ["pit"]}'
+```
+
+On every release sync, for each release Change, Diffplane:
+
+1. reads who approves each open MR **from** the release branch whose head is the
+   Change's commit (`GET /projects/:id/merge_requests/:iid/approvals`), when each
+   approved (the API's `approved_at`, else the user's latest *approved this merge
+   request* note), and then the MR again: if it moved in between, nothing is read
+   this round;
+2. drops approvals given before it first saw the commit (`head_seen_at` in the
+   payload): GitLab may keep approvals across a push;
+3. finds the Diffplane user (`services/user_directory.py`), first that matches:
+   - a GitLab account linked under **Settings & Compliance > GitLab Users**;
+   - the Keycloak user whose `gitlab_username` attribute is the GitLab username (see
+     below). If GitLab shows the account's email, it must be that user's email too:
+     GitLab usernames can be renamed and taken over;
+   - the GitLab user's email (`GET /users/:id`) looked up in Keycloak: the only user
+     with that email, enabled, email verified.
+
+   A same-named account is never enough;
+4. reads that user's **current** role (Keycloak's realm and client role mappings, or
+   `BASIC_AUTH_USERS`), and refuses viewers and authors of the release;
+5. records an approval for each chosen target, as the user, signed by Diffplane, with
+   `source` `gitlab:<project>!<iid>` (covered by the signature) and a comment naming
+   the GitLab user, the MR and the time; then promotes the Change as an approval
+   in Diffplane would.
+
+Each refusal is written to the audit log once, as a denied `change.approve` with the
+reason. Withdrawing an approval in GitLab does not withdraw it in Diffplane; a later
+rejection in Diffplane does count over it.
+
+What it needs:
+
+- **A Keycloak service account** for the lookups: a confidential client with
+  *Service accounts roles* on, given the `realm-management` roles `view-users` and
+  `view-clients`. Set `KEYCLOAK_DIRECTORY_CLIENT_ID` and
+  `KEYCLOAK_DIRECTORY_CLIENT_SECRET`. Without it, only linked accounts count.
+- **The GitLab username on each Keycloak account** (the simplest way): declare a
+  `gitlab_username` attribute in the realm's **User profile** that only admins may
+  edit (*Who can edit: admin*), and fill it in when creating the account (or from
+  your identity provider's mappers). Diffplane reads the user profile and ignores the
+  attribute while users can edit it themselves or it is not declared, since anyone
+  could then claim someone else's GitLab account. Keycloak 24+ has the user profile
+  built in; on 23, start it with `--features=declarative-user-profile` and turn on
+  *User Profile Enabled* in the realm settings. Other attribute names:
+  `KEYCLOAK_GITLAB_USERNAME_ATTRIBUTE` (and `KEYCLOAK_GITHUB_USERNAME_ATTRIBUTE`,
+  for GitHub later).
+- **Or emails visible to the GitLab token**: an admin token sees primary emails;
+  otherwise users set a public email.
+- With `GITLAB_RELEASE_WATCH_SECONDS` (default 30) the watch also reads the approvals
+  of release MRs, so a new approval is imported within that interval.
+
 ### 4. Approval Gates
 
 Control which pipelines require manual approval:

@@ -76,6 +76,11 @@ class GitLabProject(Base):
         from .release_sync import release_target_links
         return release_target_links(self)
 
+    @property
+    def gitlab_approval_targets(self):
+        from .mr_approvals import approval_targets
+        return approval_targets(self)
+
 
 class GitLabPipeline(Base):
     """GitLab CI/CD pipeline execution"""
@@ -320,6 +325,9 @@ class GitLabProjectResponse(BaseModel):
     # link to the earlier target it waits for.
     release_targets: List[str] = []
     release_target_links: List[Dict[str, Optional[str]]] = []
+    # Release targets that approvals given on the release's GitLab merge request count
+    # for (mr_approvals); empty: only approvals made in Diffplane count.
+    gitlab_approval_targets: List[str] = []
     created_at: datetime
     
     class Config:
@@ -332,6 +340,9 @@ class ReleaseSettings(BaseModel):
     successfully first (empty: no wait). Plain names form a chain, e.g.
     ["pit", "production"]."""
     release_targets: List[Union[str, Dict[str, Optional[str]]]]
+    # Targets that approvals given on the release's GitLab merge request count for
+    # (mr_approvals), from release_targets. Omitted: unchanged. []: off.
+    gitlab_approval_targets: Optional[List[str]] = None
 
 
 class GitLabPipelineResponse(BaseModel):
@@ -584,6 +595,21 @@ class GitLabAPIClient:
             )
             response.raise_for_status()
             return response.json()
+
+    async def get_merge_request_approvals(self, project_id: int, mr_iid: int) -> Dict[str, Any]:
+        """Who approves the MR now (`approved_by`; withdrawn approvals are not listed)."""
+        return await self._get_json(f"/projects/{project_id}/merge_requests/{mr_iid}/approvals")
+
+    async def list_merge_request_notes(self, project_id: int, mr_iid: int) -> List[Dict[str, Any]]:
+        """The MR's notes, newest first, system notes ("approved this merge request") included."""
+        return await self._get_all(f"projects/{project_id}/merge_requests/{mr_iid}/notes",
+                                   {"sort": "desc", "order_by": "created_at"}, max_pages=5)
+
+    async def user_emails(self, user_id: int) -> List[str]:
+        """A GitLab user's emails as this token may see them: the primary email (admin
+        tokens), else the public and commit emails the user chose to show."""
+        user = await self._get_json(f"/users/{user_id}")
+        return [e for e in (user.get("email"), user.get("public_email"), user.get("commit_email")) if e]
 
     async def retry_pipeline(self, project_id: int, pipeline_id: int) -> Dict[str, Any]:
         """Retry a pipeline"""
@@ -1067,7 +1093,20 @@ class GitLabCICDPlugin(BasePlugin):
                 raise HTTPException(status_code=400, detail=str(e))
             meta = dict(project.project_metadata or {})
             previous = meta.get("release_targets")
+            previous_gitlab = meta.get("gitlab_approval_targets") or []
             meta["release_targets"] = targets
+            names = [t["environment"] if isinstance(t, dict) else t for t in targets]
+            if body.gitlab_approval_targets is not None:
+                wanted = [str(t).strip().lower() for t in body.gitlab_approval_targets if str(t).strip()]
+                unknown = [t for t in wanted if t not in names]
+                if unknown:
+                    raise HTTPException(status_code=400, detail=(
+                        f"GitLab approvals can only count for release targets ({', '.join(names)}), "
+                        f"not {', '.join(unknown)}."))
+                meta["gitlab_approval_targets"] = [t for t in names if t in wanted]
+            else:
+                # Targets removed from the release no longer take GitLab approvals.
+                meta["gitlab_approval_targets"] = [t for t in previous_gitlab if t in names]
             project.project_metadata = meta  # reassigned: JSONB changes are not tracked in place
             project.updated_at = datetime.utcnow()
             db.commit()
@@ -1078,7 +1117,9 @@ class GitLabCICDPlugin(BasePlugin):
                 actor_role=user["role"],
                 resource_type="gitlab_project",
                 resource_id=str(project.id),
-                details={"project": project.project_path, "release_targets": targets, "previous": previous},
+                details={"project": project.project_path, "release_targets": targets, "previous": previous,
+                         "gitlab_approval_targets": meta["gitlab_approval_targets"],
+                         "previous_gitlab_approval_targets": previous_gitlab},
             )
             return project
 

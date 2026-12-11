@@ -1258,7 +1258,8 @@ function showChangeDetails(changeId, focus = null) {
             const releaseAuthors = isReleaseChange(change) ? (change.payload.authors || []) : null;
             const done = approvals.approvals_collected;
             const need = approvals.required_approvers;
-            const who = approvals.approved_by.length ? approvals.approved_by.map(esc).join(', ') : 'nobody yet';
+            const who = approvals.approved_by.length
+                ? approvals.approved_by.map(n => approverHtml(n, approvals.decisions)).join(', ') : 'nobody yet';
             // Decisions on an earlier commit are history: they no longer count.
             const outdated = (approvals.decisions || []).filter(d => !d.current);
             approvalHtml = `
@@ -1285,7 +1286,7 @@ function showChangeDetails(changeId, focus = null) {
                 </div>
                 ${approvalHtml}
                 ${securityHtml(changeId, security)}
-                ${targetsHtml(changeId, targets, deployments, isAuthor)}
+                ${targetsHtml(changeId, targets, deployments, isAuthor, approvals ? approvals.decisions : [])}
                 ${isReleaseChange(change) ? releaseDetailsHtml(change) : ''}
                 <div class="deployments-section">
                     <h3>Deployment History ${factsPlanButton}</h3>
@@ -1828,8 +1829,20 @@ function setupSidebarResizer() {
     });
 }
 
+// An approver's name; an approval given on the GitLab merge request says so, with a
+// link to it (decisions: GET /api/changes/{id}/approvals, environment: a target).
+function approverHtml(name, decisions, environment) {
+    const d = (decisions || []).filter(x => x.approver === name && x.current && x.decision === 'approved'
+        && (!environment || x.environment === environment)).pop();
+    if (!d || !d.source) return esc(name);
+    const mr = (d.source.match(/![0-9]+$/) || [''])[0];
+    const url = ((d.comment || '').match(/\((https?:[^)\s]+)\)\s*$/) || [])[1];
+    const tag = `via GitLab ${esc(mr)}`;
+    return `${esc(name)} <span class="approval-source" title="${esc(d.comment || d.source)}">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${tag}</a>` : tag}</span>`;
+}
+
 // One row per deploy target (PIT, PROD): approved separately, deployed in order.
-function targetsHtml(changeId, targets, deployments, isAuthor) {
+function targetsHtml(changeId, targets, deployments, isAuthor, decisions) {
     return `<div class="target-list">${targets.map(t => {
         const a = t.approvals;
         const deployed = deployments.filter(d => d.environment === t.environment && d.status === 'succeeded');
@@ -1846,7 +1859,7 @@ function targetsHtml(changeId, targets, deployments, isAuthor) {
                 <span class="approval-count ${t.approved ? 'met' : 'pending'}">${a.approvals_collected} of ${a.required_approvers} approvals</span>
                 ${current ? '<span class="status-badge status-succeeded">deployed</span>' : ''}
             </div>
-            <div class="approval-detail">approved by: ${a.approved_by.length ? a.approved_by.map(esc).join(', ') : 'nobody yet'}
+            <div class="approval-detail">approved by: ${a.approved_by.length ? a.approved_by.map(n => approverHtml(n, decisions, t.environment)).join(', ') : 'nobody yet'}
                 ${a.rejected_by.length ? `<span class="rejected"> · rejected by: ${a.rejected_by.map(esc).join(', ')}</span>` : ''}
                 ${t.requires ? ` · deploys after a green ${esc(t.requires_label)} deploy` : ''}</div>
             <div class="target-actions">
@@ -3619,7 +3632,8 @@ async function openReleaseTargetsModal(projectId) {
     const project = projects.find(p => p.id === projectId);
     if (!project) return;
     releaseTargetsProject = project;
-    releaseTargetsDraft = (project.release_target_links || []).map(t => ({ ...t }));
+    const fromGitlab = project.gitlab_approval_targets || [];
+    releaseTargetsDraft = (project.release_target_links || []).map(t => ({ ...t, gitlab: fromGitlab.includes(t.environment) }));
     document.getElementById('release-targets-repo').textContent = project.project_path;
     document.getElementById('release-targets-error').textContent = '';
     renderReleaseTargets();
@@ -3647,6 +3661,9 @@ function renderReleaseTargets() {
                 ${releaseTargetsDraft.slice(0, i).filter(e => e.environment).map(e =>
                     `<option value="${esc(e.environment)}" ${t.after === e.environment ? 'selected' : ''}>after green ${esc(targetLabel(e.environment))}</option>`).join('')}
             </select>
+            <label class="release-target-gitlab" title="Approvals given on the release's merge request in GitLab count for ${esc(t.environment || 'this environment')}">
+                <input type="checkbox" ${t.gitlab ? 'checked' : ''} onchange="releaseTargetsDraft[${i}].gitlab = this.checked"> GitLab MR approvals count
+            </label>
             <button class="btn-secondary btn-sm" title="Move up" ${i === 0 ? 'disabled' : ''} onclick="moveReleaseTarget(${i}, -1)">↑</button>
             <button class="btn-secondary btn-sm" title="Move down" ${i === releaseTargetsDraft.length - 1 ? 'disabled' : ''} onclick="moveReleaseTarget(${i}, 1)">↓</button>
             <button class="btn-secondary btn-sm" title="Remove" ${releaseTargetsDraft.length === 1 ? 'disabled' : ''} onclick="removeReleaseTarget(${i})">✕</button>
@@ -3687,7 +3704,10 @@ async function saveReleaseTargets() {
     const targets = releaseTargetsDraft.filter(t => t.environment);
     const response = await fetch(`/api/plugins/gitlab_cicd/projects/${releaseTargetsProject.id}/release-settings`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ release_targets: targets }),
+        body: JSON.stringify({
+            release_targets: targets.map(t => ({ environment: t.environment, after: t.after })),
+            gitlab_approval_targets: targets.filter(t => t.gitlab).map(t => t.environment),
+        }),
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {

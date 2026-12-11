@@ -1120,6 +1120,11 @@
                                 deployed <strong>successfully</strong> to the earlier one.</p>
                             <div id="release-targets-rows" class="release-target-rows"></div>
                             <button class="btn-secondary btn-sm" onclick="addReleaseTarget()">+ Add environment</button>
+                            <p class="release-gitlab-note">Tick <strong>GitLab MR approvals count</strong> to let reviewers
+                                approve the release on its merge request in GitLab (from the release branch, at its current
+                                commit). Each approval is matched to the reviewer's Diffplane account (a linked GitLab user,
+                                the GitLab username on their Keycloak account, or their work email), then recorded and
+                                signed by Diffplane under the usual rules.</p>
                             <div id="release-targets-error" style="color:var(--color-danger); margin-top:8px;"></div>
                         </div>
                         <div class="modal-footer">

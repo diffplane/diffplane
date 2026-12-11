@@ -58,6 +58,47 @@ Each target is approved separately: choose the target when you decide. PROD can 
 be deployed after the same commit has succeeded on PIT, unless the release says the
 targets are independent. Rejecting PROD rejects the release; PIT stays approved.
 
+## Approving in GitLab instead
+
+Reviewers can approve a release on its **merge request in GitLab**. They don't need
+to open Diffplane. Diffplane reads the approval, records it as that person's decision
+and signs it. From then on it is Diffplane's own record, kept in its database whatever
+later happens to the merge request.
+
+In the change, such an approval is marked with a link to the merge request:
+
+> approved by: ann **via GitLab !42**, bob
+
+It counts when all of these hold:
+
+* **An admin turned it on** for the repository and the target: **Repositories >
+  Deployment Environments**, tick **GitLab MR approvals count** (for example for PIT
+  only, keeping PROD approvals in Diffplane).
+* **The merge request is the release's own**: from the release branch (for example
+  `release/v2.4 -> main`), at the commit the release is bound to. Approving a feature
+  merge request *into* the release branch approves that feature, not the release.
+* **It was given after Diffplane saw the commit.** If GitLab kept an approval across
+  a push, it was of older code; approve again in GitLab.
+* **Diffplane knows who you are**, in this order:
+  an admin linked your GitLab account under **Settings & Compliance > GitLab Users**;
+  or your Keycloak account has your GitLab username in its **GitLab username** field
+  (filled in when the account is created); or your GitLab and Diffplane accounts use
+  the same work email. A GitLab account with the same *name* as a Diffplane user is not
+  enough: anyone can register a name on GitLab.com.
+* **The usual rules**: you are an editor or admin in Diffplane, and not an author of
+  the release.
+
+An approval that doesn't count is listed in the **Audit Log** as a refused
+`change.approve` with the reason, for example `given before Diffplane saw commit
+3f9c2a1b8e70; approve again in GitLab`.
+
+Withdrawing an approval in GitLab does not withdraw it in Diffplane. To stop a
+release, **Reject** it in Diffplane. If you reject in Diffplane after approving in
+GitLab, your rejection is the decision that counts.
+
+Diffplane reads approvals on every release sync: within 30 seconds of approving
+(the watch interval), or at once when GitLab can deliver webhooks.
+
 ## Changing your mind
 
 Approve or reject again. Your newest decision is the one that counts. Earlier
@@ -73,6 +114,7 @@ deleted by an admin.
 | Message | Meaning |
 |---|---|
 | `Approval recorded (2 of 3). 1 more approver(s) required before this change is approved.` | Your approval counted; more are needed |
+| `GitLab approval not counted: ...` (Audit Log) | An approval on the GitLab merge request did not count; the rest of the message says why ([Approving in GitLab instead](#approving-in-gitlab-instead)) |
 | `You authored this change and cannot approve it.` | Four-eyes: ask someone else. For release changes, authors of the merged merge requests cannot approve either |
 | `The branch moved: it is at ..., not .... Review the new commit before deciding.` | A new commit arrived while you were reviewing. Reload and review it |
 | `This change is bound to commit ...; send the commit_sha you reviewed.` | API callers must say which commit they reviewed |

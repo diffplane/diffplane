@@ -89,6 +89,10 @@ class ChangeApproval(Base):
     subject_hash = Column(String(64), nullable=True)
     # Ed25519 signature over services.approvals.decision_record(row) (core.signer).
     signature = Column(Text, nullable=True)
+    # Where the decision was made, when not in Diffplane: "gitlab:<project>!<iid>" for an
+    # approval given on a GitLab merge request (plugins.gitlab_cicd.mr_approvals).
+    # Covered by the signature when set.
+    source = Column(Text, nullable=True)
 
 
 class Plan(Base):

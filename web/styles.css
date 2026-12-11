@@ -1525,6 +1525,10 @@ pre code {
 .release-target-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .release-target-row input { flex: 1 1 140px; min-width: 120px; }
 .release-target-row select { flex: 1 1 160px; }
+.release-target-gitlab { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--color-text-secondary); white-space: nowrap; }
+.release-target-row .release-target-gitlab input { flex: none; width: auto; min-width: 0; margin: 0; }
+.release-gitlab-note { font-size: 12.5px; color: var(--color-text-secondary); margin: 12px 0 0; }
+.approval-source { font-size: 11px; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--color-primary-light); color: var(--color-primary); margin-left: 4px; }
 .release-target-index { width: 20px; color: var(--color-text-muted); text-align: right; }
 
 /* Security (security_scan plugin) */

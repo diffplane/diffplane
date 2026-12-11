@@ -43,6 +43,19 @@ class Settings(BaseSettings):
     # does not let users edit their username (editUsernameAllowed=false). `sub` is
     # immutable but is an opaque id.
     keycloak_username_claim: str = os.getenv("KEYCLOAK_USERNAME_CLAIM", "preferred_username")
+    # A confidential client with a service account allowed to read users (realm-management
+    # roles view-users and view-clients). With it Diffplane finds the Keycloak user behind
+    # a GitLab approval by their verified work email, and reads their current role
+    # (services.user_directory). Empty: GitLab approvals only count for accounts an admin
+    # linked under Settings & Compliance > GitLab Users.
+    keycloak_directory_client_id: str = os.getenv("KEYCLOAK_DIRECTORY_CLIENT_ID", "")
+    keycloak_directory_client_secret: str = os.getenv("KEYCLOAK_DIRECTORY_CLIENT_SECRET", "")
+    # Keycloak user attributes holding a person's GitLab / GitHub username, set when the
+    # account is created. A GitLab approver is matched by it first (then by email). Used
+    # only while Keycloak's user profile declares the attribute and users cannot edit it:
+    # otherwise anyone could claim someone else's account. Empty: not used.
+    keycloak_gitlab_username_attribute: str = os.getenv("KEYCLOAK_GITLAB_USERNAME_ATTRIBUTE", "gitlab_username")
+    keycloak_github_username_attribute: str = os.getenv("KEYCLOAK_GITHUB_USERNAME_ATTRIBUTE", "github_username")
 
     # Development stacks ship fixed keys and demo users; DIFFPLANE_ENV (core.environment)
     # decides whether they are allowed. Production allows none of them.

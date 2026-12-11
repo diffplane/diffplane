@@ -85,7 +85,7 @@ def subject_hash(change) -> str:
 def decision_record(row) -> Dict[str, Any]:
     """The fields of a decision covered by its signature."""
     created = row.created_at
-    return {
+    record = {
         "change_id": row.change_id,
         "approver": row.approver,
         "approver_role": row.approver_role,
@@ -95,6 +95,13 @@ def decision_record(row) -> Dict[str, Any]:
         "subject_hash": row.subject_hash,
         "created_at": created.isoformat() if isinstance(created, datetime) else created,
     }
+    # Decisions imported from elsewhere (a GitLab merge request approval) sign where
+    # they came from. Only when set, so decisions made in Diffplane -- and every
+    # signature made before sources existed -- keep exactly the record they signed.
+    source = getattr(row, "source", None)
+    if source:
+        record["source"] = source
+    return record
 
 
 def sign_decision(row) -> None:

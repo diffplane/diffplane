@@ -83,6 +83,7 @@ secrets: {}
   # FLUX_WEBHOOK_SECRET: ""
   # RENOVATE_WEBHOOK_SECRET: ""
   # BASIC_AUTH_USERS: ""            # scripts/hash_password.py; contains credentials
+  # KEYCLOAK_DIRECTORY_CLIENT_SECRET: ""  # service account that finds GitLab approvers by work email
   # SLACK_WEBHOOK_URL: ""
   # TEAMS_WEBHOOK_URL: ""
   # SMTP_PASSWORD: ""
@@ -111,6 +112,13 @@ config:
   # Four-eyes compares user names: use a claim users cannot change ("sub"), or make
   # sure the realm has editUsernameAllowed=false.
   KEYCLOAK_USERNAME_CLAIM: "preferred_username"
+  # Client of a service account allowed to read users (view-users, view-clients). With it,
+  # approvals given on GitLab merge requests are matched to Diffplane users by work email
+  # (docs/GITLAB_CICD_INTEGRATION.md). Its secret: KEYCLOAK_DIRECTORY_CLIENT_SECRET.
+  KEYCLOAK_DIRECTORY_CLIENT_ID: ""
+  # Keycloak user attribute with the person's GitLab username (declare it admin-only in
+  # the realm's user profile); matched before the email.
+  KEYCLOAK_GITLAB_USERNAME_ATTRIBUTE: "gitlab_username"
   # Policies are managed in version control; the import API stays off.
   POLICY_IMPORT_ENABLED: "false"
   # Governance signatures (core.signer). "vault-transit" keeps the private key out of

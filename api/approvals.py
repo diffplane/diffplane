@@ -163,6 +163,9 @@ async def list_change_approvals(
                 # made on an earlier version of the change. Such rows never count.
                 "authentic": decision_is_authentic(a, current_subject),
                 "signed": bool(a.signature),
+                # Where it was made when not in Diffplane: "gitlab:<project>!<iid>" for an
+                # approval given on the GitLab merge request (signed with the decision).
+                "source": a.source,
                 "comment": a.comment,
                 "created_at": a.created_at,
             }
