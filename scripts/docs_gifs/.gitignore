@@ -1,0 +1,4 @@
+.pki/
+.frames-*/
+*-error.png
+.check-*.log

@@ -1,0 +1,163 @@
+# The stack the docs GIFs are recorded from: the normal docker-compose.yml (app on
+# http://localhost:8080, DIFFPLANE_ENV=DEV) plus two demo datacenters, so Ansible and
+# OpenTofu deployments really run.
+#
+#   scripts/docs_gifs/stack.sh up      build and start (see README.md)
+#   scripts/docs_gifs/stack.sh down    remove it, volumes included
+#
+# Added to the full stack:
+#   fake-gitlab            projects, archives and CI ID tokens (examples/gitlab-ci-datacenters)
+#   receptor-dc1/-dc2      execution nodes peered to receptor-node-01, each holding only
+#                          its datacenter's SSH key
+#   host-dc1/-dc2          a server per datacenter, accepting only its datacenter's key
+#   tf-dc1/-dc2            OpenTofu executors per datacenter
+#
+# Paths are relative to the repository root (stack.sh passes --project-directory).
+
+services:
+  app:
+    environment:
+      GITLAB_CI_ISSUER: http://fake-gitlab:8080
+      GITLAB_CI_AUDIENCE: diffplane
+      RECEPTOR_CA_DIR: /etc/diffplane/receptor-ca
+    volumes:
+      # The demo mesh CA from stack.sh, so node install bundles can be issued.
+      - ./scripts/docs_gifs/.pki:/etc/diffplane/receptor-ca:ro
+    depends_on:
+      fake-gitlab:
+        condition: service_healthy
+
+  opa:
+    # The policies plus the demo's deployment windows (dc1 always open; dc2 Ansible
+    # only, no OpenTofu window) as data.
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-format=json", "--authentication=token",
+              "--authorization=basic", "--watch", "/policies", "/windows"]
+    volumes:
+      - ./policies:/policies:ro
+      - ./examples/gitlab-ci-datacenters/demo/windows:/windows:ro
+
+  fake-gitlab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "/demo/fake_gitlab.py", "serve"]
+    user: "0"
+    environment:
+      FAKE_GITLAB_URL: http://fake-gitlab:8080
+      REPOS: /demo/repos
+      KEY_FILE: /data/id-token-key.pem
+    volumes:
+      - ./examples/gitlab-ci-datacenters/demo/fake_gitlab.py:/demo/fake_gitlab.py:ro
+      - ./examples/gitlab-ci-datacenters/demo/repos:/demo/repos:ro
+      - fake_gitlab_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v4/version')"]
+      interval: 3s
+      retries: 20
+
+  receptor-dc1: &receptor-dc
+    image: diffplane-docs-receptor-dc:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.receptor
+    depends_on:
+      receptor-node-01: {condition: service_healthy}
+    user: "0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        install -d -o receptor -g receptor -m 700 /home/receptor/.ssh &&
+        install -o receptor -g receptor -m 600 /run/dc-key/id_ed25519 /home/receptor/.ssh/id_ed25519 &&
+        sed 's/receptor-controller:8888/receptor-node-01:8888/' /run/dc-conf/receptor.conf > /tmp/receptor.conf &&
+        exec setpriv --reuid=receptor --regid=receptor --init-groups env HOME=/home/receptor
+        receptor --config /tmp/receptor.conf
+    volumes:
+      - ./examples/gitlab-ci-datacenters/demo/receptor/dc1.conf:/run/dc-conf/receptor.conf:ro
+      - ./examples/gitlab-ci-datacenters/demo/keys/dc1/id_ed25519:/run/dc-key/id_ed25519:ro
+      - ./examples/ansible/ansible_runner_wrapper.py:/app/ansible/ansible_runner_wrapper.py:ro
+    networks: [default, dc1-net]
+    healthcheck:
+      test: ["CMD", "test", "-S", "/tmp/receptor.sock"]
+      interval: 3s
+      retries: 20
+
+  receptor-dc2:
+    <<: *receptor-dc
+    volumes:
+      - ./examples/gitlab-ci-datacenters/demo/receptor/dc2.conf:/run/dc-conf/receptor.conf:ro
+      - ./examples/gitlab-ci-datacenters/demo/keys/dc2/id_ed25519:/run/dc-key/id_ed25519:ro
+      - ./examples/ansible/ansible_runner_wrapper.py:/app/ansible/ansible_runner_wrapper.py:ro
+    networks: [default, dc2-net]
+
+  # deploy may sudo, as a deploy user usually can: the facts capture reads file
+  # metadata with become, so files the playbook manages show up in the fact graphs.
+  host-dc1: &host
+    image: diffplane-docs-host:latest
+    build:
+      context: ./examples/gitlab-ci-datacenters/demo
+      dockerfile_inline: |
+        FROM alpine:3.21
+        RUN apk add --no-cache openssh-server python3 iproute2 sudo && ssh-keygen -A \
+         && adduser -D -s /bin/sh deploy && sed -i 's/^deploy:!/deploy:*/' /etc/shadow \
+         && echo 'deploy ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/deploy \
+         && printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nStrictModes no\nAuthorizedKeysFile /etc/ssh/authorized/%%u\n' > /etc/ssh/sshd_config.d/demo.conf
+        CMD ["/usr/sbin/sshd", "-D", "-e"]
+    hostname: host-dc1
+    volumes:
+      - ./examples/gitlab-ci-datacenters/demo/keys/dc1/id_ed25519.pub:/etc/ssh/authorized/deploy:ro
+    networks: [dc1-net]
+
+  host-dc2:
+    <<: *host
+    hostname: host-dc2
+    volumes:
+      - ./examples/gitlab-ci-datacenters/demo/keys/dc2/id_ed25519.pub:/etc/ssh/authorized/deploy:ro
+    networks: [dc2-net]
+
+  tf-dc1: &tf
+    image: diffplane-docs-tofu:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.terraform
+    entrypoint: python3 /terraform/terraform_server.py
+    environment:
+      TF_EXECUTOR_ID: tf-dc1
+      EXECUTOR_TOKEN: local-development-executor-token
+      TF_VAR_datacenter: dc1
+      TF_VAR_dc_api_token: dc1-demo-credential
+    volumes:
+      - ./examples/terraform:/terraform:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider --quiet http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 3s
+      retries: 20
+
+  tf-dc2:
+    <<: *tf
+    environment:
+      TF_EXECUTOR_ID: tf-dc2
+      EXECUTOR_TOKEN: local-development-executor-token
+      TF_VAR_datacenter: dc2
+      TF_VAR_dc_api_token: dc2-demo-credential
+
+  # A GitLab CI job (docker compose run ci-job), as in the dc1/dc2 example.
+  ci-job:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["ci"]
+    entrypoint: ["python", "/ci/diffplane_deploy.py"]
+    environment:
+      DIFFPLANE_URL: http://app:8080
+      DIFFPLANE_POLL_SECONDS: "2"
+    volumes:
+      - ./examples/gitlab-ci-datacenters/ci:/ci:ro
+
+networks:
+  dc1-net:
+    internal: true
+  dc2-net:
+    internal: true
+
+volumes:
+  fake_gitlab_data:
