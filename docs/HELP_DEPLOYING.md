@@ -1,7 +1,10 @@
 # Help: Deploying an approved change
 
-<!-- VIDEO deploy: https://diffplane.dev/assets/media/deploy.{webm,mp4,jpg}
-     Not recorded yet. Shot list: diffplane/website tools/record/VIDEO_PLAN.md -->
+<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/deploy.jpg"
+       aria-label="Deploying an approved OpenTofu change: the plan, a datacenter whose window is closed refused in the dialog, then the other datacenter deployed with its log">
+  <source src="https://diffplane.dev/assets/media/deploy.webm" type="video/webm">
+  <source src="https://diffplane.dev/assets/media/deploy.mp4" type="video/mp4">
+</video>
 
 Diffplane runs **exactly what was approved**: the same commit, the same playbook or
 settings, on the environment it was approved for. Nothing about the run can be chosen
@@ -10,17 +13,23 @@ when you click **Deploy**.
 ## Deploying
 
 1. Open an approved change and click **Deploy**.
-2. The dialog shows the **deploy plan**: the executor (Ansible, Taskfile, Terraform or
+2. The dialog shows the **deploy plan**: the executor (Ansible, Taskfile, OpenTofu or
    Argo CD), its settings, and the commit that will run. The environment is fixed to
    the one the change was approved for.
-3. Confirm. The deployment is queued and its status and logs appear on the change.
+3. Confirm. The deployment is queued and its log opens; it refreshes by itself until
+   the run ends. The deployment is then listed on the change, with the commit, where
+   it ran and who started it.
+
+If Diffplane refuses (a closed deployment window, an already deployed commit, missing
+approvals), the dialog says why under the plan, as **Not deployed: ...**, and nothing
+runs. Pick another datacenter or close the dialog.
 
 Who may deploy is set per repository and environment (by default, editors and
 above). If you are not allowed, the plan says so and **Deploy** is refused.
 
 **Datacenters.** A repository whose deploy settings list `datacenters` is deployed to
 one datacenter at a time: the dialog asks which, and shows what runs there (its
-Receptor node or Terraform executor, inventory, variables). Each datacenter is
+Receptor node or OpenTofu executor, inventory, variables). Each datacenter is
 deployed, recorded and rolled back separately. Pipelines can request the same
 deployments: [Deploying from GitLab CI](HELP_GITLAB_CI_DEPLOY.md).
 
@@ -64,7 +73,9 @@ it. A row inserted directly into the database never runs (in production; see
 
 ## Rolling back
 
-**Rollback** on a change re-runs the settings of its previous successful deployment.
+**Roll Back** on a change re-runs the settings of its previous successful deployment.
+A change deployed to more than one datacenter has one button per datacenter
+(**Roll Back dc1**, **Roll Back dc2**), and each rolls back only that datacenter.
 Afterwards the earlier commit is what is live, so the rolled-back commit may be
 deployed again (rolled forward); without a rollback in between, a commit is never
 deployed twice to the same place.

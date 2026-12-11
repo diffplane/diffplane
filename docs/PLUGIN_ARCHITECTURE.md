@@ -136,16 +136,16 @@ volumes:
 
 ## Available Plugins
 
-### Terraform Executor Plugin
+### OpenTofu Executor Plugin
 
 **Name**: `terraform_executor`  
 **Version**: 1.0.0  
-**Description**: GitLab CI Terraform Executor integration for infrastructure-as-code deployments
+**Description**: GitLab CI OpenTofu Executor integration for infrastructure-as-code deployments
 
 #### Features
 
-- Register and manage Terraform executor nodes
-- Execute Terraform commands (plan, apply, destroy)
+- Register and manage OpenTofu executor nodes
+- Execute OpenTofu commands (plan, apply, destroy)
 - Track execution history and status
 - Integration with Diffplane change management
 
@@ -153,18 +153,18 @@ volumes:
 
 All endpoints are automatically mounted under `/api/plugins/terraform_executor/`:
 
-- `GET /executors` - List all Terraform executors
+- `GET /executors` - List all OpenTofu executors
 - `POST /executors` - Register a new executor
 - `GET /executors/{executor_id}` - Get executor details
 - `DELETE /executors/{executor_id}` - Delete an executor
-- `POST /execute` - Execute a Terraform command
-- `GET /executions` - List Terraform executions
+- `POST /execute` - Execute an OpenTofu command
+- `GET /executions` - List OpenTofu executions
 - `GET /executions/{execution_id}` - Get execution details
 
 #### UI Integration
 
 The plugin adds:
-- **Terraform Executor** button in the toolbar (admin only)
+- **OpenTofu Executor** button in the toolbar (admin only)
 - Executor management interface
 - Execution history and status tracking
 - Quick execute actions

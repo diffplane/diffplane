@@ -191,7 +191,7 @@ The chart fails to render, rather than deploying something that misbehaves:
 
 ## Not included
 
-Postgres, OPA, Vault, Receptor and the Terraform executor. Point the relevant
+Postgres, OPA, Vault, Receptor and the OpenTofu executor. Point the relevant
 `config` values at existing instances. There are no chart dependencies, so nothing is
 installed implicitly. Vault and the cloud secret stores are not configured through the
 environment: register them as backends through the `secrets_manager` plugin's API.
@@ -199,7 +199,7 @@ environment: register them as backends through the `secrets_manager` plugin's AP
 Also absent: HorizontalPodAutoscaler — the queue makes it safe, but a useful metric
 for it is deployment queue depth rather than CPU, so it is left to you. NetworkPolicy
 is worth adding for your environment; the useful rules depend on where Postgres, OPA
-and Vault sit. At minimum, only Diffplane should reach OPA, Receptor and the Terraform
+and Vault sit. At minimum, only Diffplane should reach OPA, Receptor and the OpenTofu
 executor: each can change what gets deployed. OPA and the executor also require a
 token (`OPA_TOKEN`, `TERRAFORM_EXECUTOR_TOKEN`).
 

@@ -133,7 +133,11 @@ the realm, client and the `alice` / `bob` / `charlie` test users, then set
   (UI, `POST /api/changes`, or a GitLab/GitHub webhook). Click one to open its
   detail panel, which carries **Approve**, **Reject**, **Deploy** and (once a
   deployment has succeeded) **Roll Back**.
-* **Terraform State** — ingest a state file, compare two states, browse resources.
+* **Tofu Plan Ingest** — paste an OpenTofu (or Terraform) or Ansible plan and link it to a
+  change; Diffplane scores its risk.
+* **Tofu State Viz** — ingest a state file, compare two states, browse resources.
+* **Ansible Facts Viz** — every host's facts before and after each deployment, and what a
+  change will alter.
 * **Audit Log** — every action, filterable by actor, action and resource.
 * **Settings & Compliance** — view Rego policies (import is off by default:
   change `policies/` in git), generate SOX/PCI release notes.

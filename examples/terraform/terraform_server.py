@@ -30,6 +30,11 @@ def token_ok(header, token=None) -> bool:
     return hmac.compare_digest(supplied.strip().encode(), token.encode())
 
 
+# The binary that runs plans: OpenTofu (`tofu`) in the published image. TF_BINARY
+# overrides it, e.g. TF_BINARY=terraform on an image that ships Terraform instead.
+TF_BINARY = os.getenv("TF_BINARY") or ("tofu" if shutil.which("tofu") else "terraform")
+
+
 class TerraformHandler(http.server.BaseHTTPRequestHandler):
     def _authorized(self):
         if token_ok(self.headers.get('Authorization')):
@@ -120,12 +125,12 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 output.append(f"$ {' '.join(args)}\n{res.stdout}{res.stderr}")
                 return res.returncode == 0
 
-            if not step(["terraform", "init", "-input=false", "-no-color"]):
+            if not step([TF_BINARY, "init", "-input=false", "-no-color"]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
-            if req.get('workspace') and not step(["terraform", "workspace", "select", "-or-create", req['workspace']]):
+            if req.get('workspace') and not step([TF_BINARY, "workspace", "select", "-or-create", req['workspace']]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
 
-            cmd_args = ["terraform", command, "-input=false", "-no-color"]
+            cmd_args = [TF_BINARY, command, "-input=false", "-no-color"]
             if command in ("apply", "destroy"):
                 cmd_args.append("-auto-approve")
             ok = step(cmd_args)

@@ -55,7 +55,7 @@ Diffplane comes with a complete stack:
 - **Redis 7**: Port 6379. Used only by `argocd-repo-server`; Diffplane itself does not connect to it.
 - **ArgoCD**: GitOps controller for Kubernetes deployments
 - **Receptor Nodes**: Distributed Ansible execution across datacenters
-- **Terraform Executor**: Managed Terraform/OpenTofu execution
+- **OpenTofu Executor**: Managed OpenTofu execution (`tofu`, from the official OpenTofu image; Terraform configurations and state work unchanged, `TF_BINARY=terraform` selects Terraform)
 
 ## 🎯 Key Features
 
@@ -73,11 +73,11 @@ Diffplane comes with a complete stack:
 | **Audit Logging** | Comprehensive audit trail for compliance with web UI | ✅ Active |
 | **Notifications Configuration** | Dynamic Slack, Teams, and Email alert notification channels | ✅ Active |
 | **OPA Policy Engine** | Policy-as-code enforcement via open policy agent | ✅ Active |
-| **Plan Ingestion** | Ingestion and management of Terraform/Ansible plan outputs | ✅ Active |
+| **Plan Ingestion** | Ingestion and management of OpenTofu/Ansible plan outputs | ✅ Active |
 | **Webhook Replay Protection** | Prevents duplicate event processing | ✅ Active |
 | **ArgoCD Integration** | Sync applications, monitor health via plugin | ✅ Active |
 | **Ansible Receptor** | Distributed execution across datacenter mesh | ✅ Active |
-| **Terraform Executor** | Managed Terraform/OpenTofu execution | ✅ Active |
+| **OpenTofu Executor** | Managed OpenTofu execution | ✅ Active |
 | **GitLab CI/CD Integration** | Pipeline monitoring, webhooks, approval gates | ✅ Active |
 | **GitHub Actions Integration** | Workflow monitoring, webhooks, approval gates | ✅ Active |
 | **Secrets Management** | Discover secrets in IaC, rotate across Vault/AWS/Azure/GCP | ✅ Active |
@@ -124,7 +124,7 @@ Diffplane comes with a complete stack:
         │              │              │              │
         ▼              ▼              ▼              ▼
     ┌───────┐    ┌──────────┐   ┌──────────┐   ┌──────────┐
-    │  DB   │    │  ArgoCD  │   │ Receptor │   │Terraform │
+    │  DB   │    │  ArgoCD  │   │ Receptor │   │OpenTofu  │
     │ (PG)  │    │  Plugin  │   │  Plugin  │   │  Plugin  │
     └───────┘    └──────────┘   └──────────┘   └──────────┘
 ```
@@ -144,7 +144,7 @@ Diffplane/
 │   ├── base.py               # BasePlugin interface
 │   ├── argocd/               # ArgoCD integration
 │   ├── ansible_receptor/     # Ansible Receptor integration
-│   ├── terraform_executor/   # Terraform/OpenTofu execution
+│   ├── terraform_executor/   # OpenTofu execution
 │   ├── github_actions/       # GitHub Actions integration
 │   ├── gitlab_cicd/          # GitLab CI/CD integration
 │   └── secrets_manager/      # Secrets discovery & rotation
@@ -316,7 +316,7 @@ DELETE /api/changes/{change_id}        # Delete a change (admin; refused once it
 POST /api/changes/{change_id}/evaluate-policy # Evaluate change using OPA
 
 GET  /api/plans                        # List ingested plans
-POST /api/plans                        # Ingest a new plan (Ansible/Terraform)
+POST /api/plans                        # Ingest a new plan (Ansible/OpenTofu)
 
 GET  /api/audit-log                    # Query immutable system audit logs
 GET  /api/audit-log/verify             # Verify the chain and signed checkpoints (admin)
@@ -334,7 +334,7 @@ GET  /api/plugins/{plugin_name}/health  # Plugin health check
 **What a deploy runs.** Deploys run what the approvers saw, nothing chosen at
 deploy time:
 
-* A change whose repository has deploy settings runs those (Terraform, ArgoCD,
+* A change whose repository has deploy settings runs those (OpenTofu, ArgoCD,
   GitLab, Ansible), from the approved commit, and only if the source project is the
   change's repository.
 * A change without them must declare its run when created:
@@ -368,7 +368,7 @@ GET    /api/plugins/ansible_receptor/datacenters
 # Playbooks are not executed through this plugin directly; deployments are
 # triggered with POST /api/changes/{change_id}/deploy.
 
-# Terraform Executor Plugin
+# OpenTofu Executor Plugin
 GET    /api/plugins/terraform_executor/health
 GET    /api/plugins/terraform_executor/executors
 POST   /api/plugins/terraform_executor/executors

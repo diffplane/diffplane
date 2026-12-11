@@ -12,7 +12,7 @@
         <!-- Ingestion Card -->
         <div class="card">
             <div class="card-header">
-                <h2>Ingest Terraform State</h2>
+                <h2>Ingest OpenTofu State</h2>
                 <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Parse and record a state file for bookkeeping and auditing.</p>
             </div>
             <div class="card-body">
@@ -59,7 +59,7 @@
 <div id="tfstate-compare-panel" style="display: none;">
     <div class="card">
         <div class="card-header">
-            <h2>Compare Terraform Environments / States</h2>
+            <h2>Compare OpenTofu Environments / States</h2>
             <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Identify added, removed, or modified resources between environments or state serials.</p>
         </div>
         <div class="card-body">
@@ -174,7 +174,7 @@
                             <option value="TB">Top to bottom</option>
                         </select>
                         <label class="graph-check" title="Attributes that point at another resource (role, policy_arn, vpc_id, ...)"><input type="checkbox" id="tfgraph-rel-refs" checked onchange="renderTFStateGraph()"> References</label>
-                        <label class="graph-check" title="Terraform's own dependency list"><input type="checkbox" id="tfgraph-rel-deps" checked onchange="renderTFStateGraph()"> DEPENDS_ON</label>
+                        <label class="graph-check" title="OpenTofu's own dependency list"><input type="checkbox" id="tfgraph-rel-deps" checked onchange="renderTFStateGraph()"> DEPENDS_ON</label>
                         <label class="graph-check" title="Data sources, e.g. aws_iam_policy_document"><input type="checkbox" id="tfgraph-data" checked onchange="renderTFStateGraph()"> Data sources</label>
                         <div class="graph-buttons">
                             <button class="btn-secondary-small" onclick="tfGraphZoom(1/1.3)" title="Zoom out" aria-label="Zoom out"><svg class="icon sm" aria-hidden="true"><use href="#i-minus"/></svg></button>
@@ -200,7 +200,7 @@
     <div class="card">
         <div class="card-header">
             <h2>Edit &amp; Validate State</h2>
-            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Edit a snapshot or a state file, check it the way Terraform would before <code>terraform state push</code>, then save it as a new snapshot or download it.</p>
+            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Edit a snapshot or a state file, check it the way OpenTofu would before <code>tofu state push</code>, then save it as a new snapshot or download it.</p>
         </div>
         <div class="card-body">
             <div class="tfe-toolbar">

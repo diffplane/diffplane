@@ -2,7 +2,7 @@
 
 ## Overview
 
-Successfully implemented comprehensive CI/CD integration plugins for Diffplane, covering **GitLab CI/CD** and **GitHub Actions**. These plugins address the critical gap of pre-deployment visibility and governance, complementing the existing post-deployment integrations (ArgoCD, Terraform, Ansible).
+Successfully implemented comprehensive CI/CD integration plugins for Diffplane, covering **GitLab CI/CD** and **GitHub Actions**. These plugins address the critical gap of pre-deployment visibility and governance, complementing the existing post-deployment integrations (ArgoCD, OpenTofu, Ansible).
 
 ## What Was Implemented
 
@@ -192,7 +192,7 @@ Both migrations include:
 
 4. **Deployment Phase:**
    - If approved, pipeline deploys
-   - Can trigger ArgoCD/Terraform via Diffplane
+   - Can trigger ArgoCD/OpenTofu via Diffplane
    - Full audit trail maintained
 
 ### GitHub Actions Integration Flow
@@ -568,7 +568,7 @@ All critical columns indexed:
 
 ### Fills the Gap
 
-Before: ArgoCD (post-deployment), Terraform (IaC), Ansible (config)  
+Before: ArgoCD (post-deployment), OpenTofu (IaC), Ansible (config)  
 **Now: GitLab/GitHub (pre-deployment CI/CD)**  
 After: Complete pipeline visibility from code commit to production  
 

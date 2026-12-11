@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Configure the demo Diffplane (http://localhost:8095) the way an admin would.
 
-    python3 setup_demo.py <payments-sha> <network-sha>
+    python3 setup_demo.py <payments-sha> <network-sha> <dns-sha>
+    DIFFPLANE_URL=http://localhost:8090 python3 setup_demo.py ...   (another stack)
 
 * the GitLab connection and the two repositories,
 * a Terraform executor per datacenter,
@@ -16,11 +17,12 @@ Standard library only; idempotent enough to run twice.
 
 import http.cookiejar
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-BASE = "http://localhost:8095"
+BASE = os.environ.get("DIFFPLANE_URL", "http://localhost:8095")
 GITLAB = "http://fake-gitlab:8080"
 
 
@@ -48,7 +50,7 @@ def step(msg):
     print(f"  - {msg}", flush=True)
 
 
-def main(payments_sha, network_sha):
+def main(payments_sha, network_sha, dns_sha):
     admin, editor, reviewer = Session("admin", "adminpass"), Session("editor", "editorpass"), \
         Session("reviewer", "reviewerpass")
     gl = "/api/plugins/gitlab_cicd"
@@ -60,11 +62,12 @@ def main(payments_sha, network_sha):
     step(f"GitLab connection {conn['id']} -> {GITLAB}")
 
     projects = {p["project_path"]: p for p in admin.call("GET", f"{gl}/projects")}
-    for path in ("acme/payments-infra", "acme/network-infra"):
+    for path in ("acme/payments-infra", "acme/network-infra", "acme/dns-infra"):
         if path not in projects:
             projects[path] = admin.call("POST", f"{gl}/projects", {"connection_id": conn["id"], "project": path})
         step(f"repository {projects[path]['web_url']} (GitLab project {projects[path]['project_id']})")
-    payments, network = projects["acme/payments-infra"], projects["acme/network-infra"]
+    payments, network, dns = (projects["acme/payments-infra"], projects["acme/network-infra"],
+                               projects["acme/dns-infra"])
 
     tf = "/api/plugins/terraform_executor/executors"
     known = {e["executor_id"] for e in admin.call("GET", tf)}
@@ -72,28 +75,29 @@ def main(payments_sha, network_sha):
         if f"tf-{dc}" not in known:
             admin.call("POST", tf, {"executor_id": f"tf-{dc}", "executor_name": f"Terraform {dc}",
                                     "address": f"tf-{dc}:8080", "executor_metadata": {"datacenter": dc}})
-    step("Terraform executors tf-dc1, tf-dc2")
+    step("OpenTofu executors tf-dc1, tf-dc2")
 
     admin.call("PUT", "/api/deploy-configs", {
         "repository": payments["web_url"], "environment": "*", "executor": "ansible",
         "settings": {
             "playbook": "site.yml",
             "inventory": "inventories/dc1.ini",
-            "capture_facts": False,
+            "capture_facts": True,
             "datacenters": {
                 "dc1": {"target_node_id": "receptor-dc1", "inventory": "inventories/dc1.ini"},
                 "dc2": {"target_node_id": "receptor-dc2", "inventory": "inventories/dc2.ini"},
             },
         }})
-    admin.call("PUT", "/api/deploy-configs", {
-        "repository": network["web_url"], "environment": "*", "executor": "terraform",
-        "settings": {
-            "working_dir": ".", "command": "apply", "variables": {"vlan": 120},
-            "datacenters": {"dc1": {"executor_id": "tf-dc1"}, "dc2": {"executor_id": "tf-dc2"}},
-        }})
-    step("deploy settings: payments-infra -> ansible on receptor-dcN, network-infra -> terraform on tf-dcN")
+    for project, variables in ((network, {"vlan": 120}), (dns, {})):
+        admin.call("PUT", "/api/deploy-configs", {
+            "repository": project["web_url"], "environment": "*", "executor": "terraform",
+            "settings": {
+                "working_dir": ".", "command": "apply", "variables": variables,
+                "datacenters": {"dc1": {"executor_id": "tf-dc1"}, "dc2": {"executor_id": "tf-dc2"}},
+            }})
+    step("deploy settings: payments-infra -> Ansible on receptor-dcN; network-infra, dns-infra -> OpenTofu on tf-dcN")
 
-    for project in (payments, network):
+    for project in (payments, network, dns):
         admin.call("PUT", "/api/deploy-permissions", {"repository": project["web_url"], "environment": "production",
                                                        "min_role": "editor", "users": ["gitlab-ci", "admin"]})
     step("production deploy permission: gitlab-ci (and admin for rollbacks) only")
@@ -103,7 +107,8 @@ def main(payments_sha, network_sha):
              "Results": [{"Target": "repo", "Class": "config", "Type": "terraform", "Misconfigurations": []}]}
     for change_id, project, sha, title in (
             ("CHG-2001", payments, payments_sha, "Payments: new release marker in both datacenters"),
-            ("CHG-2002", network, network_sha, "Network: VLAN 120 for payments")):
+            ("CHG-2002", network, network_sha, "Network: VLAN 120 for payments"),
+            ("CHG-2003", dns, dns_sha, "DNS: payments and api records")):
         existing = editor.call("GET", f"/api/changes/{change_id}", ok=(200, 404))
         if not existing or "id" not in existing:
             editor.call("POST", "/api/changes", {
@@ -123,6 +128,6 @@ def main(payments_sha, network_sha):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 4:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

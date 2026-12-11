@@ -59,3 +59,9 @@ test_windows_from_data_replace_the_defaults {
     allow with input as dep("dc3", "ansible", "2026-12-19T03:00:00Z") with data.diffplane_windows as custom
     not allow with input as dep("dc1", "ansible", "2026-12-14T10:00:00Z") with data.diffplane_windows as custom
 }
+
+test_messages_name_the_tool_as_people_know_it {
+    msgs := deny with input as dep("dc2", "terraform", "2026-12-15T11:00:00Z")
+        with data.diffplane_windows as {"dc2": {"ansible": {"days": ["Tuesday"], "hours": [0, 24]}}}
+    msgs["No deployment window is defined for OpenTofu in dc2, so it is not deployed there"]
+}

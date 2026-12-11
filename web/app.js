@@ -529,6 +529,7 @@ let currentDeploySecurity = null;
 
 function openDeploymentModal(changeId, environment = null) {
     currentChangeId = changeId;
+    showDeploymentError('');
     currentDeployPlan = null;
     currentDeploySecurity = null;
     const securityDiv = document.getElementById('deployment-security');
@@ -581,13 +582,14 @@ function openDeploymentModal(changeId, environment = null) {
                 planDiv.innerHTML = plan.error
                     ? `<div style="color:#dc2626;">Deploy settings are invalid: ${esc(plan.error)}</div>`
                     : `<div style="padding:12px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;">
-                           <div><strong>Executor:</strong> ${esc(plan.executor)} <span style="color:var(--text-muted);">(settings: ${esc(plan.from.join(' + '))})</span></div>
+                           <div><strong>Executor:</strong> ${esc(executorLabel(plan.executor))} <span style="color:var(--text-muted);">(settings: ${esc(plan.from.join(' + '))})</span></div>
                            <div><strong>Commit:</strong> <code>${esc((plan.commit_sha || 'none').slice(0, 12))}</code></div>
                            ${dcPicker}
                            <div id="deployment-plan-settings" style="margin-top:6px; font-size:0.85rem;">${settingsFor(dcs[0])}</div>
                        </div>`;
                 const picker = document.getElementById('deployment-plan-datacenter');
                 if (picker) picker.onchange = () => {
+                    showDeploymentError('');
                     document.getElementById('deployment-plan-settings').innerHTML = settingsFor(picker.value);
                 };
             }
@@ -668,7 +670,15 @@ async function submitDeployment() {
     });
 }
 
+function showDeploymentError(message) {
+    const box = document.getElementById('deployment-error');
+    if (!box) { alert(message); return; }
+    box.textContent = message;
+    box.style.display = message ? '' : 'none';
+}
+
 async function startDeployment(payload) {
+    showDeploymentError('');
     try {
         const response = await fetch(`/api/changes/${currentChangeId}/deploy`, {
             method: 'POST',
@@ -678,23 +688,64 @@ async function startDeployment(payload) {
         });
         
         if (!response.ok) {
-            const error = await response.text();
-            throw new Error(error);
+            // Refusals (window closed, already deployed, not approved, ...) stay in the
+            // dialog, so another datacenter can be chosen.
+            const text = await response.text();
+            let detail = text;
+            try { detail = JSON.parse(text).detail || text; } catch (e) {}
+            throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
         }
-        
+
         const deployment = await response.json();
+        const changeId = currentChangeId;
         closeDeploymentModal();
-        alert(`Deployment ${deployment.deployment_id} started!`);
-        
-        // Show logs immediately
+        // The log follows the deployment until it finishes.
         openDeploymentLogsModal(deployment.deployment_id);
+        if (changeId) showChangeDetails(changeId);
     } catch (error) {
-        alert(`Error starting deployment: ${error.message}`);
+        showDeploymentError(`Not deployed: ${error.message}`);
     }
 }
 
+// Executors as people know them: "terraform" is the OpenTofu executor's key, kept for
+// existing settings and URLs.
+function executorLabel(key) {
+    return { terraform: 'OpenTofu', ansible: 'Ansible', task: 'Taskfile', argocd: 'Argo CD' }[key] || key || '';
+}
+
+// Where a deployment ran and who asked for it: the executor, the datacenter, the
+// commit, and for a GitLab CI request the pipeline and job (linked) and GitLab user.
+function deploymentMeta(dep) {
+    const parts = [];
+    const executor = executorLabel(dep.executor);
+    if (executor) parts.push(`<span><strong>Executor:</strong> ${esc(executor)}${dep.playbook_name ? ` (${esc(dep.playbook_name)})` : ''}</span>`);
+    parts.push(`<span><strong>Where:</strong> ${esc(targetLabel(dep.environment))}${dep.datacenter ? ` / ${esc(dep.datacenter)}` : ''}</span>`);
+    const node = dep.target_node_id || (dep.executor_config && dep.executor_config.settings &&
+        (dep.executor_config.settings.target_node_id || dep.executor_config.settings.executor_id));
+    if (node) parts.push(`<span><strong>On:</strong> <code>${esc(node)}</code></span>`);
+    if (dep.commit_sha) parts.push(`<span><strong>Commit:</strong> <code>${esc(dep.commit_sha.slice(0, 8))}</code></span>`);
+    const o = dep.origin;
+    if (o && o.platform === 'gitlab-ci') {
+        const job = /^https?:\/\//.test(o.job_url || '')
+            ? `<a href="${esc(o.job_url)}" target="_blank" rel="noopener">job ${esc(o.job_id)}</a>` : `job ${esc(o.job_id)}`;
+        parts.push(`<span><strong>Requested by:</strong> GitLab CI, ${esc(o.project_path)} pipeline ${esc(o.pipeline_id)}, ${job}` +
+                   `${o.user_login ? `, started by ${esc(o.user_login)}` : ''} on <code>${esc(o.ref)}</code></span>`);
+    } else {
+        parts.push(`<span><strong>Requested by:</strong> ${esc(dep.triggered_by)}</span>`);
+    }
+    parts.push(`<span><strong>Queued:</strong> ${new Date(dep.triggered_at).toLocaleString()}</span>`);
+    if (dep.completed_at) parts.push(`<span><strong>Finished:</strong> ${new Date(dep.completed_at).toLocaleString()}</span>`);
+    if (dep.error_message) parts.push(`<span style="color:#dc2626;"><strong>Error:</strong> ${esc(dep.error_message)}</span>`);
+    return parts.join('');
+}
+
+// Set while the open log is of a pending or running deployment: when it ends, the
+// change panel (which still says pending) is reloaded.
+let deploymentLogWasActive = false;
+
 function openDeploymentLogsModal(deploymentId) {
     currentDeploymentId = deploymentId;
+    deploymentLogWasActive = false;
     const modal = document.getElementById('deployment-logs-modal');
     if (modal) {
         modal.style.display = 'flex';
@@ -719,6 +770,9 @@ async function refreshDeploymentLogs() {
         if (!statusResponse.ok) throw new Error('Failed to fetch deployment status');
         const deployment = await statusResponse.json();
         
+        const details = document.getElementById('deployment-log-details');
+        if (details) details.innerHTML = `<div class="deployment-meta">${deploymentMeta(deployment)}</div>`;
+
         // Update status badge
         const statusBadge = document.getElementById('deployment-log-status');
         if (statusBadge) {
@@ -739,7 +793,14 @@ async function refreshDeploymentLogs() {
         
         // Auto-refresh if still running
         if (deployment.status === 'pending' || deployment.status === 'running') {
+            deploymentLogWasActive = true;
             setTimeout(refreshDeploymentLogs, 2000);
+        } else if (deploymentLogWasActive) {
+            deploymentLogWasActive = false;
+            const panel = document.getElementById('change-details');
+            if (panel && deployment.change_id && panel.dataset.changeId === deployment.change_id) {
+                showChangeDetails(deployment.change_id);
+            }
         }
     } catch (error) {
         console.error('Error refreshing logs:', error);
@@ -764,6 +825,68 @@ async function loadDeploymentsForChange(changeId) {
 // ============================================================
 // Audit Log
 // ============================================================
+
+// A record's details and its place in the hash chain.
+function auditRecordDetail(r) {
+    const hash = (label, h) => `<div><span style="color:var(--text-muted);display:inline-block;width:92px;">${label}</span>` +
+        `<code style="font-size:0.75rem;word-break:break-all;">${h ? esc(h) : '— (not chained)'}</code></div>`;
+    const details = r.details && Object.keys(r.details).length
+        ? `<pre style="margin:0 0 8px;font-size:0.75rem;white-space:pre-wrap;max-height:220px;overflow:auto;">${esc(JSON.stringify(r.details, null, 2))}</pre>` : '';
+    return `${details}<div style="font-size:0.78rem;"><div style="color:var(--text-muted);">Record #${esc(r.id)}</div>` +
+        `${hash('prev_hash', r.prev_hash)}${hash('record_hash', r.record_hash)}</div>`;
+}
+
+function toggleAuditRecord(row) {
+    const detail = row.nextElementSibling;
+    if (detail && detail.classList.contains('audit-detail')) {
+        detail.style.display = detail.style.display === 'none' ? '' : 'none';
+    }
+}
+
+// Sign the chain head now (they are also written every AUDIT_CHECKPOINT_INTERVAL_SECONDS),
+// then verify, so the new checkpoint is checked at once.
+async function checkpointAuditLog() {
+    const box = document.getElementById('audit-verify-result');
+    try {
+        const res = await fetch('/api/audit-log/checkpoints', { method: 'POST', credentials: 'include' });
+        if (!res.ok) throw new Error(res.status === 403 ? 'Only admins can write checkpoints.' : `HTTP ${res.status}`);
+        await res.json();
+        await verifyAuditLog();
+    } catch (e) {
+        if (box) { box.style.display = ''; box.innerHTML = `<p style="color:#dc2626">Could not write a checkpoint: ${esc(e.message)}</p>`; }
+    }
+}
+
+// Recompute the whole chain and check the signed checkpoints (admins only).
+async function verifyAuditLog() {
+    const box = document.getElementById('audit-verify-result');
+    if (!box) return;
+    box.style.display = '';
+    box.innerHTML = '<p style="color:var(--text-muted)">Verifying the hash chain and signed checkpoints...</p>';
+    try {
+        const res = await fetch('/api/audit-log/verify', { credentials: 'include' });
+        if (!res.ok) throw new Error(res.status === 403 ? 'Only admins can verify the audit log.' : `HTTP ${res.status}`);
+        const v = await res.json();
+        const ok = v.valid;
+        const color = ok ? '#16a34a' : '#dc2626';
+        const row = (k, val) => `<div><span style="color:var(--text-muted);display:inline-block;width:190px;">${k}</span>${val}</div>`;
+        box.innerHTML = `
+            <div style="border:1px solid ${color};border-left-width:4px;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:0.85rem;">
+                <div style="font-weight:700;color:${color};margin-bottom:6px;">${ok ? '✓ The audit log is intact' : '✗ Tampering detected'}</div>
+                ${ok ? '' : row('Reason', esc(v.reason || ''))}
+                ${v.broken_at ? row('First bad record', '#' + esc(v.broken_at)) : ''}
+                ${ok || v.records_total != null
+                    ? row('Records chained', `${esc(v.records_chained ?? v.checked)} of ${esc(v.records_total ?? '?')}`)
+                    : row('Records checked', `${esc(v.checked ?? 0)}, up to the first bad record`)}
+                ${v.head_hash ? row('Chain head', `#${esc(v.head_id)} <code style="font-size:0.75rem;">${esc(v.head_hash)}</code>`) : ''}
+                ${row('Signed checkpoints', `${esc(v.checkpoints_checked ?? 0)} verified (${esc(v.checkpoints_external ?? 0)} outside the database)`)}
+                ${(v.checkpoint_problems || []).length ? row('Checkpoint problems', esc(v.checkpoint_problems.map(p => p.problem).join('; '))) : ''}
+                ${v.warning ? `<div style="color:#d97706;margin-top:6px;">${esc(v.warning)}</div>` : ''}
+            </div>`;
+    } catch (e) {
+        box.innerHTML = `<p style="color:#dc2626">Could not verify: ${esc(e.message)}</p>`;
+    }
+}
 async function loadAuditLog() {
     const actor = document.getElementById('audit-filter-actor')?.value || '';
     const action = document.getElementById('audit-filter-action')?.value || '';
@@ -799,13 +922,16 @@ async function loadAuditLog() {
                 </thead>
                 <tbody>
                     ${records.map(r => `
-                    <tr style="border-bottom:1px solid var(--border);">
+                    <tr class="audit-row" style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="toggleAuditRecord(this)" title="Show details and hashes">
                         <td style="padding:8px 12px;color:var(--text-muted);">${new Date(r.timestamp).toLocaleString()}</td>
                         <td style="padding:8px 12px;"><strong>${esc(r.actor)}</strong>${r.actor_role ? ` <span style="font-size:0.75rem;color:var(--text-muted);">(${esc(r.actor_role)})</span>` : ''}</td>
                         <td style="padding:8px 12px;font-family:monospace;">${esc(r.action)}</td>
                         <td style="padding:8px 12px;color:var(--text-muted);">${r.resource_type ? `${esc(r.resource_type)}:${esc(r.resource_id || '')}` : '—'}</td>
                         <td style="padding:8px 12px;"><span style="color:${statusColor[r.status] || '#64748b'};font-weight:600;">${esc(r.status)}</span></td>
                         <td style="padding:8px 12px;color:var(--text-muted);font-size:0.75rem;">${esc(r.remote_ip || '—')}</td>
+                    </tr>
+                    <tr class="audit-detail" style="display:none;border-bottom:1px solid var(--border);background:var(--surface-2, rgba(100,116,139,.06));">
+                        <td colspan="6" style="padding:10px 14px;">${auditRecordDetail(r)}</td>
                     </tr>`).join('')}
                 </tbody>
             </table>`;
@@ -994,7 +1120,7 @@ async function submitPlan() {
                     const view = document.createElement('button');
                     view.className = 'btn-sm';
                     view.style.marginLeft = '8px';
-                    view.textContent = 'Open in Ansible Facts Visualizator';
+                    view.textContent = 'Open in Ansible Facts Viz';
                     const { changeId: cid, id } = lastDrawnCheckRun;
                     view.onclick = () => showFactsPage(cid, null, 'check', id);
                     resultEl.appendChild(view);
@@ -1077,6 +1203,7 @@ function showChangeDetails(changeId, focus = null) {
     currentChangeId = changeId;
     const detailsDiv = document.getElementById('change-details');
     if (!detailsDiv) return;
+    detailsDiv.dataset.changeId = changeId;
     
     // Show loading state
     detailsDiv.innerHTML = '<div class="loading">Loading details...</div>';
@@ -1106,11 +1233,7 @@ function showChangeDetails(changeId, focus = null) {
                         <span class="status-badge status-${esc(dep.status)}">${esc(statusText(dep.status))}</span>
                         <button class="btn-sm" onclick="openDeploymentLogsModal('${escJs(dep.deployment_id)}')">View Logs</button>
                     </div>
-                    <div class="deployment-meta">
-                        <span>Playbook: ${esc(dep.playbook_name)}</span>
-                        <span>Environment: ${esc(dep.environment)}</span>
-                        <span>Triggered: ${new Date(dep.triggered_at).toLocaleString()}</span>
-                    </div>
+                    <div class="deployment-meta">${deploymentMeta(dep)}</div>
                     ${factsLine(factsByDeployment[dep.deployment_id], changeId)}
                 </div>
             `).join('')
@@ -1178,7 +1301,7 @@ function showChangeDetails(changeId, focus = null) {
                 ${change.id ? riskBadge(change) : ''}
                 ${status !== 'approved' && !isAuthor ? `<button class="btn-primary" onclick="setChangeDecision('${escJs(changeId)}','approve')">Approve</button>` : ''}
                 ${status !== 'rejected' ? `<button class="btn-secondary" onclick="setChangeDecision('${escJs(changeId)}','reject')">Reject</button>` : ''}
-                ${hasSucceeded && mayDeploy ? `<button class="btn-secondary" onclick="rollbackChange('${escJs(changeId)}')">Roll Back</button>` : ''}
+                ${hasSucceeded && mayDeploy ? rollbackButtons(changeId, deployments) : ''}
             </div>
             ${approvalHtml}`;
 
@@ -1772,11 +1895,22 @@ async function setChangeDecision(changeId, decision, environment = null) {
     }
 }
 
-async function rollbackChange(changeId, environment = null) {
-    const where = environment ? ` on ${targetLabel(environment)}` : '';
+// One Roll Back per datacenter for a change deployed to several: each is rolled back
+// on its own.
+function rollbackButtons(changeId, deployments) {
+    const dcs = [...new Set(deployments.filter(d => d.status === 'succeeded' && d.datacenter).map(d => d.datacenter))].sort();
+    if (dcs.length < 2) return `<button class="btn-secondary" onclick="rollbackChange('${escJs(changeId)}')">Roll Back</button>`;
+    return dcs.map(dc => `<button class="btn-secondary" onclick="rollbackChange('${escJs(changeId)}',null,'${escJs(dc)}')">Roll Back ${esc(dc)}</button>`).join('');
+}
+
+async function rollbackChange(changeId, environment = null, datacenter = null) {
+    const where = (environment ? ` on ${targetLabel(environment)}` : '') + (datacenter ? ` in ${datacenter}` : '');
     if (!confirm(`Roll back the last successful deployment of ${changeId}${where}?\n\nThis runs the rollback playbook against the same target.`)) return;
     try {
-        const qs = environment ? `?environment=${encodeURIComponent(environment)}` : '';
+        const params = new URLSearchParams();
+        if (environment) params.set('environment', environment);
+        if (datacenter) params.set('datacenter', datacenter);
+        const qs = params.toString() ? `?${params}` : '';
         const response = await fetch(`/api/changes/${encodeURIComponent(changeId)}/rollback${qs}`, { method: 'POST' });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
@@ -2151,7 +2285,7 @@ async function executeTerraform(executorId) {
         }
         
         const execution = await response.json();
-        alert(`Terraform ${command} execution started: ${execution.execution_id}`);
+        alert(`OpenTofu ${command} execution started: ${execution.execution_id}`);
         loadTerraformExecutions();
     } catch (error) {
         alert(`Error executing terraform: ${error.message}`);
@@ -2278,14 +2412,15 @@ function showSection(sectionName) {
         const titles = {
             'changes': 'Infrastructure Changes',
             'receptor-nodes': 'Receptor Nodes',
-            'terraform-executor': 'Terraform Executor',
+            'terraform-executor': 'OpenTofu Executor',
             'repositories': 'Repository & Pipeline Config',
-            'ingest': 'Ingest Plan',
+            'ingest': 'Tofu Plan Ingest',
             'audit-log': 'Audit Log',
             'notifications': 'System Notifications',
             'settings': 'Compliance & Settings',
             'security': 'Security',
-            'releases': 'Signed Releases'
+            'releases': 'Signed Releases',
+            'facts': 'Ansible Facts Viz'
         };
         const page = pluginPages.get(sectionName);
         pageTitle.textContent = titles[sectionName] || (page && page.title) || 'Infrastructure Overview';
@@ -2294,14 +2429,15 @@ function showSection(sectionName) {
         const subtitles = {
             'changes': 'Monitor and manage infrastructure changes across all environments',
             'receptor-nodes': 'Manage Ansible Receptor nodes for deployment',
-            'terraform-executor': 'Manage Terraform executors and executions',
+            'terraform-executor': 'Manage OpenTofu executors and executions',
             'repositories': 'Configure VCS repositories and track merge request approval gates',
-            'ingest': 'Submit Terraform/Ansible plan outputs linked to a change',
+            'ingest': 'Submit OpenTofu (or Terraform) and Ansible plan outputs linked to a change',
             'audit-log': 'Immutable record of all user and system actions',
             'notifications': 'Configure Slack, Microsoft Teams, and Email alert notification channels',
             'settings': 'Manage OPA policies, view templates, and generate release documentation',
             'security': 'Security scan results of every change, compared with CISA KEV, Exploit-DB, EPSS and OSV',
-            'releases': 'Every release notes document signed with a hardware security key, its signatures checked again'
+            'releases': 'Every release notes document signed with a hardware security key, its signatures checked again',
+            'facts': 'Every host\'s facts before and after each deployment, what a change will alter, and LLDP topology'
         };
         const page = pluginPages.get(sectionName);
         pageSubtitle.textContent = subtitles[sectionName] || (page && page.subtitle) || '';
@@ -2774,7 +2910,7 @@ const DEPLOY_FIELDS = {
         ['working_dir', 'Working directory', 'text', '.'],
         ['command', 'Command', 'select:apply|plan', ''],
         ['workspace', 'Workspace', 'text', 'production'],
-        ['executor_id', 'Terraform executor', 'text', 'default executor'],
+        ['executor_id', 'OpenTofu executor', 'text', 'default executor'],
         ['variables', 'Variables (JSON)', 'json', '{"region": "eu-west-1"}'],
     ],
     argocd: [
@@ -4539,7 +4675,7 @@ window.addEventListener('load', () => {
 
 let factsModal = { changeId: null, deploymentId: null, view: 'applied', changeFacts: null, source: '' };
 
-// The "Ansible Facts Visualizator" page. Opened from the nav it shows the Change with
+// The "Ansible Facts Viz" page. Opened from the nav it shows the Change with
 // the latest check run or captured deployment; buttons elsewhere open it on theirs.
 function showFactsPage(changeId, deploymentId, view, checkRunId) {
     document.querySelectorAll('.nav-item').forEach(item => item.classList.toggle('active', item.id === 'nav-facts'));

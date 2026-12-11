@@ -6,7 +6,7 @@ Get started with the Secrets Management plugin in 10 minutes.
 
 The Secrets Management plugin helps you:
 
-1. **Discover** secret references in your Helm charts and Terraform code
+1. **Discover** secret references in your Helm charts and OpenTofu code
 2. **Rotate** secrets in AWS Secrets Manager (also supported: Vault, Azure, GCP)
 3. **Audit** all secret operations with complete history
 4. **Never expose** secret values (write-only access)
@@ -25,7 +25,7 @@ aws --endpoint-url=http://localhost:4566 --region us-east-1 \
 ```
 
 Rotation writes a new version of an existing secret. It never creates one: a path
-that does not exist is refused with 404, so a typo or a Terraform address cannot
+that does not exist is refused with 404, so a typo or an OpenTofu address cannot
 turn into a new, unused secret.
 
 ## Step 1: Register a Secret Backend (2 minutes)
@@ -195,9 +195,9 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
 }
 ```
 
-### From Terraform
+### From OpenTofu
 
-Create a test Terraform file:
+Create a test OpenTofu file:
 
 ```hcl
 # test.tf
@@ -414,7 +414,7 @@ Now you can use `http://localhost:8200` as the `vault_addr` in Step 1.
 - 📖 Read the [full documentation](../docs/SECRETS_MANAGEMENT.md)
 - 💡 See [practical examples](../examples/secrets-management-examples.md)
 - 🔄 Set up [automated rotation pipelines](../examples/secrets-management-examples.md#scenario-3-automated-secret-rotation-pipeline)
-- 🚨 Learn [incident response procedures](../examples/secrets-management-examples.md#scenario-4-incident-response-emergency-rotation)
+- 🚨 Learn [incident response procedures](../examples/secrets-management-examples.md#scenario-4-incident-response---emergency-rotation)
 
 ## Troubleshooting
 

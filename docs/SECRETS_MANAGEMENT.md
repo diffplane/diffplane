@@ -4,7 +4,7 @@
 
 The Secrets Management plugin provides a critical security layer for Diffplane by:
 
-1. **Discovering secret references** in Helm charts and Terraform code
+1. **Discovering secret references** in Helm charts and OpenTofu code
 2. **Managing secrets** in AWS Secrets Manager (also supported: Vault, Azure, GCP)
    — setup in the [Quick Start](SECRETS_MANAGEMENT_QUICKSTART.md)
 3. **Rotating secrets** without exposing their values (write-only access)
@@ -28,7 +28,7 @@ The Secrets Management plugin provides a critical security layer for Diffplane b
 │  ┌────────────────────────────────────────────────────┐    │
 │  │         Secret Discovery Engine                    │    │
 │  │  - Scans Helm charts (values.yaml, templates)     │    │
-│  │  - Scans Terraform code (.tf files)               │    │
+│  │  - Scans OpenTofu  code (.tf files)               │    │
 │  │  - Identifies secret references                    │    │
 │  └─────────────────────┬──────────────────────────────┘    │
 │                        │                                    │
@@ -272,9 +272,9 @@ Note when reading these results:
   elsewhere, `..` and symlinks pointing outside it are refused with `400`. This stops
   an editor from using discovery to read arbitrary files on the server.
 
-### 3. Discover Secrets from Terraform
+### 3. Discover Secrets from OpenTofu
 
-**Example Terraform code:**
+**Example OpenTofu code:**
 
 ```hcl
 data "vault_generic_secret" "database" {
@@ -599,10 +599,10 @@ curl -X POST .../rotate -d '{"backend_id": 1, "secret_path": "secret/data/databa
 curl -X POST .../api/changes/{id}/deploy
 ```
 
-### With Terraform
+### With OpenTofu
 
 ```hcl
-# Terraform code
+# OpenTofu code
 data "vault_generic_secret" "db" {
   path = "secret/data/database"
 }
@@ -613,9 +613,9 @@ resource "aws_db_instance" "main" {
 ```
 
 **Workflow:**
-1. Discover secrets from Terraform
+1. Discover secrets from OpenTofu
 2. Rotate in Vault
-3. Run Terraform refresh/apply
+3. Run OpenTofu refresh/apply
 
 ```bash
 # 1. Discover
@@ -624,7 +624,7 @@ curl -X POST .../discover -d '{"source_type": "terraform", "file_path": "..."}'
 # 2. Rotate
 curl -X POST .../rotate -d '{"backend_id": 1, "secret_path": "secret/data/database"}'
 
-# 3. Trigger Terraform (apply needs an approved change)
+# 3. Trigger OpenTofu (apply needs an approved change)
 curl -X POST .../terraform_executor/execute \
   -d '{"executor_id": "terraform-executor-01", "command": "apply", "change_id": "<approved change>"}'
 ```
@@ -654,8 +654,8 @@ curl -b cookies.txt http://localhost:8080/api/plugins/secrets_manager/backends/1
    # Validate YAML
    yamllint values.yaml
    
-   # Validate Terraform
-   terraform validate
+   # Validate OpenTofu
+   tofu validate
    ```
 
 ### Rotation Failed

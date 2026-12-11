@@ -1,5 +1,11 @@
 # Help: Deploying from GitLab CI, per datacenter
 
+<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/gitlab-ci-deploy.jpg"
+       aria-label="Reviewing GitLab CI deployments in Diffplane: the deployments per datacenter, their logs, and the refused requests in the audit log">
+  <source src="https://diffplane.dev/assets/media/gitlab-ci-deploy.webm" type="video/webm">
+  <source src="https://diffplane.dev/assets/media/gitlab-ci-deploy.mp4" type="video/mp4">
+</video>
+
 A GitLab pipeline (GitLab Free is enough) can start deployments **without holding any
 production credential**. Its deploy job sends Diffplane the repository, the commit and
 where to deploy (environment and datacenter). Diffplane decides whether that may
@@ -30,7 +36,7 @@ cloud credentials of a datacenter live only on that datacenter's executor.
    is pending or running there. This holds for every deployment, from CI or the UI,
    admins included. If one is running for the same commit, the job
    attaches to it instead of starting another.
-6. The datacenter's **deployment window** is open for the tool (Ansible, Terraform,
+6. The datacenter's **deployment window** is open for the tool (Ansible, OpenTofu,
    ...), per OPA. It is checked again just before the executor starts.
 
 Every request, accepted or refused, is in the audit log with the GitLab project,
@@ -39,14 +45,42 @@ dc2 are deployed and recorded separately.
 
 ## The log in GitLab
 
+<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/gitlab-ci-job.jpg"
+       aria-label="Five GitLab deploy jobs: Ansible in dc2, OpenTofu in dc1, a closed window in dc2, a retried job refused as already deployed, and an unprotected branch refused">
+  <source src="https://diffplane.dev/assets/media/gitlab-ci-job.webm" type="video/webm">
+  <source src="https://diffplane.dev/assets/media/gitlab-ci-job.mp4" type="video/mp4">
+</video>
+
 The job polls `GET /api/ci/gitlab/deployments/{id}` and prints the log in a
 collapsible section, then exits 0 if the deployment succeeded and 1 if not. A
 cancelled job does not stop the deployment; rerunning it attaches to it.
 
+## Reviewing CI deployments in Diffplane
+
+Everything a job did is also in Diffplane, with who asked for it:
+
+* **The change's Deployment History** has one entry per deployment and datacenter:
+  the executor (Ansible, OpenTofu, ...), where (environment / datacenter), the node or
+  executor it ran on, the commit, when it was queued and finished, and **Requested by**:
+  GitLab CI, the project, pipeline, a link to the job, the GitLab user and the ref.
+  A deployment started in the UI shows the Diffplane user instead.
+* **View Logs** shows the same log the job printed, under the same details. While the
+  deployment runs the log refreshes by itself.
+* **Roll Back** is per datacenter: a change deployed to dc1 and dc2 has a
+  **Roll Back dc1** and a **Roll Back dc2** button.
+* **Audit Log**: filter on actor `gitlab-ci` for every request from GitLab, accepted
+  (`deployment.start`, `deployment.success`) or refused (`denied`, with the reason).
+  Click a row for its details, including the GitLab project, pipeline, job and user.
+  **Verify integrity** checks that none of it was changed afterwards
+  ([Checking the audit log is intact](HELP_AUDIT_INTEGRITY.md)).
+
+The demo in [examples/gitlab-ci-datacenters](../examples/gitlab-ci-datacenters/README.md#reviewing-it-in-the-web-interface)
+walks through all of it.
+
 ## Setting it up
 
 The whole setup, with a local demo of two datacenters (Ansible over Receptor, and
-Terraform), is in [examples/gitlab-ci-datacenters](../examples/gitlab-ci-datacenters/README.md):
+OpenTofu), is in [examples/gitlab-ci-datacenters](../examples/gitlab-ci-datacenters/README.md):
 the `.gitlab-ci.yml`, the job's script, the per-datacenter keys, deploy settings with a
 `datacenters` block, and windows as OPA data.
 

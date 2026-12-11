@@ -122,13 +122,21 @@ is_freeze_period {
 }
 
 # Denial reasons
+# The tool as people know it. Windows are keyed by executor: "terraform" is the
+# OpenTofu executor (the key is kept for existing settings).
+tool_names := {"ansible": "Ansible", "task": "Taskfile", "terraform": "OpenTofu", "argocd": "Argo CD"}
+
+tool_name = name {
+    name := tool_names[input.deployment.executor]
+} else = input.deployment.executor
+
 deny[msg] {
     input.deployment.environment == "production"
     has_datacenter
     not window
     input.deployment.is_emergency != true
     msg := sprintf("No deployment window is defined for %s in %s, so it is not deployed there",
-                   [input.deployment.executor, input.deployment.datacenter])
+                   [tool_name, input.deployment.datacenter])
 }
 
 deny[msg] {
@@ -138,7 +146,7 @@ deny[msg] {
     not in_window
     input.deployment.is_emergency != true
     msg := sprintf("%s in %s may run %s, %d:00-%d:00 UTC; it is %s %d:xx UTC",
-                   [input.deployment.executor, input.deployment.datacenter, concat(", ", window.days),
+                   [tool_name, input.deployment.datacenter, concat(", ", window.days),
                     window.hours[0], window.hours[1], day_of_week, hour_of_day])
 }
 

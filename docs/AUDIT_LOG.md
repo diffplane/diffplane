@@ -20,6 +20,21 @@ Diffplane's audit log system tracks:
 - ✅ **Fast queries**: Indexed for performance
 - ✅ **Compliance ready**: Meets common audit requirements
 
+## In the web interface
+
+The **Audit Log** page (admins) lists the records, newest first, filtered by actor,
+action and status. Click a record for its details (for a deployment requested by
+GitLab CI: the project, pipeline, job and user) and its place in the hash chain:
+its number, `prev_hash` and `record_hash`.
+
+* **Verify integrity** recomputes the chain and checks it against the signed
+  checkpoints: *The audit log is intact*, or *Tampering detected* with the first
+  record that fails.
+* **Checkpoint now** writes, and exports, a signed checkpoint of the newest record.
+
+See [Checking the audit log is intact](HELP_AUDIT_INTEGRITY.md) and the
+[tamper-evident ledger](TAMPER_EVIDENT_LEDGER.md).
+
 ## Quick Start
 
 ### 1. Apply Migration

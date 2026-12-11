@@ -132,7 +132,7 @@ def test_repository_deploy_settings():
     """Per-repository deploy settings: the API, then each executor end to end.
 
     The executors run the real worker code against the real Receptor node,
-    Terraform executor and Argo CD mock. Only the source is local: instead of a
+    OpenTofu executor and Argo CD mock. Only the source is local: instead of a
     GitLab download, the bundled examples are packed the way GitLab packs an
     archive, so no real repository's code is ever run by the test.
     """
@@ -310,7 +310,7 @@ def test_repository_deploy_settings():
 
         tf = {"working_dir": ".", "command": "plan", "workspace": "smoke", "variables": {}, "executor_id": None}
         result = run_configured("terraform", tf, "examples/terraform")
-        print_result("Terraform plans the repository archive in its workspace",
+        print_result("OpenTofu plans the repository archive in its workspace",
                      result.get("status") == "succeeded" and "terraform workspace select" in (result.get("log_data") or ""),
                      f"{result.get('status')}: {result.get('error_message')} {(result.get('log_data') or '')[-300:]}")
         time.sleep(1)
@@ -814,13 +814,13 @@ def main():
     except Exception as e:
         print_result("Ansible Receptor Plugin Test", False, str(e))
 
-    # 7. Verify Terraform Executor Plugin (Real Terraform plan inside container)
-    print("\n7️⃣ Testing Terraform Executor Plugin...")
+    # 7. Verify OpenTofu Executor Plugin (Real OpenTofu plan inside container)
+    print("\n7️⃣ Testing OpenTofu Executor Plugin...")
     try:
         # Register Executor
         exec_payload = {
             "executor_id": "tf-exec-01",
-            "executor_name": "Local Terraform",
+            "executor_name": "Local OpenTofu",
             "address": "terraform-executor:8080"
         }
         
@@ -831,18 +831,18 @@ def main():
         if not registered:
             reg_resp = session.post(f"{BASE_URL}/api/plugins/terraform_executor/executors", json=exec_payload)
             if reg_resp.status_code in (200, 201):
-                print_result("Register Terraform Executor", True)
+                print_result("Register OpenTofu Executor", True)
             else:
-                print_result("Register Terraform Executor", False, f"HTTP {reg_resp.status_code}: {reg_resp.text}")
+                print_result("Register OpenTofu Executor", False, f"HTTP {reg_resp.status_code}: {reg_resp.text}")
         else:
-            print_result("Register Terraform Executor", True, "(Already registered)")
+            print_result("Register OpenTofu Executor", True, "(Already registered)")
             
         # Check Health
         health_resp = session.get(f"{BASE_URL}/api/plugins/terraform_executor/health")
         if health_resp.status_code == 200 and health_resp.json().get("status") == "healthy":
-            print_result("Terraform Executor Health Check", True)
+            print_result("OpenTofu Executor Health Check", True)
         else:
-            print_result("Terraform Executor Health Check", False, f"HTTP {health_resp.status_code}: {health_resp.text}")
+            print_result("OpenTofu Executor Health Check", False, f"HTTP {health_resp.status_code}: {health_resp.text}")
             
         # Execute plan
         exec_payload = {
@@ -856,14 +856,14 @@ def main():
         if exec_resp.status_code == 200:
             res_data = exec_resp.json()
             if res_data.get("status") == "completed" and "local_file.example" in res_data.get("output", ""):
-                print_result("Execute Terraform Plan (completed)", True)
+                print_result("Execute OpenTofu Plan (completed)", True)
             else:
-                print_result("Execute Terraform Plan (completed)", False, f"Status: {res_data.get('status')}\nOutput: {res_data.get('output')}")
+                print_result("Execute OpenTofu Plan (completed)", False, f"Status: {res_data.get('status')}\nOutput: {res_data.get('output')}")
         else:
-            print_result("Execute Terraform Plan", False, f"HTTP {exec_resp.status_code}: {exec_resp.text}")
+            print_result("Execute OpenTofu Plan", False, f"HTTP {exec_resp.status_code}: {exec_resp.text}")
             
     except Exception as e:
-        print_result("Terraform Executor Plugin Test", False, str(e))
+        print_result("OpenTofu Executor Plugin Test", False, str(e))
 
     # 8. Verify GitLab CI/CD Webhook Integration
     print("\n8️⃣ Testing GitLab CI/CD Webhook...")
@@ -1225,7 +1225,7 @@ def main():
         print_result("Notifications & Connections verification", False, str(e))
 
     # 14. Verify Terraform State Parser & Bookkeeper Plugin
-    print("\n1️⃣4️⃣ Testing Terraform State Parser Plugin...")
+    print("\n1️⃣4️⃣ Testing OpenTofu State Parser Plugin...")
     try:
         tfstate_1 = {
             "format_version": "1.0",
@@ -1257,23 +1257,23 @@ def main():
         ingest_resp = session.post(f"{BASE_URL}/api/plugins/tfstate_parser/ingest", json=ingest_payload)
         if ingest_resp.status_code in (200, 201):
             state_id = ingest_resp.json().get("id")
-            print_result("Ingest Terraform State", True)
+            print_result("Ingest OpenTofu State", True)
             
             list_resp = session.get(f"{BASE_URL}/api/plugins/tfstate_parser/states?workspace=smoke-test-env")
             if list_resp.status_code == 200 and len(list_resp.json()) > 0:
-                print_result("List Terraform States", True)
+                print_result("List OpenTofu States", True)
             else:
-                print_result("List Terraform States", False, f"HTTP {list_resp.status_code}")
+                print_result("List OpenTofu States", False, f"HTTP {list_resp.status_code}")
                 
             comp_resp = session.get(f"{BASE_URL}/api/plugins/tfstate_parser/compare?state_id_a={state_id}&state_id_b={state_id}")
             if comp_resp.status_code == 200 and comp_resp.json().get("comparison", {}).get("added_count") == 0:
-                print_result("Compare Terraform States", True)
+                print_result("Compare OpenTofu States", True)
             else:
-                print_result("Compare Terraform States", False, f"HTTP {comp_resp.status_code}")
+                print_result("Compare OpenTofu States", False, f"HTTP {comp_resp.status_code}")
         else:
-            print_result("Ingest Terraform State", False, f"HTTP {ingest_resp.status_code}: {ingest_resp.text}")
+            print_result("Ingest OpenTofu State", False, f"HTTP {ingest_resp.status_code}: {ingest_resp.text}")
     except Exception as e:
-        print_result("Terraform State Parser Plugin Test", False, str(e))
+        print_result("OpenTofu State Parser Plugin Test", False, str(e))
 
     # Approvals bound to a commit (release branches). The branch is moved the way the
     # GitLab release sync moves it, so this runs the real locking and status reset

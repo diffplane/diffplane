@@ -31,7 +31,8 @@ dc up -d --build --wait
 banner "Admin setup: GitLab, executors, per-datacenter deploy settings, two approved changes"
 python3 setup_demo.py \
     "$(dc exec -T fake-gitlab python /demo/fake_gitlab.py sha acme/payments-infra)" \
-    "$(dc exec -T fake-gitlab python /demo/fake_gitlab.py sha acme/network-infra)"
+    "$(dc exec -T fake-gitlab python /demo/fake_gitlab.py sha acme/network-infra)" \
+    "$(dc exec -T fake-gitlab python /demo/fake_gitlab.py sha acme/dns-infra)"
 
 banner "deploy:dc1 (payments-infra, Ansible on receptor-dc1 with dc1's key)"
 ci_job acme/payments-infra dc1

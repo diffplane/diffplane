@@ -1,6 +1,6 @@
-# Example Terraform Configuration
+# Example OpenTofu Configuration
 
-This directory contains example Terraform configurations for testing the Terraform Executor plugin.
+This directory contains example OpenTofu configurations for testing the OpenTofu Executor plugin.
 
 ## Contents
 
@@ -9,11 +9,11 @@ This directory contains example Terraform configurations for testing the Terrafo
 
 ## Usage
 
-The terraform executor will mount this directory and execute terraform commands within it.
+The OpenTofu executor will mount this directory and execute OpenTofu commands within it.
 
 ## Executor authentication
 
-`terraform_server.py` runs `terraform apply`/`destroy` for whoever calls it, so it
+`terraform_server.py` runs `tofu apply`/`destroy` for whoever calls it, so it
 requires a shared bearer token:
 
 | Variable | Where | Meaning |

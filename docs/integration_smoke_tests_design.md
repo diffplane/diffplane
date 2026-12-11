@@ -30,10 +30,10 @@ To test each plugin "with the real deal" in a local development environment, the
 - **Wrapper**: Developed `examples/ansible/ansible_runner_wrapper.py` inside `receptor-node-01` to parse `key=value` execution parameters, dynamically translate workspace directory paths, and execute `ansible-runner` with a writable artifacts folder (`/tmp/artifacts`) since the playbook volume is read-only.
 - **Configuration**: Updated `receptor.conf` with `allowruntimeparams: true`.
 
-### D. Terraform Executor Plugin
-- **Dockerfile**: Created `Dockerfile.terraform` to build a custom Terraform image with `python3` installed.
-- **Service**: Developed a lightweight HTTP listener (`examples/terraform/terraform_server.py`) inside the Alpine-based `terraform-executor` container. It listens on port `8080` and runs real `terraform init` and `terraform plan` commands on copied work configurations.
-- **Action**: Registers the executor in Diffplane, verifies its health status, and triggers a real `terraform plan` run.
+### D. OpenTofu Executor Plugin
+- **Dockerfile**: Created `Dockerfile.terraform` to build a custom OpenTofu image with `python3` installed.
+- **Service**: Developed a lightweight HTTP listener (`examples/terraform/terraform_server.py`) inside the Alpine-based `terraform-executor` container. It listens on port `8080` and runs real `tofu init` and `tofu plan` commands on copied work configurations.
+- **Action**: Registers the executor in Diffplane, verifies its health status, and triggers a real `tofu plan` run.
 
 ### E. GitLab CI/CD & GitHub Actions Plugins
 - **Action**: Simulates webhook events by sending POST requests to `/api/plugins/gitlab_cicd/webhook` and `/api/plugins/github_actions/webhook` containing GitLab/GitHub-formatted JSON payloads, verifying signature headers and event ingestion.
@@ -89,10 +89,10 @@ Running command: bash scripts/init-vault.sh
 ⏳ Polling deployment status (may take up to 20 seconds)...
 ✅ PASS - Ansible Deployment Succeeded
 
-7️⃣ Testing Terraform Executor Plugin...
-✅ PASS - Register Terraform Executor (Already registered)
-✅ PASS - Terraform Executor Health Check
-✅ PASS - Execute Terraform Plan (completed)
+7️⃣ Testing OpenTofu Executor Plugin...
+✅ PASS - Register OpenTofu Executor (Already registered)
+✅ PASS - OpenTofu Executor Health Check
+✅ PASS - Execute OpenTofu Plan (completed)
 
 8️⃣ Testing GitLab CI/CD Webhook...
 ✅ PASS - GitLab Webhook Trigger

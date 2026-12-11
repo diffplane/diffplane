@@ -119,8 +119,8 @@ request
 | Webhook signature verification | `webhook_signatures.py` | unit + integration |
 | Webhook replay protection | `webhook_replay_protection.py` | integration |
 | Ansible execution via Receptor | `plugins/ansible_receptor/` | integration |
-| Terraform plan/apply | `plugins/terraform_executor/` | integration |
-| Terraform state diffing | `plugins/tfstate_parser/` | integration |
+| OpenTofu plan/apply | `plugins/terraform_executor/` | integration |
+| OpenTofu state diffing | `plugins/tfstate_parser/` | integration |
 | Secrets management (Vault/AWS/Azure/GCP) | `plugins/secrets_manager/` | integration |
 | GitLab / GitHub pipeline tracking + approval | `plugins/gitlab_cicd/`, `plugins/github_actions/` | integration |
 | ArgoCD application sync | `plugins/argocd/` | integration |
@@ -215,11 +215,11 @@ transition.
 | ~~Evidence defaults to approved~~ | Resolved. Defaults to `pending_review`, matching the column default. |
 | ~~Audit log is not tamper-evident~~ | Resolved. Keyed hash chain over the whole log, signed checkpoints exported outside the database, and append-only enforcement: the app's database role cannot update or delete, and a trigger owned by the schema owner refuses it for everyone else. See [TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md). |
 | ~~Approvals and deployments trusted the database~~ | Resolved. Decisions are append-only, signed and bound to a subject hash of what was reviewed; deployment orders are signed and the worker re-checks the approval before running. A row inserted or edited directly does not count and does not run. |
-| ~~Bypass routes~~ | Resolved. Terraform/Pulumi apply and destroy need an approved change, ArgoCD direct sync is off by default, secret rotation is admin-only with generated values, the policy import API is off, and a manual deploy runs only the `payload.deploy` the approvers saw. |
+| ~~Bypass routes~~ | Resolved. OpenTofu/Pulumi apply and destroy need an approved change, ArgoCD direct sync is off by default, secret rotation is admin-only with generated values, the policy import API is off, and a manual deploy runs only the `payload.deploy` the approvers saw. |
 | A database superuser can disable the append-only triggers | By design of Postgres. What they then change is detected (signatures, exported checkpoints) rather than prevented. Keep superuser credentials away from operators of the app. |
 | Local signing key sits in the app environment | With `SIGNER_BACKEND=local`, whoever holds both the app's environment and the database can forge approvals. Use `SIGNER_BACKEND=vault-transit` in production. |
 | Receptor mesh is not secured in the compose demo | Production setups get mutual TLS, signed work (nodes refuse anything else) and Diffplane-issued node certificates: the Helm chart's `receptor.enabled` sets it up ([RECEPTOR_INTEGRATION.md](RECEPTOR_INTEGRATION.md#securing-the-mesh)). The bundled `docker-compose.yml` still uses a plain `tcp-listener` for the demo. |
-| The Pulumi executor has no shared token | Unlike the Terraform executor, it is not authenticated; restrict it at the network level. |
+| The Pulumi executor has no shared token | Unlike the OpenTofu executor, it is not authenticated; restrict it at the network level. |
 | Rate limiting is per-instance | `/login` is limited in-process only; it does not coordinate across replicas. |
 
 ### Architecture

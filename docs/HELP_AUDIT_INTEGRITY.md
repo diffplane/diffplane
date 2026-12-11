@@ -1,7 +1,10 @@
 # Help: Checking the audit log is intact
 
-<!-- VIDEO audit-verify: https://diffplane.dev/assets/media/audit-verify.{webm,mp4,jpg}
-     Terminal recording. Not recorded yet. Shot list: diffplane/website tools/record/VIDEO_PLAN.md -->
+<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/ledger.jpg"
+       aria-label="The Audit Log page: a record with its hashes, a checkpoint written, the chain verified, then a record edited in the database and the verification catching it">
+  <source src="https://diffplane.dev/assets/media/ledger.webm" type="video/webm">
+  <source src="https://diffplane.dev/assets/media/ledger.mp4" type="video/mp4">
+</video>
 
 Every audit record is chained to the one before it with a keyed hash, and Diffplane
 regularly writes a **signed checkpoint** of the chain's newest record. Verification
@@ -10,11 +13,36 @@ or deleting any record, even directly in the database, is detected.
 
 ## Verify from Diffplane (admins)
 
+On the **Audit Log** page:
+
+* **Verify integrity** recomputes every record's hash and checks the chain against the
+  signed checkpoints. A green panel, *The audit log is intact*, gives the number of
+  records chained, the newest record, and how many checkpoints were checked (and how
+  many of them came from the exported copy). A red panel, *Tampering detected*, names
+  the first record that fails and why; see [Reading a failed result](#reading-a-failed-result).
+* **Checkpoint now** writes a signed checkpoint of the newest record immediately,
+  instead of waiting for the next scheduled one, and exports it (see below).
+* Click any record for its details and its place in the chain: its number, the hash of
+  the record before it (`prev_hash`) and its own (`record_hash`).
+
+The same check from a script:
+
 ```bash
 curl -s -b cookies.txt https://diffplane.example.com/api/audit-log/verify | python3 -m json.tool
 ```
 
 `"valid": true` means the chain is intact up to its newest record.
+
+<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/audit-verify.jpg"
+       aria-label="In a terminal: the chain verifies; the application login and the schema owner cannot edit a record; a superuser disables the trigger and edits one; verification names the record">
+  <source src="https://diffplane.dev/assets/media/audit-verify.webm" type="video/webm">
+  <source src="https://diffplane.dev/assets/media/audit-verify.mp4" type="video/mp4">
+</video>
+
+The database refuses to edit audit records: the application's login has no right to,
+and the `audit_log_append_only` trigger stops the schema owner. Only someone who can
+switch that trigger off (the table's owner or a superuser) can change a record, and that
+change is what verification catches: the record no longer matches its hash.
 
 ## Verify from outside Diffplane (auditors, scheduled jobs)
 

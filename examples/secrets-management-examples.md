@@ -229,14 +229,14 @@ curl "http://localhost:8080/api/plugins/secrets_manager/rotations?secret_path=se
 
 ---
 
-## Scenario 2: Multi-Cloud Terraform Infrastructure
+## Scenario 2: Multi-Cloud OpenTofu Infrastructure
 
 ### Setup
 
 **Infrastructure:** Multi-cloud deployment  
 **Secrets:** AWS RDS passwords, Azure Storage keys, GCP service account keys  
 **Secret Managers:** AWS Secrets Manager, Azure Key Vault, GCP Secret Manager  
-**IaC:** Terraform
+**IaC:** OpenTofu
 
 ### Step 1: Register Multiple Backends
 
@@ -280,7 +280,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 # Returns: {"id": 4, ...}
 ```
 
-### Step 2: Terraform Configuration
+### Step 2: OpenTofu Configuration
 
 **File:** `terraform/main.tf`
 
@@ -351,7 +351,7 @@ resource "google_sql_user" "root" {
 }
 ```
 
-### Step 3: Discover Secrets from Terraform
+### Step 3: Discover Secrets from OpenTofu
 
 ```bash
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
@@ -426,10 +426,10 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
   }'
 ```
 
-### Step 5: Apply Terraform Changes
+### Step 5: Apply OpenTofu Changes
 
 ```bash
-# Trigger Terraform apply via Diffplane
+# Trigger OpenTofu apply via Diffplane
 curl -X POST http://localhost:8080/api/plugins/terraform_executor/execute \
   -H "Content-Type: application/json" \
   -d '{
@@ -696,8 +696,8 @@ These examples demonstrate:
 
 1. ✅ **Write-only secret management** - Rotate without exposing values
 2. ✅ **Multi-cloud support** - Vault, AWS, Azure, GCP in one platform
-3. ✅ **Automated discovery** - Find secrets in Helm and Terraform
-4. ✅ **Integration** - Works with ArgoCD, Terraform, CI/CD
+3. ✅ **Automated discovery** - Find secrets in Helm and OpenTofu
+4. ✅ **Integration** - Works with ArgoCD, OpenTofu, CI/CD
 5. ✅ **Audit trail** - Complete history of all secret operations
 6. ✅ **Incident response** - Rapid rotation during security events
 

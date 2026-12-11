@@ -9,7 +9,7 @@
 Diffplane includes a pre-configured HashiCorp Vault instance, behind the `vault` Compose profile. The integration allows you to:
 
 - 🔐 **Store secrets securely** in Vault
-- 🔍 **Discover secret references** in Helm charts and Terraform code
+- 🔍 **Discover secret references** in Helm charts and OpenTofu code
 - 🔄 **Rotate secrets** without exposing their values (write-only access)
 - 📊 **Audit all operations** with complete history
 
@@ -268,7 +268,7 @@ vault kv get -version=1 secret/myapp/db-password
 
 See [examples/helm-values-with-vault-secrets.yaml](../examples/helm-values-with-vault-secrets.yaml) for a complete example.
 
-### Example 2: Terraform with Vault Data Source
+### Example 2: OpenTofu with Vault Data Source
 
 ```hcl
 # Configure Vault provider
@@ -311,7 +311,7 @@ spec:
 ## Secrets Management Workflow
 
 1. **Store secrets in Vault** (manually or via API)
-2. **Reference secrets in IaC** (Helm charts, Terraform)
+2. **Reference secrets in IaC** (Helm charts, OpenTofu)
 3. **Discover references** using Diffplane
 4. **Link discovered secrets** to Vault backend
 5. **Rotate secrets** as needed (write-only, no exposure)

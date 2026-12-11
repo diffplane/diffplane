@@ -1,4 +1,4 @@
-# Example Terraform Configuration
+# Example OpenTofu configuration
 terraform {
   required_version = ">= 1.0"
   
@@ -12,7 +12,7 @@ terraform {
 
 # Simple example: Create a local file
 resource "local_file" "example" {
-  content  = "Hello from Diffplane Terraform Executor!"
+  content  = "Hello from the Diffplane OpenTofu executor!"
   filename = "${path.module}/hello.txt"
 }
 

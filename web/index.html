@@ -116,15 +116,15 @@
                         <div class="nav-section">Infrastructure</div>
                         <a href="#" id="nav-ingest" class="nav-item" style="display: none;">
                             <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-ingest"/></svg></span>
-                            <span class="nav-label">Ingest Plan</span>
+                            <span class="nav-label">Tofu Plan Ingest</span>
                         </a>
                         <a href="#" id="nav-facts" class="nav-item">
                             <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-graph"/></svg></span>
-                            <span class="nav-label">Ansible Facts Visualizator</span>
+                            <span class="nav-label">Ansible Facts Viz</span>
                         </a>
                         <a href="#" id="nav-terraform" class="nav-item" style="display: none;">
                             <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg></span>
-                            <span class="nav-label">Terraform Executor</span>
+                            <span class="nav-label">OpenTofu Executor</span>
                         </a>
                         <a href="#" id="nav-nodes" class="nav-item" style="display: none;">
                             <span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-nodes"/></svg></span>
@@ -360,11 +360,11 @@
                     </div>
                 </section>
 
-                <!-- Terraform Executor (Admin only) -->
+                <!-- OpenTofu Executor (Admin only) -->
                 <section id="terraform-executor-section" style="display: none;">
                     <div class="card">
                         <div class="card-header">
-                            <h2>Terraform Executors</h2>
+                            <h2>OpenTofu Executors</h2>
                             <button id="add-terraform-executor-button" class="btn-primary-small">
                                 <svg class="icon sm" aria-hidden="true"><use href="#i-plus"/></svg> Add Executor
                             </button>
@@ -375,7 +375,7 @@
                     </div>
                     <div class="card" style="margin-top: 20px;">
                         <div class="card-header">
-                            <h2>Terraform Executions</h2>
+                            <h2>OpenTofu Executions</h2>
                         </div>
                         <div class="card-body">
                             <div id="terraform-executions-list"></div>
@@ -383,12 +383,12 @@
                     </div>
                 </section>
 
-                <!-- Ingest Plan Section (editor/admin) -->
+                <!-- Tofu Plan Ingest Section (editor/admin) -->
                 <section id="ingest-section" style="display: none;">
                     <div class="card">
                         <div class="card-header">
-                            <h2>Ingest Plan</h2>
-                            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Submit a Terraform/Ansible plan output and link it to a change.</p>
+                            <h2>Tofu Plan Ingest</h2>
+                            <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Submit an OpenTofu (or Terraform) or Ansible plan output and link it to a change.</p>
                         </div>
                         <div class="card-body">
                             <div class="form-group">
@@ -400,9 +400,9 @@
                             <div class="form-group">
                                 <label for="ingest-plan-type">Plan Type</label>
                                 <select id="ingest-plan-type" class="filter-select">
+                                    <option value="opentofu">OpenTofu</option>
                                     <option value="terraform">Terraform</option>
                                     <option value="ansible">Ansible</option>
-                                    <option value="opentofu">OpenTofu</option>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -453,11 +453,11 @@
                     </div>
                 </section>
 
-                <!-- Terraform State Section (all roles) -->
+                <!-- Ansible Facts Viz Section (all roles) -->
                 <section id="facts-section" style="display: none;">
                     <div class="card">
                         <div class="card-header">
-                            <h2>Ansible Facts Visualizator</h2>
+                            <h2>Ansible Facts Viz</h2>
                             <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Check runs (ingested <code>--check --diff</code> plans), facts applied and to revert per deployment, and LLDP topology, drawn with Mermaid.</p>
                         </div>
                         <div class="card-body" id="facts-view">
@@ -583,9 +583,13 @@
                                     <option value="denied">Denied</option>
                                 </select>
                                 <button class="btn-secondary" onclick="loadAuditLog()">Refresh</button>
+                                <button class="btn-secondary" id="audit-checkpoint-button" onclick="checkpointAuditLog()" title="Sign the current chain head now and write it to the database and the external anchor (admins)">Checkpoint now</button>
+                                <button class="btn-primary" id="audit-verify-button" onclick="verifyAuditLog()" title="Recompute the whole hash chain and check every signed checkpoint (admins)">Verify integrity</button>
                             </div>
                         </div>
                         <div class="card-body">
+                            <div id="audit-verify-result" style="display:none;"></div>
+                            <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px;">Every record is chained to the one before it by an HMAC hash; signed checkpoints of the chain are also written outside the database. Click a record to see its details and hashes.</p>
                             <div id="audit-log-list"></div>
                         </div>
                     </div>
@@ -982,6 +986,7 @@
                             </div>
                             </div>
                         </div>
+                        <div id="deployment-error" role="alert" style="display:none;margin:0 24px 12px;padding:10px 12px;border:1px solid #dc2626;border-left-width:4px;border-radius:8px;color:#b91c1c;font-size:0.85rem;"></div>
                         <div class="modal-footer">
                             <button class="btn-secondary" onclick="closeDeploymentModal()">Cancel</button>
                             <button class="btn-primary" onclick="submitDeployment()">Deploy</button>
@@ -1002,6 +1007,7 @@
                                 <span id="deployment-log-status" class="status-badge">Loading...</span>
                                 <button class="btn-secondary btn-sm" onclick="refreshDeploymentLogs()">Refresh</button>
                             </div>
+                            <div id="deployment-log-details" style="margin:8px 0 12px;"></div>
                             <div class="logs-container">
                                 <pre id="deployment-logs-content">Loading logs...</pre>
                             </div>
@@ -1143,7 +1149,7 @@
                                 <select id="deploy-config-executor" class="filter-select" onchange="renderDeployConfigFields()">
                                     <option value="ansible">Ansible (Receptor)</option>
                                     <option value="task">Taskfile task (Receptor)</option>
-                                    <option value="terraform">Terraform</option>
+                                    <option value="terraform">OpenTofu</option>
                                     <option value="argocd">Argo CD sync</option>
                                 </select>
                             </div>

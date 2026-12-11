@@ -386,14 +386,14 @@ async def list_items(db = Depends(get_db)):
 
 ## Example Plugins
 
-### 1. Terraform Executor Plugin
+### 1. OpenTofu Executor Plugin
 
 Location: `plugins/terraform_executor/plugin.py`
 
 **Features:**
 - Database models for executors and executions
 - API endpoints for executor management
-- Terraform execution via Docker container
+- OpenTofu execution via Docker container
 - Health checks
 
 **Key Takeaways:**

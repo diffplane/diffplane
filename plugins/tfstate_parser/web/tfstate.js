@@ -132,7 +132,7 @@ async function loadTFStates() {
                         <th style="padding:10px 12px;">ID</th>
                         <th style="padding:10px 12px;">Workspace</th>
                         <th style="padding:10px 12px;">Serial</th>
-                        <th style="padding:10px 12px;">Terraform Version</th>
+                        <th style="padding:10px 12px;">OpenTofu Version</th>
                         <th style="padding:10px 12px;">Linked Change</th>
                         <th style="padding:10px 12px;">Ingested At</th>
                         <th style="padding:10px 12px; text-align:right;">Actions</th>
@@ -1130,7 +1130,7 @@ function tfRenderLegend() {
         <div class="graph-panel-section">
             <div class="graph-panel-title">Relationships</div>
             <div class="legend-rel"><span class="rel-line ref"></span> Reference (attribute points at a resource)</div>
-            <div class="legend-rel"><span class="rel-line dep"></span> DEPENDS_ON (Terraform dependency)</div>
+            <div class="legend-rel"><span class="rel-line dep"></span> DEPENDS_ON (OpenTofu dependency)</div>
             ${view === 'architecture' ? '<div class="legend-rel"><span class="rel-line via"></span> Joined by an attachment or rule</div>' : ''}
             <div class="legend-rel"><span class="legend-dot hollow"></span> Data source</div>
         </div>
@@ -1667,7 +1667,7 @@ function tfeRemove(i, j) {
     tfeEdit(state => {
         const res = state.resources[i];
         const address = j < 0 ? tfeAddress(res) : tfeAddress(res, res.instances[j].index_key);
-        if (!confirm(`Remove ${address} from the state? Terraform stops managing it; the real resource is not destroyed.`)) return false;
+        if (!confirm(`Remove ${address} from the state? OpenTofu stops managing it; the real resource is not destroyed.`)) return false;
         if (j >= 0 && res.instances.length > 1) res.instances.splice(j, 1);
         else state.resources.splice(i, 1);
     });

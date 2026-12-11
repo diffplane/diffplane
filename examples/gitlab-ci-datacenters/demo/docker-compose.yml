@@ -173,7 +173,7 @@ services:
       context: .
       dockerfile_inline: |
         FROM alpine:3.21
-        RUN apk add --no-cache openssh-server python3 && ssh-keygen -A \
+        RUN apk add --no-cache openssh-server python3 iproute2 && ssh-keygen -A \
          && adduser -D -s /bin/sh deploy && sed -i 's/^deploy:!/deploy:*/' /etc/shadow \
          && printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nStrictModes no\nAuthorizedKeysFile /etc/ssh/authorized/%%u\n' > /etc/ssh/sshd_config.d/demo.conf
         CMD ["/usr/sbin/sshd", "-D", "-e"]

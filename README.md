@@ -12,7 +12,7 @@
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](.github/workflows/ci.yml)
 
 **Self-hosted change approval, policy gates and a tamper-evident audit trail for
-Terraform, Ansible and GitOps.**
+OpenTofu, Ansible and GitOps.**
 
 Diffplane reviews delivery changes across Git, IaC and GitOps. It ingests changes and
 plans, evaluates them against Open Policy Agent, gates deployment behind approval,
@@ -24,14 +24,16 @@ executes Ansible through a Receptor mesh, and records an audit trail for complia
 
 ## Why Diffplane
 
-Most teams already have the pieces: Terraform or Pulumi plans, Ansible playbooks,
+Most teams already have the pieces: OpenTofu or Pulumi plans, Ansible playbooks,
 ArgoCD or Flux, a CI system, and a ticket saying someone approved the change. What
 is usually missing is one place that connects them: that checks the change against
 written policy, makes sure the right people approved *this exact* change, runs it,
 and keeps evidence an auditor will accept.
 
-* **One gate for many tools.** Terraform, Pulumi, Ansible (via Receptor), ArgoCD,
-  Flux, GitLab CI, GitHub Actions and Renovate, each through a plugin.
+* **One gate for many tools.** OpenTofu, Pulumi, Ansible (via Receptor), ArgoCD,
+  Flux, GitLab CI, GitHub Actions and Renovate, each through a plugin. The
+  infrastructure-as-code executor runs OpenTofu; Terraform configurations, plans and
+  state files work unchanged (and `TF_BINARY=terraform` runs Terraform instead).
 * **Policy as code.** OPA/Rego decides deployment windows, risk and what approval a
   change needs. If OPA is unreachable, deployment is refused.
 * **Four eyes by construction.** A change needs two approvers, neither of them its
@@ -47,7 +49,7 @@ and keeps evidence an auditor will accept.
 |---|---|
 | ![Dashboard: changes grouped by repository, one production change at 1 of 2 approvals](docs/images/dashboard.png) | ![Audit log: the author's attempt to approve their own change is recorded as denied](docs/images/audit-log.png) |
 
-Where it fits: pull-request tools such as Atlantis run Terraform from a PR;
+Where it fits: pull-request tools such as Atlantis run OpenTofu from a PR;
 commercial IaC platforms add policies and approvals for the IaC they run; ITSM tools
 record the change request. Diffplane sits across them, governing changes from several
 delivery tools at once and producing the compliance evidence itself.
@@ -69,7 +71,7 @@ docker compose -f docker-compose.minimal.yml up -d --build
 Open **http://localhost:8080** and sign in as `admin` / `adminpass` (other users are
 in the table below). Submit a change, see the policy decision and risk score,
 approve it as `editor` and `reviewer`, and read the audit trail. Integrations that
-need their own services (Keycloak, ArgoCD, Receptor, Terraform, the Trivy scanner)
+need their own services (Keycloak, ArgoCD, Receptor, OpenTofu, the Trivy scanner)
 are not started; their plugins load and report themselves as unhealthy.
 
 Stop it with `docker compose -f docker-compose.minimal.yml down -v`.
@@ -240,6 +242,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 
 ### Start here
 * **[Quick Start](docs/QUICKSTART.md)** — first run, verification, common failures
+* **[UI walkthroughs](docs/UI_WALKTHROUGHS.md)** — animated GIFs of every UI workflow: Ansible and OpenTofu executors, Tofu State Viz, the compliance tools
 * **[Help](docs/HELP.md)** — task guides: development mode, approvals, deploying, audit verification, secret rotation, Receptor nodes, Helm install
 * **[Product Manual & Developer Guide](docs/product_manual_and_dev_guide.md)** — what the stack contains, feature status, API reference
 * **[Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md)** — components, plugins, data model, what is and is not implemented
@@ -290,7 +293,7 @@ Deployment-relevant behaviour, all verified by the test suites:
   API; OPA requires a token.
 * **What runs is what was approved.** Approvals are bound to the change's subject
   (repository, targets, commit, source project and declared run); deployment orders
-  are signed and re-checked by the worker; Terraform, Pulumi and ArgoCD routes cannot
+  are signed and re-checked by the worker; OpenTofu, Pulumi and ArgoCD routes cannot
   apply or sync outside an approved change.
 * **The database cannot be used to forge.** The app's database role cannot update or
   delete approvals, attestations or the audit log; rows inserted directly carry no

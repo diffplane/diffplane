@@ -1,11 +1,11 @@
 {
   "section": "tfstate",
   "nav": {
-    "label": "Terraform State",
+    "label": "Tofu State Viz",
     "icon": "i-layers",
     "group": "Infrastructure",
-    "title": "Terraform State Bookkeeping",
-    "subtitle": "Parse, visualize, compare, edit and validate Terraform state files across environments"
+    "title": "Tofu State Viz",
+    "subtitle": "Parse, visualize, compare, edit and validate OpenTofu (and Terraform) state files across environments"
   },
   "html": "section.html",
   "scripts": ["tfstate.js"],

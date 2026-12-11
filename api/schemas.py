@@ -75,10 +75,13 @@ class DeploymentModel(BaseModel):
     log_data: Optional[str] = None
     error_message: Optional[str] = None
     result_summary: Optional[Dict] = None
+    # Who asked, when not a person in the UI: for GitLab CI, the project, pipeline,
+    # job (and its URL), ref and GitLab user (api/ci_deploy.origin_of).
+    origin: Optional[Dict[str, Any]] = None
     created_at: datetime
     updated_at: datetime
 
-    @field_validator('result_summary', 'executor_config', mode='before')
+    @field_validator('result_summary', 'executor_config', 'origin', mode='before')
     @classmethod
     def parse_result_summary(cls, v):
         """The column stores JSON as text. Coercing here lets every caller use

@@ -49,7 +49,12 @@ async def get_audit_log(
             "resource_id": r.resource_id,
             "status": r.status,
             "details": r.details,
-            "remote_ip": r.remote_ip
+            "remote_ip": r.remote_ip,
+            # The record's place in the hash chain (services.audit_integrity):
+            # record_hash covers the record and prev_hash, so editing, removing or
+            # reordering any record breaks every hash after it.
+            "prev_hash": r.prev_hash,
+            "record_hash": r.record_hash,
         }
         for r in records
     ]

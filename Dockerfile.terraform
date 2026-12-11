@@ -1,10 +1,20 @@
-# Pinned: `latest` changed under the image without notice and could not be reproduced.
-FROM hashicorp/terraform:1.17.3
+# The infrastructure-as-code executor runs OpenTofu (MPL-2.0; reads and writes the
+# same configuration and state as Terraform). The file and plugin keep their
+# "terraform" names so existing settings, URLs and volumes stay valid.
+# OpenTofu's images refuse to be used as a base (opentofu/opentofu#1931): the
+# binary is copied from the minimal image instead. Both pinned: `latest` changed
+# under the image without notice and could not be reproduced.
+FROM ghcr.io/opentofu/opentofu:1.11.14-minimal AS tofu
 
-# python3 runs the executor's HTTP server (examples/terraform/terraform_server.py).
-# `upgrade` applies Alpine security fixes published since the base image was built.
+FROM alpine:3.22
+COPY --from=tofu /usr/local/bin/tofu /usr/local/bin/tofu
+
+# python3 runs the executor's HTTP server (examples/terraform/terraform_server.py),
+# git fetches modules from git sources. `upgrade` applies Alpine security fixes
+# published since the base image was built.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache python3
+    apk add --no-cache python3 git ca-certificates && \
+    tofu version
 
 # Runs unprivileged. The server works in temporary directories, so the user only
 # needs to own /workspace (the terraform_state volume is initialised from it).

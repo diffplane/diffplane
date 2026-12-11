@@ -42,6 +42,9 @@ TOKEN = env("DIFFPLANE_ID_TOKEN", required=True)
 POLL = float(env("DIFFPLANE_POLL_SECONDS", "5"))
 CONTEXT = ssl.create_default_context(cafile=env("DIFFPLANE_CA_BUNDLE") or None)
 
+# Executors as people know them ("terraform" is the OpenTofu executor's key).
+TOOLS = {"ansible": "Ansible", "task": "Taskfile", "terraform": "OpenTofu", "argocd": "Argo CD"}
+
 # GitLab collapses a section in the job log; it makes the deploy log easy to find.
 SECTION = "diffplane_deploy_log"
 
@@ -82,8 +85,9 @@ def main():
         return 1
     deployment = reply["deployment_id"]
     verb = "attached to running" if reply.get("attached") else "queued"
+    tool = TOOLS.get(reply["executor"], reply["executor"])
     print(f"diffplane: {verb} deployment {deployment} of change {reply['change_id']} "
-          f"({reply['executor']}) -> {BASE}/#/changes/{reply['change_id']}", flush=True)
+          f"({tool}) -> {BASE}/#/changes/{reply['change_id']}", flush=True)
 
     follow = reply.get("follow") or f"/api/ci/gitlab/deployments/{deployment}"
     offset, last_status, opened = 0, None, False
