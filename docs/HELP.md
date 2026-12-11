@@ -15,6 +15,4 @@ setting, follow the "Reference" link at the end of each guide.
 | [Adding a Receptor execution node](HELP_RECEPTOR_NODES.md) | operators | Issuing a node its certificate, and why nodes only run signed work |
 | [Installing with Helm](HELP_INSTALL_HELM.md) | operators | Installing the published, signed chart for production |
 
-Each guide will have a short video of the feature in action. Animated walkthroughs of
-every UI workflow (Ansible and OpenTofu executors, Tofu State Viz, the compliance
-tools) are in [UI walkthroughs](UI_WALKTHROUGHS.md).
+Each guide will have a short video of the feature in action.
