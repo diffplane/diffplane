@@ -311,7 +311,7 @@ def test_repository_deploy_settings():
         tf = {"working_dir": ".", "command": "plan", "workspace": "smoke", "variables": {}, "executor_id": None}
         result = run_configured("terraform", tf, "examples/terraform")
         print_result("OpenTofu plans the repository archive in its workspace",
-                     result.get("status") == "succeeded" and "terraform workspace select" in (result.get("log_data") or ""),
+                     result.get("status") == "succeeded" and " workspace select -or-create smoke" in (result.get("log_data") or ""),
                      f"{result.get('status')}: {result.get('error_message')} {(result.get('log_data') or '')[-300:]}")
         time.sleep(1)
         second = run_configured("terraform", tf, "examples/terraform")
