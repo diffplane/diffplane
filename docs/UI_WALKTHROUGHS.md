@@ -24,7 +24,7 @@ are recorded as `admin` unless noted.
   [OPA policies](#opa-policies-and-deployment-windows) · [Security scan](#security-scan-and-mitigations) ·
   [Release templates](#compliance-release-templates) · [Signed releases](#security-keys-and-signed-release-notes) ·
   [GitLab users](#gitlab-users) · [Audit log](#audit-log-integrity) · [Notifications](#notifications)
-* [Monthly cost (c3x)](#monthly-cost-c3x)
+* [Tofu Cost Estimation](#tofu-cost-estimation)
 * [Drift check](#drift-check)
 
 ---
@@ -243,17 +243,17 @@ signed checkpoint. Reference: [Checking the audit log is intact](HELP_AUDIT_INTE
 
 ---
 
-## Monthly cost (c3x)
+## Tofu Cost Estimation
 
-The c3x plugin prices each change's OpenTofu plan. A rise above the threshold of the
+The `c3x` plugin prices each change's OpenTofu plan with [c3x](https://c3x.dev). A rise above the threshold of the
 change's **cost rule** asks for a third approver and adds risk. **Cost Rules**
 (Governance) sets the threshold per OpenTofu workspace; an admin proposes, another
-admin approves, and the rule is in force at once. Reference: [Cost (c3x)](C3X.md).
+admin approves, and the rule is in force at once. Reference: [Tofu Cost Estimation](TOFU_COST_ESTIMATION.md).
 Recorded as `admin`, then `admin2` for the approval.
 
-<video controls muted playsinline preload="metadata" width="100%">
-  <source src="images/videos/cost-c3x.mp4" type="video/mp4">
-</video>
+![A change priced above its cost rule needs a third approver; a workspace rule proposed by one admin and approved by another](images/gifs/tofu-cost-estimation.gif)
+
+The same clip as a video: [tofu-cost-estimation.mp4](images/videos/tofu-cost-estimation.mp4).
 
 ---
 
@@ -266,7 +266,7 @@ it in sync again or the drift change is approved. The dashboard's **Drift** card
 them; the **Drift** page (Infrastructure) lists every workspace, its checks, and what the
 inventory lists and ignores. Reference: [Drift check](DRIFT_CHECK.md).
 
-<video controls muted playsinline preload="metadata" width="100%">
-  <source src="images/videos/drift-check.mp4" type="video/mp4">
-</video>
+![The Drift card, the +25 risk on a change of a drifted workspace, the drift change and the Drift page](images/gifs/drift-check.gif)
+
+The same clip as a video: [drift-check.mp4](images/videos/drift-check.mp4).
 

@@ -179,7 +179,7 @@ Plugins add facts to `input.change` before every decision:
 
 | Input | Plugin | Used by |
 |---|---|---|
-| `input.change.cost` (`available`, `diff_monthly`, `currency`, `policy` with the cost rule in force) | `c3x` | `policies/cost.rego`: a third approver above the rule's threshold, and cost risk. See [Cost (c3x)](C3X.md) |
+| `input.change.cost` (`available`, `diff_monthly`, `currency`, `policy` with the cost rule in force) | `c3x` | `policies/cost.rego`: a third approver above the rule's threshold, and cost risk. See [Tofu Cost Estimation](TOFU_COST_ESTIMATION.md) |
 | `input.change.drift_detected`, `input.change.drift` (`unresolved`, `targets`, `is_drift_change`) | `tfdriftcheck` | `policies/risk_assessment.rego`: +25 risk and a recommendation naming the drift change. See [Drift check](DRIFT_CHECK.md) |
 
 A plugin that is not loaded adds nothing: `cost` is then absent (treated as cost

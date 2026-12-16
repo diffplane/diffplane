@@ -7,7 +7,7 @@
 </video>
 
 Before you approve an OpenTofu change, Diffplane tells you what it does to the monthly
-bill. The `c3x` plugin prices the change's plan with [c3x](https://github.com/c3xdev/c3x),
+bill. The `c3x` plugin prices the change's plan with [c3x](https://c3x.dev),
 and the policy engine treats a large rise like an elevated security result: one more
 approver, and more risk.
 
@@ -63,4 +63,4 @@ API: `GET /api/plugins/c3x/changes/{change_id}` shows the estimate and the rule;
 `POST /api/plugins/c3x/changes/{change_id}/estimate` prices it again;
 `GET /api/plugins/c3x/policies` lists the rules.
 
-**Reference:** [Cost (c3x)](C3X.md).
+**Reference:** [Tofu Cost Estimation](TOFU_COST_ESTIMATION.md).
