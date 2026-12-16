@@ -18,7 +18,8 @@ risk_score = score {
              resource_count_risk +
              database_risk +
              network_risk +
-             security_risk
+             security_risk +
+             cost_risk
 }
 
 # Environment risk scoring
@@ -222,6 +223,19 @@ license_risk = 10 {
     input.change.security.denied_licenses > 0
 }
 
+# Cost (plugins/c3x, policies/cost.rego). Above the extra-approver threshold
+# +10, above far_multiplier (default 5) times the threshold +20. An unknown cost scores 0 here; it is reported.
+default cost_risk = 0
+
+cost_risk = 20 {
+    data.diffplane.cost.far_above_threshold
+}
+
+cost_risk = 10 {
+    data.diffplane.cost.above_threshold
+    not data.diffplane.cost.far_above_threshold
+}
+
 # Determine risk level from score
 risk_level = "low" {
     risk_score < 30
@@ -279,7 +293,23 @@ risk_factors[factor] {
     factor := sprintf("Security: %s (+%d)", [concat("; ", input.change.security.reasons), security_risk])
 }
 
+risk_factors[factor] {
+    cost_risk > 0
+    factor := sprintf("Cost: %s (+%d)", [data.diffplane.cost.reason, cost_risk])
+}
+
 # Recommendations
+recommendations[rec] {
+    data.diffplane.cost.above_threshold
+    rec := "Monthly cost rises above the threshold; a third approver is required"
+}
+
+recommendations[rec] {
+    not data.diffplane.cost.available
+    input.change.environment == "production"
+    rec := "Estimate the monthly cost of this change (c3x plugin)"
+}
+
 recommendations[rec] {
     input.change.security.level == "elevated"
     rec := "Security advises against deploying this commit; a third approver is required"

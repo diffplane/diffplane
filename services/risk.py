@@ -42,6 +42,8 @@ TERMS = [
      if _matching(i["resources_affected"], ("database", "rds", "sql")) else "No database resources affected"),
     ("security_risk", "Security scan results",
      lambda i: _security_reason(i.get("security"))),
+    ("cost_risk", "Monthly cost",
+     lambda i: _cost_reason(i.get("cost"))),
     ("network_risk", "Network / security resources",
      lambda i: ("Affects " + ", ".join(_matching(i["resources_affected"], ("security_group", "firewall", "vpc", "subnet"))[:5]) + " (+15)")
      if _matching(i["resources_affected"], ("security_group", "firewall", "vpc", "subnet")) else "No network or security resources affected"),
@@ -57,6 +59,20 @@ def _security_reason(security: Optional[Dict[str, Any]]) -> str:
             f"new high/critical vs default branch +10, past fix deadline +15, "
             f"denied license +10)"
             + (f"; {mitigated} mitigated finding(s) not counted" if mitigated else ""))
+
+
+def _cost_reason(cost: Optional[Dict[str, Any]]) -> str:
+    if not cost or not cost.get("available"):
+        return f"Cost unavailable: {(cost or {}).get('reason') or 'no estimate'} (c3x plugin)"
+    diff = float(cost.get("diff_monthly") or 0)
+    currency = cost.get("currency") or "USD"
+    rule = cost.get("policy") or {}
+    threshold = rule.get("extra_approver_threshold", 500)
+    multiplier = rule.get("far_multiplier", 5)
+    return (f"Monthly cost {'+' if diff >= 0 else '-'}{abs(diff):,.2f} {currency} "
+            f"(now {float(cost.get('total_monthly') or 0):,.2f} {currency}/month; above {threshold:,.0f} "
+            f"{currency} +10, above {multiplier:g}x that +20; cost rule: {rule.get('scope', 'built-in')}"
+            f"{' ' + str(rule['workspace']) if rule.get('workspace') else ''})")
 
 
 def bands() -> List[Dict[str, Any]]:

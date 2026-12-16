@@ -94,6 +94,9 @@ def risk_input_for_change(change, payload: Optional[Dict[str, Any]] = None) -> D
                                          (payload.get("latest_pipeline") or {}).get("status") == "success")),
         "drift_detected": bool(payload.get("drift_detected", False)),
         "has_runbook": bool(payload.get("has_runbook", False)),
+        # Monthly cost (policies/cost.rego). Unknown unless a plugin (c3x)
+        # provides an estimate: fail closed, never a figure that looks like "no cost".
+        "cost": {"available": False, "reason": "No cost estimate (the c3x plugin is not loaded)"},
         **_provided(change),
     }
 

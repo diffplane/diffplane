@@ -262,6 +262,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 * **[Secrets Management](docs/SECRETS_MANAGEMENT.md)** · **[Quick Start](docs/SECRETS_MANAGEMENT_QUICKSTART.md)** · **[Vault (optional)](docs/VAULT_INTEGRATION.md)**
 * **[Notifications](docs/NOTIFICATIONS.md)** — Slack, Teams, email
 * **[Security Scan](docs/SECURITY_SCAN.md)** — CI and Trivy results vs CISA KEV, Exploit-DB, EPSS, OSV; elevated results ask for a third approver; reads Veracode, Snyk, Checkov, Semgrep, Grype, Gitleaks and SBOMs; mitigations decided by security approvers; fix deadlines per severity; signed SBOM digest and license policy
+* **[Cost (c3x)](docs/C3X.md)** — the monthly cost of each OpenTofu/Terraform change, priced from the plan by [c3x](https://github.com/c3xdev/c3x) (no API key); a rise above the threshold of the workspace's cost rule (changed at runtime, four-eyes) asks for a third approver and adds risk; "cost unavailable" is shown, never read as zero
 * **[Ansible Facts](docs/ANSIBLE_FACTS.md)** — every host's facts before and after each deployment, in a separate Postgres; Mermaid graphs of applied, to-apply and revert changes, and LLDP topology
 * **[Plugin APIs](docs/PLUGIN_APIS.md)** — each plugin's own API: OpenAPI document and Swagger docs at `/api/plugins/<name>/openapi.json` and `/docs`, listed at `GET /api/apis`
 * **[Signed Release Notes](docs/RELEASE_NOTES_SIGNING.md)** — SOX release notes signed with hardware security keys (YubiKey, FIDO2) and exported to PDF

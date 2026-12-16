@@ -24,6 +24,7 @@ are recorded as `admin` unless noted.
   [OPA policies](#opa-policies-and-deployment-windows) · [Security scan](#security-scan-and-mitigations) ·
   [Release templates](#compliance-release-templates) · [Signed releases](#security-keys-and-signed-release-notes) ·
   [GitLab users](#gitlab-users) · [Audit log](#audit-log-integrity) · [Notifications](#notifications)
+* [Monthly cost (c3x)](#monthly-cost-c3x)
 
 ---
 
@@ -238,3 +239,18 @@ signed checkpoint. Reference: [Checking the audit log is intact](HELP_AUDIT_INTE
 [Notifications](NOTIFICATIONS.md).
 
 ![Configure Slack, Teams and email recipients, then save](images/gifs/notifications.gif)
+
+---
+
+## Monthly cost (c3x)
+
+The c3x plugin prices each change's OpenTofu plan. A rise above the threshold of the
+change's **cost rule** asks for a third approver and adds risk. **Cost Rules**
+(Governance) sets the threshold per OpenTofu workspace; an admin proposes, another
+admin approves, and the rule is in force at once. Reference: [Cost (c3x)](C3X.md).
+Recorded as `admin`, then `admin2` for the approval.
+
+<video controls muted playsinline preload="metadata" width="100%">
+  <source src="images/videos/cost-c3x.mp4" type="video/mp4">
+</video>
+

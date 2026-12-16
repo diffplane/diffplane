@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import Column, String, Integer, DateTime, JSON, Text
 from sqlalchemy.ext.declarative import declarative_base
 
+from plugins import registry as plugin_registry
 from plugins.base import BasePlugin
 from core import Base, get_db, require_role
 from core import policy as core_policy
@@ -367,15 +368,31 @@ class TerraformExecutorPlugin(BasePlugin):
                 }
             )
 
+            # A plan of a change is priced by c3x when that plugin is loaded
+            # (plugins/c3x): the executor saves the plan, converts it to plan.json and
+            # runs `c3x diff` and `c3x estimate` on it.
+            payload = {
+                "command": command,
+                "workspace": request.workspace,
+                "variables": request.variables or {}
+            }
+            costed_change, compared_to = None, None
+            pricer = plugin_registry.get_plugin("c3x")
+            if command == "plan" and change_id and pricer is not None and pricer.configured():
+                from core.change_ref import resolve_change
+                try:
+                    costed_change = resolve_change(db, change_id)
+                except HTTPException:
+                    costed_change = None
+                if costed_change is not None:
+                    payload["cost"], compared_to = pricer.executor_settings(db, costed_change)
+
             # Execute via HTTP API on the registered executor
+            res_data = {}
             try:
-                async with httpx.AsyncClient(timeout=30.0) as client:
+                # Pricing adds c3x pricing API calls to the plan.
+                async with httpx.AsyncClient(timeout=300.0 if costed_change is not None else 30.0) as client:
                     url = f"{executor_base_url(executor.address)}/execute"
-                    payload = {
-                        "command": command,
-                        "workspace": request.workspace,
-                        "variables": request.variables or {}
-                    }
                     response = await client.post(url, json=payload, headers=executor_auth_headers())
 
                     try:
@@ -394,8 +411,17 @@ class TerraformExecutorPlugin(BasePlugin):
                 execution.output = f"Connection error: {str(e)}"
 
             execution.completed_at = datetime.utcnow()
+            if costed_change is not None and execution.status == "completed":
+                execution.execution_metadata = {**(execution.execution_metadata or {}),
+                                                "cost_estimated": "cost" in res_data}
             db.commit()
             db.refresh(execution)
+
+            if costed_change is not None and execution.status == "completed":
+                estimate = await pricer.record_result(
+                    db, costed_change, res_data, user, source="terraform_executor",
+                    config_source="executor-config", compared_to=compared_to, workspace=request.workspace)
+                logger.info("Cost estimate %s for %s: %s", estimate.id, costed_change.id, estimate.status)
 
             return redact_execution(execution)
 

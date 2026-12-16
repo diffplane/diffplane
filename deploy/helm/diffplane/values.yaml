@@ -84,6 +84,7 @@ secrets: {}
   # RENOVATE_WEBHOOK_SECRET: ""
   # BASIC_AUTH_USERS: ""            # scripts/hash_password.py; contains credentials
   # KEYCLOAK_DIRECTORY_CLIENT_SECRET: ""  # service account that finds GitLab approvers by work email
+  # C3X_PRICING_TOKEN: ""          # c3x plugin (docs/C3X.md): only for a self-hosted pricing API that needs one
   # SLACK_WEBHOOK_URL: ""
   # TEAMS_WEBHOOK_URL: ""
   # SMTP_PASSWORD: ""
@@ -153,6 +154,10 @@ config:
   ANSIBLE_PLAYBOOK_DIR: "/app/examples/ansible"
   ANSIBLE_INVENTORY_DIR: "/app/examples/ansible"
   TERRAFORM_EXECUTOR_ADDRESS: ""
+  # c3x plugin (docs/C3X.md): needs no API key. The cost threshold lives in
+  # policies/cost.rego. A self-hosted pricing API's token goes in the Secret.
+  C3X_CURRENCY: "USD"
+  C3X_PRICING_ENDPOINT: ""          # self-hosted pricing API; empty: pricing.c3x.dev
   DEPLOYMENT_TIMEOUT_SECONDS: "1800"
   DEPLOYMENT_POLL_INTERVAL_SECONDS: "2"
   DEFAULT_PAGE_SIZE: "100"

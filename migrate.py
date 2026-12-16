@@ -54,6 +54,10 @@ from sqlalchemy import create_engine, inspect, text  # noqa: E402
 APPEND_ONLY_TABLES = (
     "audit_log", "audit_checkpoints", "change_approvals", "compliance_attestations",
     "release_notes_documents", "release_notes_signatures", "installation_environments",
+    # Cost estimates are evidence for the cost policy (plugins/c3x, migration 0023).
+    "cost_estimates",
+    # Cost rules and their four-eyes decisions (plugins/c3x/rules.py, migration 0024).
+    "cost_policy_proposals", "cost_policy_decisions",
 )
 
 ROOT = os.path.dirname(os.path.abspath(__file__))

@@ -1,0 +1,162 @@
+# Cost (c3x): cost as a policy input
+
+The `c3x` plugin prices every OpenTofu/Terraform plan of a change with
+[c3x](https://github.com/c3xdev/c3x) (Apache-2.0, no API key or account) and gives the
+result to the policy engine. A change that raises the monthly bill by more than a
+threshold needs a third approver and scores higher risk, the same way an elevated
+security result does.
+
+
+<video controls muted playsinline preload="metadata" width="100%">
+  <source src="images/videos/cost-c3x.mp4" type="video/mp4">
+</video>
+
+*A change priced above the threshold, a workspace rule proposed by one admin and approved by another, and a change under that rule (DEV stack).*
+
+## How it works
+
+1. A plan of a change runs on the OpenTofu executor (`Dockerfile.terraform`, which
+   ships a pinned, checksum-verified `c3x` binary):
+   `tofu plan -out=tfplan`, `tofu show -json tfplan > plan.json`, then
+   `c3x diff --path plan.json --format json` (cost now, after apply, and the
+   difference, from the plan's prior state) and `c3x estimate --path plan.json
+   --format json` (line items, and the caveats of any line priced on an assumption).
+   Where an earlier change for the same repository and environment was approved and
+   estimated, `c3x diff --baseline` against its estimate is run as well.
+2. The plugin stores the estimate per change (table `cost_estimates`, migration 0023):
+   planned monthly cost, current monthly cost, the difference, currency, the number of
+   caveats, the c3x version, the raw c3x JSON and its SHA-256. The table is
+   append-only, like approvals and the audit log. Failed attempts are stored too, with
+   the reason.
+3. Every policy decision about the change gets `input.change.cost`:
+
+   ```json
+   {"available": true, "diff_monthly": 584.01, "total_monthly": 584.01,
+    "past_total_monthly": 0, "currency": "USD", "caveats": 1,
+    "tool": "c3x", "tool_version": "0.3.21"}
+   ```
+
+   Without a usable estimate the figures are **left out**, never set to 0:
+
+   ```json
+   {"available": false, "reason": "No cost estimate for this change yet"}
+   ```
+
+   An estimate counts only for the change as it was when estimated (its approval
+   subject: commit, targets, deploy settings). Change any of those and the cost is
+   unavailable until it is estimated again.
+4. `policies/cost.rego` (package `diffplane.cost`) decides what the cost means, with the
+   numbers of the change's **cost rule** (below, `input.change.cost.policy`). The
+   approval and risk policies read it. With the built-in rule (threshold 500, 5×):
+
+   | Monthly increase | Approvers | Risk |
+   |---|---|---|
+   | unavailable | 2 | +0 (recommendation to estimate, in production) |
+   | up to the threshold, or a saving | 2 | +0 |
+   | above the threshold | **3** | +10 |
+   | above 5× the threshold | **3** | +20 |
+
+5. Each estimate is written to the audit log as `cost.estimate`, with the figures, the
+   evidence hash and the cost policy's verdict (threshold, above or not).
+
+The Change details panel shows the monthly delta, before and after totals, the
+resources with the largest change, the caveats and a link to the c3x JSON, or
+**cost unavailable** and why.
+
+## Cost rules: per workspace, changed at runtime, four-eyes
+
+The threshold, the "far above" multiplier and whether an unknown cost needs an extra
+approver are a **cost rule**, kept in the database and changed while Diffplane runs,
+without a deploy or an OPA reload. A rule applies to one OpenTofu workspace (the key of
+a tfstate) or, with no workspace, to every change (the global rule):
+
+1. **Most specific wins:** the rule of the change's workspace, else the global rule,
+   else the built-in defaults in `policies/cost.rego` (500, 5×, unknown cost: no extra
+   approver).
+2. **The change's workspace** is the one in its repository's Terraform deploy settings
+   (set by admins) and the one its newest estimate was planned in. If they differ, the
+   **strictest** of their rules applies (lowest threshold and multiplier), so planning in
+   a lenient workspace cannot loosen the rule of the one that is deployed.
+3. **Four-eyes:** an admin proposes (`POST /api/plugins/c3x/policies/proposals`), a
+   *different* admin approves or rejects
+   (`POST /api/plugins/c3x/policies/proposals/{proposal_id}/approve` or `/reject`). The
+   decision is signed with the governance key over the proposal's values. Proposals and
+   decisions are append-only (`cost_policy_proposals`, `cost_policy_decisions`,
+   migration 0024) and audited (`cost.policy.propose`, `cost.policy.decide`). The newest
+   approved proposal of a scope is in force from the next decision on. Four-eyes needs
+   two admin accounts.
+4. **Fail closed:** if a scope's decision is unsigned where signatures are required,
+   forged, or made by its proposer, that rule is *unknown*, not the previous one, and
+   every change it could cover needs an extra approver (`cost.policy.error`).
+5. **In force at once, also for changes in review:** required approvers are counted
+   again at deploy time, so a stricter rule asks an already approved change for the
+   extra approval before it deploys. Every decision and `cost.estimate` audit entry
+   records the rule it used.
+
+The **Cost Rules** page (Governance) lists the rule in force per scope, proposals waiting
+for a second admin (with Approve / Reject), a form to propose, and the history;
+`GET /api/plugins/c3x/policies` returns the same. Change details name the rule that
+decided.
+
+## Running an estimate
+
+* **Estimate cost** in Change details (editor), or
+  `POST /api/plugins/c3x/changes/{change_id}/estimate`. When the repository deploys
+  with Terraform from GitLab (deploy settings), the change's commit is planned;
+  otherwise the executor's bundled configuration.
+* A `plan` through the executor API with a `change_id`
+  (`POST /api/plugins/terraform_executor/execute`) is priced automatically.
+
+Read the result with `GET /api/plugins/c3x/changes/{change_id}` and the evidence with
+`GET /api/plugins/c3x/estimates/{estimate_id}/raw`.
+
+## Settings
+
+The plugin is on whenever it is loaded; `PLUGINS_DISABLED=c3x` turns it off.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `C3X_CURRENCY` | `USD` | Currency of estimates (c3x prices in USD and converts). The threshold is read in this currency. |
+| `C3X_PRICING_ENDPOINT` | pricing.c3x.dev | A self-hosted pricing API ([c3x-pricing-api](https://github.com/c3xdev/c3x-pricing-api)). |
+| `C3X_PRICING_TOKEN` | none | Its bearer token, if it requires one. Sent to the executor with each plan and given to c3x in its environment, never on the command line or in the output. |
+
+Thresholds are cost rules (above), changed at runtime four-eyes. The built-in defaults
+used when no rule is approved are in `policies/cost.rego`.
+
+In Helm, `C3X_CURRENCY` and `C3X_PRICING_ENDPOINT` are in `config:`; a pricing token
+goes in the Secret.
+
+## Health
+
+`GET /api/plugins/c3x/health` reports the plugin **unhealthy** when the executor has
+no `c3x` binary (the executor's `/healthz` reports its version) or cannot be reached.
+Changes still flow; policies see `cost.available = false`. If the pricing API cannot
+be reached, the estimate fails with the reason and the cost is unavailable.
+
+## How much to trust a number
+
+c3x prices at public on-demand list rates before any discount (reserved instances,
+savings plans, negotiated rates): an upper bound on what a team with commitments pays.
+Usage-driven lines (requests, GB processed) are $0 unless usage is supplied, and are
+listed as caveats (`usage_not_provided`), as are region fallbacks and missing prices.
+The caveat count is in the policy input (`cost.caveats`) for policies that want to
+treat such estimates differently.
+
+## What leaves the system
+
+c3x sends resource types and pricing attributes (region, instance type, ...) to its
+pricing API. It does not send the plan file, state, variable values or cloud
+credentials, and in Diffplane it never fetches remote modules
+(`C3X_NO_REMOTE_MODULES=true`). With `C3X_CURRENCY` other than USD, c3x also fetches
+exchange rates (Frankfurter). With a self-hosted pricing API and USD, nothing leaves
+your network.
+
+## Tests
+
+* `opa test policies/`: `policies/cost_test.rego` covers the threshold, 2 vs 3
+  approvers, the risk terms, unavailable cost and runtime rules (workspace thresholds,
+  multiplier, unknown cost, an undeterminable rule).
+* `pytest tests/unit/test_c3x.py`: parsing of hand-written c3x JSON, the policy input,
+  which estimate counts, and rule resolution (most specific, newest approval,
+  proposer cannot decide, bad or missing signatures fail closed, strictest of several
+  workspaces).

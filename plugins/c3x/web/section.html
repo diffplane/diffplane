@@ -1,0 +1,43 @@
+<div class="card" style="margin-bottom:16px;">
+    <div class="card-header">
+        <h2>Rules in force</h2>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
+            The most specific approved rule applies: the change's workspace, else the global rule, else the built-in
+            defaults of <code>policies/cost.rego</code>. A change whose plans ran in several workspaces gets the strictest.
+        </p>
+    </div>
+    <div class="card-body" id="costrules-in-force">Loading…</div>
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+    <div class="card-header"><h2>Waiting for a second admin</h2></div>
+    <div class="card-body" id="costrules-pending">Loading…</div>
+</div>
+
+<div class="card admin-only" id="costrules-propose-card" style="margin-bottom:16px;">
+    <div class="card-header">
+        <h2>Propose a rule</h2>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">Takes effect when another admin approves it. Every proposal and decision is kept and audited.</p>
+    </div>
+    <div class="card-body">
+        <div style="display:grid;grid-template-columns:repeat(4, minmax(140px, 1fr));gap:12px;">
+            <div class="form-group"><label for="costrules-workspace">Workspace (tfstate)</label>
+                <input type="text" id="costrules-workspace" placeholder="empty = global rule"></div>
+            <div class="form-group"><label for="costrules-threshold">Extra approver above (/month)</label>
+                <input type="number" id="costrules-threshold" min="0" step="0.01" value="500"></div>
+            <div class="form-group"><label for="costrules-multiplier">Far above: × threshold</label>
+                <input type="number" id="costrules-multiplier" min="1" step="0.5" value="5"></div>
+            <div class="form-group"><label for="costrules-unknown">
+                <input type="checkbox" id="costrules-unknown"> Unknown cost needs an extra approver</label></div>
+        </div>
+        <div class="form-group"><label for="costrules-reason">Reason *</label>
+            <input type="text" id="costrules-reason" placeholder="Why this rule (shown to the approving admin)"></div>
+        <button class="btn-primary" onclick="proposeCostRule(this)">Propose</button>
+        <span id="costrules-propose-result" class="approval-detail" style="margin-left:10px;"></span>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2>History</h2></div>
+    <div class="card-body" id="costrules-history">Loading…</div>
+</div>
