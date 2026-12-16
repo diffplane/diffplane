@@ -14,6 +14,8 @@ accepted.
 the dashboard's Drift filter, the +25 risk on a change of that workspace, the drift
 change, and the Drift page (DEV stack).*
 
+For reviewers and admins, the short task guide is [Help: Drift](HELP_DRIFT.md).
+
 ## How a check works
 
 The plugin (`plugins/tfdriftcheck`) asks the workspace's OpenTofu executor
