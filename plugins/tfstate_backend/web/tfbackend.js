@@ -146,17 +146,17 @@ function tfbOverview(w) {
             <span>Updated</span><span>${tfbWhen(w.updated_at)}</span>
             ${w.description ? `<span>Description</span><span>${esc(w.description)}</span>` : ''}
         </div>
+        ${tfbIsAdmin() ? `<h3>Integrity</h3>
+        <p class="tfb-help">Every version is chained to the previous one and signed with Diffplane's governance key,
+            and so are the rules below. Terraform is only ever given a version that verifies.
+            Verifying walks the whole history and compares it with Diffplane's audit log.</p>
+        <button class="btn-secondary-small" onclick="tfbVerify('${escJs(w.name)}')">Verify ledger</button>
+        <div id="tfb-verify-result"></div>` : ''}
         <h3>Backend configuration</h3>
         <p class="tfb-help">Whole-state access. For work on part of the state, open a transaction: it gets its own address.</p>
         <pre class="tfb-pre">${esc(w.backend.hcl)}</pre>
         <h3>Locks</h3>${locks}
-        ${policy}
-        ${tfbIsAdmin() ? `<h3>Integrity</h3>
-        <p class="tfb-help">Every version is chained to the previous one and signed with Diffplane's governance key;
-            the settings above are signed too. Terraform is only ever given a version that verifies.
-            This walks the whole history and compares it with Diffplane's audit log.</p>
-        <button class="btn-secondary-small" onclick="tfbVerify('${escJs(w.name)}')">Verify ledger</button>
-        <div id="tfb-verify-result"></div>` : ''}`;
+        ${policy}`;
 }
 
 async function tfbVerify(name) {
@@ -208,11 +208,22 @@ async function tfbVersions(name) {
                 <td><a href="#" onclick="tfbVersion('${escJs(name)}',${v.id},${vs[i + 1] ? vs[i + 1].id : 'null'});return false">${v.serial}</a></td>
                 <td>${tfbPill(v.source)}${v.tx_id ? `<br><span class="tfb-meta tfb-mono">tx ${esc(v.tx_id.slice(0, 8))}</span>` : ''}${v.change_id ? `<br><span class="tfb-meta">${esc(v.change_id)}</span>` : ''}</td>
                 <td>${sum(v.summary || {})}</td><td>${esc(v.created_by || '')}</td><td>${tfbWhen(v.created_at)}</td>
-                <td>${v.signed ? tfbPill('signed', 'create') : tfbPill('unsigned', 'delete')}${v.record_hash ? `<br><span class="tfb-meta tfb-mono" title="${esc(v.record_hash)}">${esc(v.record_hash.slice(0, 10))}</span>` : ''}</td>
+                <td>${tfbLedgerCell(v)}</td>
                 <td>${tfbIsAdmin() && i > 0 ? `<button class="btn-secondary-small" onclick="tfbRollback('${escJs(name)}',${v.id},${v.serial})">Make live</button>` : ''}
                     ${tfbIsAdmin() ? `<a class="btn-secondary-small" href="${TFB}/workspaces/${encodeURIComponent(name)}/versions/${v.id}/state">Download</a>` : ''}</td>
             </tr>`).join('')}</tbody></table></div><div id="tfb-version-detail"></div>`;
     } catch (e) { el.innerHTML = tfbErr(e); }
+}
+
+// A version's place in the ledger, as the server verified it (chain, digest, signature).
+function tfbLedgerCell(v) {
+    const problems = v.ledger_problems || [];
+    const pill = problems.length ? tfbPill('does not verify', 'delete')
+        : !v.signatures_checked ? tfbPill('chained, signature not checked', 'update')
+        : tfbPill('verified', 'create');
+    const hash = v.record_hash ? `<br><span class="tfb-meta tfb-mono" title="chain hash ${esc(v.record_hash)}">${esc(v.record_hash.slice(0, 10))}</span>` : '';
+    const why = problems.length ? `<div class="tfb-meta tfb-bad">${problems.map(esc).join('<br>')}</div>` : '';
+    return pill + hash + why;
 }
 
 async function tfbVersion(name, id, previousId) {
@@ -240,6 +251,7 @@ async function tfbDoRollback(name, id) {
         const change = document.getElementById('tfb-rb-change').value.trim() || null;
         await tfbApi(`/workspaces/${encodeURIComponent(name)}/rollback`, { method: 'POST', body: { version_id: id, change_id: change } });
         tfbRenderWorkspace();
+        tfbLoadWorkspaces();
     } catch (e) { document.getElementById('tfb-rb-result').innerHTML = tfbErr(e); }
 }
 

@@ -641,7 +641,18 @@ class TerraformStateBackendPlugin(BasePlugin):
             q = db.query(StateVersion).filter(StateVersion.workspace == name)
             if before_id:
                 q = q.filter(StateVersion.id < before_id)
-            return [_version_view(v) for v in q.order_by(StateVersion.id.desc()).limit(max(1, min(limit, 500)))]
+            rows = q.order_by(StateVersion.id.desc()).limit(max(1, min(limit, 500))).all()
+            # Each row is verified, not just checked for a signature: a forged row can
+            # carry one copied from a genuine version.
+            keys = integrity.can_verify_signatures()
+            out = []
+            for i, v in enumerate(rows):
+                older = rows[i + 1] if i + 1 < len(rows) else None
+                problems = integrity.version_problems(
+                    db, v, strict=True, signatures=keys,
+                    expected_prev=older.record_hash if older is not None and older.record_hash else None)
+                out.append({**_version_view(v), "ledger_problems": problems, "signatures_checked": keys})
+            return out
 
         @router.get("/workspaces/{name}/versions/{version_id}")
         async def version(name: str, version_id: int, db=Depends(get_state_db), user=Depends(require_role("viewer"))):

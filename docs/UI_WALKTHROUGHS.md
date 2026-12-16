@@ -26,6 +26,7 @@ are recorded as `admin` unless noted.
   [GitLab users](#gitlab-users) · [Audit log](#audit-log-integrity) · [Notifications](#notifications)
 * [Tofu Cost Estimation](#tofu-cost-estimation)
 * [Drift check](#drift-check)
+* [State Backend: the state ledger](#state-backend-the-state-ledger)
 
 ---
 
@@ -270,3 +271,18 @@ inventory lists and ignores. Reference: [Drift check](DRIFT_CHECK.md).
 
 The same clip as a video: [drift-check.mp4](images/videos/drift-check.mp4).
 
+---
+
+## State Backend: the state ledger
+
+The `tfstate_backend` plugin keeps Terraform state in its own database. Every version
+is chained and signed. **Verify ledger** compares the history with Diffplane's audit
+log. A version forged in the database (here in `dns-prod`) is never given to Terraform:
+the read is refused and audited. An admin then makes the newest good version live
+again, and the forged row stays as evidence. The stack runs with
+`REQUIRE_GOVERNANCE_SIGNATURES=true`, as production always does. Reference:
+[Keeping Terraform state tamper-proof](HELP_TFSTATE_INTEGRITY.md).
+
+![A verified workspace; a forged version that does not verify, the refused Terraform read in the audit log, and the rollback](images/gifs/tfstate-ledger.gif)
+
+The same clip as a video: [tfstate-ledger.mp4](images/videos/tfstate-ledger.mp4).

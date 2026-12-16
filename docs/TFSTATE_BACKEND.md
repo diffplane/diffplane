@@ -331,6 +331,9 @@ FROM tfstate_changes WHERE workspace = 'prod-net' AND address LIKE 'module.vpc.%
 
 ## Tamper protection: the state ledger
 
+Task guide, with a walkthrough of a forged version caught and recovered from:
+[Help: Keeping Terraform state tamper-proof](HELP_TFSTATE_INTEGRITY.md).
+
 The state store uses the same protections as Diffplane's approvals, deployment
 orders and audit log ([TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md)): the
 same keys, the same `DIFFPLANE_ENV=PROD` rules. The question each answers is: *could

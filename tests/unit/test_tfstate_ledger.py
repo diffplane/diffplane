@@ -115,6 +115,24 @@ def test_edited_state_is_never_served(e):
     assert any("does not match its digest" in p["problem"] for p in problems)
 
 
+def test_the_version_list_verifies_each_row(e):
+    """The UI's Ledger column: a row that carries a signature copied from a genuine
+    version is listed as not verifying, never as signed."""
+    seed(e)
+    def forge(db):
+        v = newest(db)
+        st = copy.deepcopy(v.state)
+        st["resources"][0]["instances"][0]["attributes"]["id"] = "evil"
+        db.add(StateVersion(workspace=v.workspace, serial=v.serial + 1, lineage=v.lineage, state=st,
+                            sha256=sm.digest(st), source="terraform", summary={}, created_at=v.created_at,
+                            prev_hash=v.record_hash, record_hash=v.record_hash, signature=v.signature))
+    sql(e, forge)
+    rows = e.client.get(f"{tfb.PREFIX}/workspaces/prod/versions").json()
+    assert rows[0]["ledger_problems"] and rows[0]["signed"]
+    assert all(r["ledger_problems"] == [] for r in rows[1:])
+    assert all(r["signatures_checked"] for r in rows)
+
+
 def test_edited_metadata_is_detected(e):
     seed(e)
     sql(e, lambda db: setattr(newest(db), "created_by", "someone-else"))

@@ -21,7 +21,7 @@ const OUT = path.resolve(ROOT, process.env.OUT || 'docs/images/gifs');
 const W = 1440, H = 900;
 const GIF_WIDTH = 1100, GIF_FPS = 10;
 // Clips also encoded as MP4 into docs/images/videos (embedded with <video> in the docs).
-const VIDEO_CLIPS = ['tofu-cost-estimation', 'drift-check'];
+const VIDEO_CLIPS = ['tofu-cost-estimation', 'drift-check', 'tfstate-ledger'];
 const VIDEO_OUT = path.resolve(ROOT, process.env.VIDEO_OUT || 'docs/images/videos');
 
 // Cursor, click ripple and caption bar. The DEVELOPMENT MODE! banner stays visible:
@@ -739,6 +739,57 @@ const CLIPS = {
     await R.caption('Save Configuration applies it to every channel');
     await R.click('button:has-text("Save Configuration")', { after: 1500 });
     await R.moveTo('#notifications-save-status'); await R.wait(2200);
+  },
+
+  // -------------------------------------------- State Backend (tfstate_backend plugin)
+  // Needs seed_tfstate.py: network-prod written through the http backend, dns-prod with
+  // a forged version appended in the database, and the stack's
+  // REQUIRE_GOVERNANCE_SIGNATURES=true (always on in production).
+  async 'tfstate-ledger'(R) {
+    const { page } = R;
+    const tab = name => page.locator(`#tfb-ws-detail .tfb-sub button:has-text("${name}")`).first();
+    const ws = async name => { await R.click(page.locator(`.tfb-ws:has-text("${name}")`).first(), { after: 1200 }); };
+    await login(R);
+    await R.caption('State Backend: Terraform state kept by Diffplane, in its own database');
+    await R.nav('tfbackend', 1500);
+    await ws('network-prod');
+    await R.caption('Every version is hash-chained to the one before and signed with the governance key');
+    await R.click(tab('Versions'), { after: 1200 });
+    await R.moveTo(page.locator('#tfb-ws-body tbody tr').first().locator('td').nth(5)); await R.wait(2600);
+    await R.caption('Verify ledger walks the whole history and compares it with Diffplane\'s audit log');
+    await R.click(tab('Overview'), { after: 1000 });
+    await R.click('button:has-text("Verify ledger")', { after: 1400 });
+    await R.moveTo('#tfb-verify-result'); await R.wait(2400);
+
+    await R.caption('dns-prod: someone with database access appended a forged version and made it current');
+    await R.reveal('.tfb-ws', 'center');
+    await ws('dns-prod');
+    await R.click(tab('Versions'), { after: 1400 });
+    await R.caption('It copies a genuine signature, but it does not verify: its chain hash and signature cover other content');
+    await R.moveTo(page.locator('#tfb-ws-body tbody tr').first().locator('td').nth(5)); await R.wait(3400);
+
+    await R.caption('Terraform is never given it: the read is refused (500) and recorded in the audit log');
+    await R.nav('audit-log', 1200);
+    await R.type('#audit-filter-action', 'TFSTATE_INTEGRITY_FAILURE', 25);
+    await R.click('#audit-log-section button:has-text("Refresh")', { after: 1500 });
+    await R.click(page.locator('#audit-log-list tr:has-text("TFSTATE_INTEGRITY_FAILURE")').first(), { after: 3200 });
+    await R.closeModal();
+
+    await R.caption('To recover, an admin makes the newest good version live again');
+    await R.nav('tfbackend', 1300);
+    await ws('dns-prod');
+    await R.click(tab('Versions'), { after: 1200 });
+    await R.click(page.locator('#tfb-ws-body button:has-text("Make live")').first(), { after: 900 });
+    await R.reveal('#tfb-version-detail', 'center');
+    await R.click('#tfb-version-detail button:has-text("Roll back")', { after: 1800 });
+    await R.caption('A new signed version on top; the forged one stays in history as evidence');
+    await R.reveal('#tfb-ws-body', 'start');
+    await R.moveTo(page.locator('#tfb-ws-body tbody tr').first().locator('td').nth(5)); await R.wait(1800);
+    await R.moveTo(page.locator('#tfb-ws-body tbody tr').nth(1).locator('td').nth(5)); await R.wait(2400);
+    await R.caption('Verification keeps reporting it, so the incident is never hidden');
+    await R.click(tab('Overview'), { after: 1000 });
+    await R.click('button:has-text("Verify ledger")', { after: 1400 });
+    await R.moveTo('#tfb-verify-result'); await R.wait(3000);
   },
 };
 

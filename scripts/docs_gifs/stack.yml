@@ -20,6 +20,9 @@ services:
       GITLAB_CI_ISSUER: http://fake-gitlab:8080
       GITLAB_CI_AUDIENCE: diffplane
       RECEPTOR_CA_DIR: /etc/diffplane/receptor-ca
+      # As in production: records that do not verify are refused, not only reported
+      # (the tfstate-ledger clip shows Terraform refused a forged state version).
+      REQUIRE_GOVERNANCE_SIGNATURES: "true"
       # The demo users of docker-compose.yml plus admin2 (password admin2pass): cost
       # rules are decided four-eyes, so the tofu-cost-estimation clip needs a second admin.
       BASIC_AUTH_USERS: "admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor,approver:scrypt.a011006828ab3403c8254ef091f35d8d.2bf4b76d7b5f169c4039a3f2bdf06e439bdd200bcec17177bdddc274500c3cf7:editor,admin2:scrypt.977c4392d6f3d8638b2bb3962819b723.27c397365b471dc52e771bc9586983f014969bcd4753b6a1e57761630ebd4505:admin"
