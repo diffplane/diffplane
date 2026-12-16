@@ -1,14 +1,14 @@
-# Cost (c3x): cost as a policy input
+# Tofu Cost Estimation
 
 The `c3x` plugin prices every OpenTofu/Terraform plan of a change with
-[c3x](https://github.com/c3xdev/c3x) (Apache-2.0, no API key or account) and gives the
+[c3x](https://c3x.dev) (Apache-2.0, no API key or account) and gives the
 result to the policy engine. A change that raises the monthly bill by more than a
 threshold needs a third approver and scores higher risk, the same way an elevated
 security result does.
 
 
 <video controls muted playsinline preload="metadata" width="100%">
-  <source src="images/videos/cost-c3x.mp4" type="video/mp4">
+  <source src="images/videos/tofu-cost-estimation.mp4" type="video/mp4">
 </video>
 
 *A change priced above the threshold, a workspace rule proposed by one admin and approved by another, and a change under that rule (DEV stack).*

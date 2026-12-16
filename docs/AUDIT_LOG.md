@@ -278,7 +278,7 @@ audit_logger.log_success(
 | `drift.resolved` | `tfdriftcheck` | A drifted workspace is in sync again |
 | `drift.target` | `tfdriftcheck` | An admin adds a workspace, turns one off or on, or changes its inventory or ignore list |
 
-See [Cost (c3x)](C3X.md) and [Drift check](DRIFT_CHECK.md).
+See [Tofu Cost Estimation](TOFU_COST_ESTIMATION.md) and [Drift check](DRIFT_CHECK.md).
 
 ## Integration Patterns
 
