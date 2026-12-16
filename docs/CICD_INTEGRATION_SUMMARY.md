@@ -138,7 +138,7 @@ Both migrations include:
    Approved ✅                       Rejected ❌
         │                                 │
         ▼                                 ▼
-   Deploy to Prod                    Pipeline Fails
+   Deploy to Production                    Pipeline Fails
 ```
 
 ### Configuration Flexibility
@@ -238,7 +238,7 @@ ORDER BY p.created_at ASC;
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
   -H "Content-Type: application/json" \
   -d '{
-    "connection_name": "gitlab-prod",
+    "connection_name": "gitlab-production",
     "gitlab_url": "https://gitlab.com",
     "access_token": "glpat-xyz...",
     "webhook_secret": "secret123"
@@ -278,7 +278,7 @@ curl -X POST "http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limi
 curl -X POST http://localhost:8080/api/plugins/github_actions/connections \
   -H "Content-Type: application/json" \
   -d '{
-    "connection_name": "github-prod",
+    "connection_name": "github-production",
     "github_url": "https://api.github.com",
     "access_token": "ghp_xyz...",
     "webhook_secret": "secret123"
@@ -328,7 +328,7 @@ curl -X POST http://localhost:8080/api/plugins/github_actions/runs/42/approve \
    - GitHub (GitHub.com & Enterprise)
 
 4. **Enterprise Features** ✅
-   - Multiple connections (dev/staging/prod GitLab instances)
+   - Multiple connections (dev/staging/production GitLab instances)
    - RBAC integration (viewer/editor/admin roles)
    - Webhook security
    - Audit logging ready (approver, timestamp, comment)

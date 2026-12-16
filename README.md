@@ -111,7 +111,7 @@ Then open **http://localhost:8080** and sign in.
 | `viewer` | `viewpass` | viewer |
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
-only. The compose files set `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PROD` the app
+only. The compose files set `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PRODUCTION` the app
 refuses to start with these passwords or any other secret published in this
 repository. See [Configuration](#configuration) before deploying anywhere else.
 
@@ -129,7 +129,7 @@ stop the app from starting, or quietly weaken it, are:
 | `SESSION_SECRET` | **yes** | Signs the session cookie (HMAC-SHA256). Must be identical across replicas and stable across restarts. |
 | `LEDGER_HMAC_KEY` | **yes** | Keys the audit and attestation hash chains. |
 | `GOVERNANCE_SIGNING_KEY` or `SIGNER_BACKEND=vault-transit` | **yes** | Signs approvals, deployment orders and audit checkpoints. Rows without a valid signature do not count and do not run. |
-| `DIFFPLANE_ENV` | **yes, `PROD`, in production** | `PROD` turns development features off. Any other value (`DEV`, `STG`, `TEST`, ...) or none is development mode: unsigned approvals and deployment orders and the published development secrets are accepted, and the UI shows a banner. A database that has run as `PROD` refuses every other value. The Helm chart sets `PROD`. |
+| `DIFFPLANE_ENV` | **yes, `PRODUCTION`, in production** | `PRODUCTION` turns development features off. Any other value (`DEV`, `STAGING`, `TEST`, ...) or none is development mode: unsigned approvals and deployment orders and the published development secrets are accepted, and the UI shows a banner. A database that has run as `PRODUCTION` refuses every other value. The Helm chart sets `PRODUCTION`. |
 | `BASIC_AUTH_USERS` | no | Local users. There are no built-in ones any more; local login is off with `AUTH_MODE=keycloak`. |
 | `COOKIE_SECURE` | no (default `true`) | Only set `false` for local plaintext HTTP. |
 | `GITLAB_WEBHOOK_SECRET`<br>`GITHUB_WEBHOOK_SECRET`<br>`FLUX_WEBHOOK_SECRET`<br>`RENOVATE_WEBHOOK_SECRET` | in practice | Inbound webhooks are verified. With no secret configured and `WEBHOOK_REQUIRE_SIGNATURE=true` (the default), they are rejected. |

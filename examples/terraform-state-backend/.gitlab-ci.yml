@@ -18,7 +18,7 @@
 # State Backend -> Tokens (admin), limited to this project's workspace(s).
 #
 #   DIFFPLANE_URL               https://diffplane.example.com       visible
-#   TFSTATE_WORKSPACE           prod-net                            visible
+#   TFSTATE_WORKSPACE           production-net                            visible
 #   TFSTATE_READ_TOKEN_ID       tfb_...   (read)                    masked
 #   TFSTATE_READ_TOKEN_SECRET   ...                                 masked
 #   TFSTATE_WRITE_TOKEN_ID      tfb_...   (write)                   masked, protected

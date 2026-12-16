@@ -36,7 +36,7 @@ def signing(monkeypatch):
     monkeypatch.setenv("SIGNER_BACKEND", "local")
     monkeypatch.setenv("GOVERNANCE_SIGNING_KEY", _new_key())
     # Production: the protections under test are development features elsewhere.
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
 
 
 def _change(**payload):
@@ -91,12 +91,12 @@ def test_signatures_are_required_once_a_key_exists(signing):
 def test_production_requires_signatures_even_without_a_key(monkeypatch):
     for name in ("GOVERNANCE_SIGNING_KEY", "ATTESTATION_SIGNING_KEY", "REQUIRE_GOVERNANCE_SIGNATURES"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     monkeypatch.setenv("SIGNER_BACKEND", "local")
     assert not signer.enabled() and signer.required()
 
 
-@pytest.mark.parametrize("env", ["", "dev", "DEV", "test", "STG"])
+@pytest.mark.parametrize("env", ["", "dev", "DEV", "test", "STAGING"])
 def test_outside_production_signatures_are_optional(monkeypatch, env):
     monkeypatch.delenv("REQUIRE_GOVERNANCE_SIGNATURES", raising=False)
     monkeypatch.setenv("DIFFPLANE_ENV", env)
@@ -323,7 +323,7 @@ def test_manual_run_paths_stay_inside_the_playbook_directory(path):
 def test_published_dev_secrets_are_refused(monkeypatch):
     from core import startup_checks
     monkeypatch.setenv("LEDGER_HMAC_KEY", "local-development-ledger-key-do-not-use-in-production")
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     with pytest.raises(startup_checks.InsecureConfiguration, match="LEDGER_HMAC_KEY"):
         startup_checks.enforce()
 
@@ -354,5 +354,5 @@ def test_unsigned_order_runs_only_outside_production(monkeypatch):
                             triggered_by="alice", order_signature=None)
     monkeypatch.setenv("DIFFPLANE_ENV", "development")
     assert deploy_orders.order_is_authentic(order)
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     assert not deploy_orders.order_is_authentic(order)

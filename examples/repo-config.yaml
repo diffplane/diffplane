@@ -65,12 +65,12 @@ repositories:
     target_branches:
       - production
     plan_job_patterns:
-      - "prod-tofu-plan"
+      - "production-tofu-plan"
     required_labels:
       - "terraform"
       - "reviewed"
     ignore_draft: true
-    poll_interval_seconds: 120  # 2 minutes for prod
+    poll_interval_seconds: 120  # 2 minutes for production
 
 # Default settings for all repositories (can be overridden per-repo)
 defaults:

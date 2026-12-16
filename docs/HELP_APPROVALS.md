@@ -53,10 +53,10 @@ any other means does not count (in production; see
 
 ## Release changes with several targets
 
-A release can deploy to several environments in order, such as PIT and then PROD.
-Each target is approved separately: choose the target when you decide. PROD can only
-be deployed after the same commit has succeeded on PIT, unless the release says the
-targets are independent. Rejecting PROD rejects the release; PIT stays approved.
+A release can deploy to several environments in order, such as STAGING and then PRODUCTION.
+Each target is approved separately: choose the target when you decide. PRODUCTION can only
+be deployed after the same commit has succeeded on STAGING, unless the release says the
+targets are independent. Rejecting PRODUCTION rejects the release; STAGING stays approved.
 
 ## Approving in GitLab instead
 
@@ -72,8 +72,8 @@ In the change, such an approval is marked with a link to the merge request:
 It counts when all of these hold:
 
 * **An admin turned it on** for the repository and the target: **Repositories >
-  Deployment Environments**, tick **GitLab MR approvals count** (for example for PIT
-  only, keeping PROD approvals in Diffplane).
+  Deployment Environments**, tick **GitLab MR approvals count** (for example for STAGING
+  only, keeping PRODUCTION approvals in Diffplane).
 * **The merge request is the release's own**: from the release branch (for example
   `release/v2.4 -> main`), at the commit the release is bound to. Approving a feature
   merge request *into* the release branch approves that feature, not the release.
@@ -118,7 +118,7 @@ deleted by an admin.
 | `You authored this change and cannot approve it.` | Four-eyes: ask someone else. For release changes, authors of the merged merge requests cannot approve either |
 | `The branch moved: it is at ..., not .... Review the new commit before deciding.` | A new commit arrived while you were reviewing. Reload and review it |
 | `This change is bound to commit ...; send the commit_sha you reviewed.` | API callers must say which commit they reviewed |
-| `This change deploys to PIT, PROD; say which one you decide on (environment).` | Release change: choose a target |
+| `This change deploys to STAGING, PRODUCTION; say which one you decide on (environment).` | Release change: choose a target |
 | `This change has decisions or deployments and is kept as a record. Reject it instead.` | Decided changes cannot be deleted |
 | `The decision cannot be signed, so it was not recorded` | The server's signing service is unavailable. Tell an administrator |
 

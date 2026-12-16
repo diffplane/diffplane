@@ -229,10 +229,10 @@
                         <div class="stat-label">Total Changes</div>
                         <div class="stat-value" id="stat-total">0</div>
                     </div>
-                    <div class="stat-card stat-filter" data-stat="prod" role="button" tabindex="0" title="Changes for production. Click to list them below."
-                         onclick="applyStatFilter('prod')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('prod');}">
+                    <div class="stat-card stat-filter" data-stat="production" role="button" tabindex="0" title="Changes for production. Click to list them below."
+                         onclick="applyStatFilter('production')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('production');}">
                         <div class="stat-label">Production</div>
-                        <div class="stat-value" id="stat-prod">0</div>
+                        <div class="stat-value" id="stat-production">0</div>
                     </div>
                     <div class="stat-card stat-filter" data-stat="medium" role="button" tabindex="0" title="Risk score 30–59. Click to list them below."
                          onclick="applyStatFilter('medium')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('medium');}">
@@ -425,7 +425,7 @@
                             </div>
                             <div class="form-group" id="ingest-check-env-group" style="display:none;">
                                 <label for="ingest-check-env">Also draw as a check run, for environment</label>
-                                <input type="text" id="ingest-check-env" placeholder="e.g. prod (leave empty to skip)">
+                                <input type="text" id="ingest-check-env" placeholder="e.g. production (leave empty to skip)">
                             </div>
                             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
                                 <div class="form-group">

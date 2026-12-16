@@ -26,7 +26,7 @@ who only has the database?
   versions deleted from the end of a workspace, or history rebuilt by someone who
   also holds LEDGER_HMAC_KEY, contradict the audit log.
 
-Enforcement follows Diffplane's: in production (DIFFPLANE_ENV=PROD) always; elsewhere
+Enforcement follows Diffplane's: in production (DIFFPLANE_ENV=PRODUCTION) always; elsewhere
 when REQUIRE_GOVERNANCE_SIGNATURES=true. Signing happens whenever a key is configured.
 """
 

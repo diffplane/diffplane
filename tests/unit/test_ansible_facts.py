@@ -319,11 +319,11 @@ def test_topology_graph_marks_moved_cables_and_escapes_device_text():
 # --- change graphs ---------------------------------------------------------------------
 
 def test_changes_hang_off_the_broadest_level_they_apply_to():
-    hosts = {"web1": ["prod", "web"], "web2": ["prod", "web"], "db1": ["prod", "db"]}
+    hosts = {"web1": ["production", "web"], "web2": ["production", "web"], "db1": ["production", "db"]}
     rows = [{"host": h, "path": "kernel", "before": "6.1.25", "after": "6.1.26", "status": "changed"} for h in hosts]
     rows += [{"host": h, "path": "mtu", "before": "1500", "after": "9000", "status": "changed"} for h in ("web1", "web2")]
     rows += [{"host": "db1", "path": "files[path=/etc/x].sha256", "before": None, "after": "ab", "status": "added"}]
-    src = mermaid.change_graph("t", "prod · REL-1", rows, hosts)
+    src = mermaid.change_graph("t", "production · REL-1", rows, hosts)
     env, grp, host = "env_0", next(l.split("[[")[0].strip() for l in src.splitlines() if "group web" in l), None
     assert f"{env} --> c_" in src                      # kernel: every host
     assert f"{env} --> {grp}" in src and "group db" not in src   # mtu: the web group, not hosts
@@ -388,7 +388,7 @@ def test_check_run_from_the_json_callback():
     # Identical diffs on both hosts: one node in the graph, hung off the environment.
     graph = checkrun.graph_rows(rows)
     assert len({g["detail"] for g in graph}) == 1
-    src = mermaid.change_graph("t", "prod · REL-1", graph, {"web1": [], "web2": []})
+    src = mermaid.change_graph("t", "production · REL-1", graph, {"web1": [], "web2": []})
     assert "env_0 --> c_" in src and "2 host(s)" in src and "/etc/motd" in src
 
     # A failure the host carried on after was ignored; one on the last task, per the stats.

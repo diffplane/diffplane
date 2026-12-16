@@ -52,11 +52,11 @@ helm install diffplane oci://ghcr.io/diffplane/charts/diffplane --version <versi
   --set config.AUDIT_ANCHOR_URL=https://collector.example/diffplane-checkpoints
 ```
 
-The chart runs in **production mode** (`config.DIFFPLANE_ENV: "PROD"`). Diffplane then
+The chart runs in **production mode** (`config.DIFFPLANE_ENV: "PRODUCTION"`). Diffplane then
 refuses to start until every secret above is set and none is a published development
 value. If it does not start, `kubectl logs` lists each problem.
 
-For a test cluster, set `config.DIFFPLANE_ENV` to something else, such as `STG`: see
+For a test cluster, set `config.DIFFPLANE_ENV` to something else, such as `STAGING`: see
 [Development mode](HELP_DEVELOPMENT_MODE.md). Never do this with production data.
 
 ## 4. Check it is ready

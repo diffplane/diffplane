@@ -11,7 +11,7 @@ rules as an approval made in Diffplane.
 
 Per project, off until an admin turns it on (release settings,
 `gitlab_approval_targets`: the release targets GitLab approvals count for, e.g. only
-"pit" while PROD is approved in Diffplane).
+"staging" while PRODUCTION is approved in Diffplane).
 
 Which approvals count, for a release Change (one per release branch):
 

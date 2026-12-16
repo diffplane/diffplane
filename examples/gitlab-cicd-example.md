@@ -344,7 +344,7 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
   -d '{
     "connection_id": 1,
     "project_id": 12345,
-    "project_name": "prod-infrastructure",
+    "project_name": "production-infrastructure",
     "require_approval": true,
     "auto_approve_patterns": []
   }'

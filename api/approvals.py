@@ -65,7 +65,7 @@ class DecisionRequest(BaseModel):
     # (release branches), so a decision cannot land on code the reviewer never saw.
     commit_sha: Optional[str] = None
     # The target decided on (services.targets). Required when the change has
-    # several (release Changes deploying to PIT and PROD); else its environment.
+    # several (release Changes deploying to STAGING and PRODUCTION); else its environment.
     environment: Optional[str] = None
 
 
@@ -86,7 +86,7 @@ def _target(change: Change, decision: Optional[DecisionRequest]) -> str:
 
 
 def _for(change: Change, environment: str) -> str:
-    """' for PIT' on a multi-target change, for messages."""
+    """' for STAGING' on a multi-target change, for messages."""
     return f" for {targets_service.label(environment)}" if targets_service.is_multi_target(change) else ""
 
 

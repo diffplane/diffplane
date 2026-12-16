@@ -92,7 +92,7 @@ def test_endpoint_url_reaches_the_boto_client(monkeypatch):
 
 
 def test_discovered_arn_is_kept_whole():
-    arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/db-AbC123"
+    arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:production/db-AbC123"
     engine = SecretDiscoveryEngine()
 
     from_text = engine.discover_from_yaml(f"env:\n  DB: {arn}\n")

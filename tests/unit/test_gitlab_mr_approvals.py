@@ -41,7 +41,7 @@ def signing(monkeypatch):
     monkeypatch.delenv("REQUIRE_GOVERNANCE_SIGNATURES", raising=False)
     monkeypatch.setenv("SIGNER_BACKEND", "local")
     monkeypatch.setenv("GOVERNANCE_SIGNING_KEY", _key())
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     monkeypatch.setattr(mr_approvals, "_refusals_logged", set())
 
 
@@ -55,13 +55,13 @@ def db():
     session.close()
 
 
-def project(targets=("pit", "production"), gitlab=("pit", "production")):
+def project(targets=("staging", "production"), gitlab=("staging", "production")):
     return SimpleNamespace(project_id=7, project_path="acme/app", web_url="https://gitlab.test/acme/app",
                            project_metadata={"release_targets": list(targets),
                                              "gitlab_approval_targets": list(gitlab)})
 
 
-def add_change(db, targets=("pit", "production"), authors=("dev",), seen=SEEN):
+def add_change(db, targets=("staging", "production"), authors=("dev",), seen=SEEN):
     payload = {"source": "gitlab-release-sync", "platform": "gitlab", "project_id": 7, "branch": "release/v1",
                "head_sha": HEAD, "head_seen_at": seen.isoformat() + "Z", "targets": list(targets),
                "authors": [{"username": a} for a in authors]}
@@ -180,7 +180,7 @@ def test_approval_time_from_the_api_or_the_users_latest_approval_note():
 def test_off_unless_targets_are_chosen():
     assert mr_approvals.approval_targets(project(gitlab=())) == []
     # Only release targets, in promotion order.
-    assert mr_approvals.approval_targets(project(gitlab=("production", "staging", "pit"))) == ["pit", "production"]
+    assert mr_approvals.approval_targets(project(gitlab=("production", "qa", "staging"))) == ["staging", "production"]
 
 
 def test_keycloak_roles_and_names_as_at_login():
@@ -235,8 +235,8 @@ def test_approvals_by_work_email_count_signed_for_each_chosen_target(db):
 def test_only_the_chosen_targets_take_gitlab_approvals(db):
     add_change(db)
     client = FakeGitLab([approval(1, "ann.gl")], emails={1: ["ann@corp.example"]})
-    run(db, client, directory(db, {"ann@corp.example": ("ann", "editor")}), proj=project(gitlab=("pit",)))
-    assert {r.environment for r in db.query(ChangeApproval)} == {"pit"}
+    run(db, client, directory(db, {"ann@corp.example": ("ann", "editor")}), proj=project(gitlab=("staging",)))
+    assert {r.environment for r in db.query(ChangeApproval)} == {"staging"}
 
 
 def test_an_approval_from_before_diffplane_saw_the_commit_is_refused_and_audited(db):

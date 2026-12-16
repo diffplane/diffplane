@@ -1,9 +1,10 @@
 """Which kind of installation this is, and what that allows.
 
-    DIFFPLANE_ENV=PROD           production: development features are off
-    anything else, or unset      not production: development mode
+    DIFFPLANE_ENV=PRODUCTION     production: development features are off
+    anything else, or unset      not production: development mode, e.g. STAGING or DEV
 
-(PROD and PRODUCTION, in any case, both mean production.)
+(PRODUCTION in any case. The retired short spelling is refused at start, never read as
+development mode.)
 
 Production has no development features. Anywhere else:
 
@@ -12,7 +13,7 @@ Production has no development features. Anywhere else:
   REQUIRE_GOVERNANCE_SIGNATURES=true turns the check back on);
 * the published development secrets and demo passwords are allowed, with a warning.
 
-A production installation must therefore set DIFFPLANE_ENV=PROD; the Helm chart
+A production installation must therefore set DIFFPLANE_ENV=PRODUCTION; the Helm chart
 does by default.
 
 Flipping a production database into development mode for a moment, to slip an
@@ -32,7 +33,10 @@ from core import Base
 logger = logging.getLogger(__name__)
 
 PRODUCTION = "production"
-PRODUCTION_VALUES = ("prod", "production")
+PRODUCTION_VALUES = ("production",)
+# A retired spelling of production. Refused rather than read as development mode, so an
+# installation configured with it never starts without its production protections.
+RETIRED_VALUES = {"prod": "PRODUCTION"}
 
 
 class EnvironmentNotAllowed(RuntimeError):
@@ -50,7 +54,7 @@ class InstallationEnvironment(Base):
 
 
 def current() -> str:
-    """"production" for DIFFPLANE_ENV=PROD; otherwise its value, or "development"."""
+    """"production" for DIFFPLANE_ENV=PRODUCTION; otherwise its value, or "development"."""
     raw = os.getenv("DIFFPLANE_ENV", "").strip().lower()
     if raw in PRODUCTION_VALUES:
         return PRODUCTION
@@ -68,6 +72,13 @@ def dev_features() -> bool:
 
 def check_settings() -> None:
     """Refuse settings that would bring development features into production."""
+    raw = os.getenv("DIFFPLANE_ENV", "").strip().lower()
+    if raw in RETIRED_VALUES:
+        raise EnvironmentNotAllowed(
+            f"DIFFPLANE_ENV={os.getenv('DIFFPLANE_ENV', '').strip()} is no longer recognised: set "
+            f"DIFFPLANE_ENV={RETIRED_VALUES[raw]}. Refusing to start rather than run without the "
+            "production protections."
+        )
     env = current()
     flag = os.getenv("REQUIRE_GOVERNANCE_SIGNATURES", "").strip().lower()
     if env == PRODUCTION and flag in ("0", "false", "no", "off"):

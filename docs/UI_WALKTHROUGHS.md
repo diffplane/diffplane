@@ -5,7 +5,7 @@ compose stack in development mode plus two demo datacenters (see
 [the recording tools](../scripts/docs_gifs/README.md)). Every deployment shown really
 ran: Ansible through Receptor nodes onto the datacenters' hosts, OpenTofu on each
 datacenter's executor. The orange **DEVELOPMENT MODE!** bar at the top of each clip
-is that stack's warning; a production installation (`DIFFPLANE_ENV=PROD`) has none.
+is that stack's warning; a production installation (`DIFFPLANE_ENV=PRODUCTION`) has none.
 
 The demo users are `admin`, `editor` and `reviewer` (passwords `<user>pass`). Clips
 are recorded as `admin` unless noted.
@@ -277,7 +277,7 @@ The same clip as a video: [drift-check.mp4](images/videos/drift-check.mp4).
 
 The `tfstate_backend` plugin keeps Terraform state in its own database. Every version
 is chained and signed. **Verify ledger** compares the history with Diffplane's audit
-log. A version forged in the database (here in `dns-prod`) is never given to Terraform:
+log. A version forged in the database (here in `dns-production`) is never given to Terraform:
 the read is refused and audited. An admin then makes the newest good version live
 again, and the forged row stays as evidence. The stack runs with
 `REQUIRE_GOVERNANCE_SIGNATURES=true`, as production always does. Reference:

@@ -83,7 +83,7 @@ def env(monkeypatch):
     for model in (tf.TerraformExecutor, tf.TerraformExecution, Change):
         model.__table__.create(engine)
     db = sessionmaker(bind=engine)()
-    db.add(tf.TerraformExecutor(executor_id="ex1", executor_name="Ex 1", address="tf-prod.internal:9090",
+    db.add(tf.TerraformExecutor(executor_id="ex1", executor_name="Ex 1", address="tf-production.internal:9090",
                                 status="active"))
     db.add(Change(id="chg-ok", repository="r", environment="production", status="approved", payload="{}",
                   author="alice"))
@@ -166,7 +166,7 @@ def test_approved_apply_runs_on_registered_executor_with_token(env):
     assert body["execution_metadata"]["variable_names"] == ["db_password"]
     assert body["execution_metadata"]["triggered_by"] == "bob"
     call = FakeAsyncClient.calls[0]
-    assert call["url"] == "http://tf-prod.internal:9090/execute"
+    assert call["url"] == "http://tf-production.internal:9090/execute"
     assert call["headers"]["Authorization"] == "Bearer s3cret-token"
     assert call["json"]["variables"] == {"db_password": "hunter2"}
     success = [kw for kind, kw in FakeAudit.records if kind == "success"]

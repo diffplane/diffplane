@@ -174,7 +174,7 @@ def test_optional_roles(db):
 
 def test_archive_lists_signed_documents(db):
     from api.release_notes import archive
-    db.add(Change(id="chg-1", repository="infra", environment="prod", status="approved", payload="{}"))
+    db.add(Change(id="chg-1", repository="infra", environment="production", status="approved", payload="{}"))
     doc = make_doc(db)
     db.add(ReleaseNotesDocument(id="doc2", change_id="chg-1", template="sox_release_notes", content="draft",
                                 sha256=hashlib.sha256(b"draft").hexdigest(), created_by="alice"))
@@ -184,7 +184,7 @@ def test_archive_lists_signed_documents(db):
     change = SimpleNamespace(author="dev", payload={})
     sign_as(db, doc, change, {"username": "dev", "role": "editor"}, enrol(db, "dev"), "developer")
     [row] = archive(include_unsigned=False, limit=10, db=db, user=viewer)
-    assert row["id"] == "doc1" and row["environment"] == "prod" and row["repository"] == "infra"
+    assert row["id"] == "doc1" and row["environment"] == "production" and row["repository"] == "infra"
     assert row["signatures"][0]["username"] == "dev" and row["signatures"][0]["valid"] and row["all_valid"]
     assert row["required_signed"] == 1 and row["required"] == 3 and not row["complete"]
     assert {r["id"] for r in archive(include_unsigned=True, limit=10, db=db, user=viewer)} == {"doc1", "doc2"}

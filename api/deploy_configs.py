@@ -233,7 +233,7 @@ async def get_deploy_plan(
 
     The top level describes the change's own environment, as before; `targets`
     lists every deploy target in promotion order with its approval state and
-    whether the commit has passed the target before it (PIT before PROD).
+    whether the commit has passed the target before it (STAGING before PRODUCTION).
     """
     change = db.query(Change).filter(Change.id == change_id).first()
     if not change:

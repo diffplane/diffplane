@@ -61,7 +61,7 @@ Connect multiple GitLab instances (SaaS or self-hosted):
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
   -H "Content-Type: application/json" \
   -d '{
-    "connection_name": "gitlab-prod",
+    "connection_name": "gitlab-production",
     "gitlab_url": "https://gitlab.com",
     "access_token": "glpat-xxxxxxxxxxxxxxxxxxxx",
     "webhook_secret": "your-webhook-secret-here"
@@ -154,7 +154,7 @@ GitLab MR approvals count**, or
 ```bash
 curl -X PUT http://localhost:8080/api/plugins/gitlab_cicd/projects/1/release-settings \
   -H "Content-Type: application/json" -b admin.cookies \
-  -d '{"release_targets": ["pit", "production"], "gitlab_approval_targets": ["pit"]}'
+  -d '{"release_targets": ["staging", "production"], "gitlab_approval_targets": ["staging"]}'
 ```
 
 On every release sync, for each release Change, Diffplane:

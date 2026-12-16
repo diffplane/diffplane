@@ -106,7 +106,7 @@ class AnsibleSettings(BaseModel):
 
 class TaskSettings(BaseModel):
     """A Taskfile (https://taskfile.dev) task, run on a Receptor node."""
-    task: str = Field(..., description="Task to run, e.g. deploy-keycloak-prod")
+    task: str = Field(..., description="Task to run, e.g. deploy-keycloak-production")
     taskfile: str = Field("Taskfile.yml", description="Taskfile path in the repository")
     dir: str = Field(".", description="Directory to run in, inside the repository")
     vars: Dict[str, Any] = Field({}, description="Task variables, passed as NAME=value")
@@ -259,7 +259,7 @@ def _row(config) -> Tuple[str, Dict]:
 
 
 def env_key(environment: str) -> str:
-    """Environment names are case-insensitive: "PIT" and "pit" are one environment."""
+    """Environment names are case-insensitive: "STAGING" and "staging" are one environment."""
     return environment if environment == DEFAULT_ENVIRONMENT else environment.strip().lower()
 
 

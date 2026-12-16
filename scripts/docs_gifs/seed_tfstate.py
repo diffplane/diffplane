@@ -3,9 +3,9 @@
 
   python3 scripts/docs_gifs/seed_tfstate.py [BASE]
 
-* network-prod: three versions written through Terraform's http backend, as
+* network-production: three versions written through Terraform's http backend, as
   `tofu apply` writes them (LOCK, POST, UNLOCK) with a write token. It verifies.
-* dns-prod: two versions written the same way. Then, as someone with the state
+* dns-production: two versions written the same way. Then, as someone with the state
   database (not Diffplane) could, a forged third version is appended: the DNS record
   points somewhere else, its digest is recomputed, and its chain hash and signature are
   copied from the genuine head. The workspace is pointed at it, and a Terraform read is
@@ -31,7 +31,7 @@ API = f"{BASE}/api/plugins/tfstate_backend"
 HERE = os.path.dirname(os.path.abspath(__file__))
 PSQL = shlex.split(os.getenv("TFSTATE_PSQL") or
                    f"{HERE}/stack.sh exec -T tfstate-db psql -U tfstate -d tfstate -v ON_ERROR_STOP=1 -q")
-LINEAGE = {"network-prod": "5b0c7e4e-2f39-4d55-9a57-9e3f2a7c1d01", "dns-prod": "8e41d2b0-7c6a-4f0e-b2d3-61c9a0f4e702"}
+LINEAGE = {"network-production": "5b0c7e4e-2f39-4d55-9a57-9e3f2a7c1d01", "dns-production": "8e41d2b0-7c6a-4f0e-b2d3-61c9a0f4e702"}
 
 
 def resource(type_, name, attrs, provider="aws"):
@@ -56,12 +56,12 @@ def record(ip):
 ZONE = resource("aws_route53_zone", "acme", {"id": "Z123", "name": "acme.example"})
 
 HISTORY = {
-    "network-prod": [
+    "network-production": [
         [VPC, subnet(1, "eu-west-1a")],
         [VPC, subnet(1, "eu-west-1a"), subnet(2, "eu-west-1b")],
         [VPC, subnet(1, "eu-west-1a"), subnet(2, "eu-west-1b"), NAT],
     ],
-    "dns-prod": [
+    "dns-production": [
         [ZONE, record("203.0.113.10")],
         [ZONE, record("203.0.113.20")],
     ],
@@ -73,7 +73,7 @@ def main():
     r = s.post(f"{BASE}/login", data={"username": "admin", "password": "adminpass"}, allow_redirects=False)
     assert r.status_code in (200, 302, 303), f"login: {r.status_code}"
 
-    for ws, env in (("network-prod", "production"), ("dns-prod", "production")):
+    for ws, env in (("network-production", "production"), ("dns-production", "production")):
         r = s.post(f"{API}/workspaces", json={"name": ws, "environment": env,
                                               "description": "Seeded for the docs (made-up state)"})
         print(f"  workspace {ws}: {r.status_code}")
@@ -92,9 +92,9 @@ def main():
             requests.request("UNLOCK", url, json=lock, auth=auth)
         print(f"  {ws}: {len(versions)} versions written through the http backend")
 
-    forge("dns-prod", record("198.51.100.66"))
-    r = requests.get(f"{API}/tf/dns-prod", auth=auth)
-    print(f"  dns-prod forged; Terraform reading it gets {r.status_code}")
+    forge("dns-production", record("198.51.100.66"))
+    r = requests.get(f"{API}/tf/dns-production", auth=auth)
+    print(f"  dns-production forged; Terraform reading it gets {r.status_code}")
 
 
 def forge(ws, new_record):

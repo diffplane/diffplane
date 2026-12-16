@@ -256,7 +256,7 @@ audit_logger.log_success(
     action=AuditAction.NODE_UPDATE,
     actor_role="admin",
     resource_type="receptor_node",
-    resource_id="node-prod-01",
+    resource_id="node-production-01",
     details={
         "changes": {
             "status": "inactive",

@@ -61,11 +61,11 @@ def alarms(e):
     return [a for a in e.audit.events if a["action"] == "TFSTATE_INTEGRITY_FAILURE"]
 
 
-def verify(e, name="prod"):
+def verify(e, name="production"):
     return e.client.get(f"{tfb.PREFIX}/workspaces/{name}/verify").json()
 
 
-def newest(db, name="prod"):
+def newest(db, name="production"):
     return db.query(StateVersion).filter(StateVersion.workspace == name).order_by(StateVersion.id.desc()).first()
 
 
@@ -73,7 +73,7 @@ def newest(db, name="prod"):
 
 def test_everything_is_chained_signed_and_verifies(e):
     seed(e)
-    _, tx = open_tx(e, "prod", ["module.db"])
+    _, tx = open_tx(e, "production", ["module.db"])
     tx.lock()
     assert tx.push(state(tx.get().json()["serial"] + 1, NET, APP, changed(DB, id="db-2"))).status_code == 200
     tx.unlock()
@@ -108,7 +108,7 @@ def test_edited_state_is_never_served(e):
         v.state = st
     sql(e, edit)
 
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 500 and "integrity" in r.text
     assert alarms(e)
     problems = verify(e)["problems"]
@@ -127,7 +127,7 @@ def test_the_version_list_verifies_each_row(e):
                             sha256=sm.digest(st), source="terraform", summary={}, created_at=v.created_at,
                             prev_hash=v.record_hash, record_hash=v.record_hash, signature=v.signature))
     sql(e, forge)
-    rows = e.client.get(f"{tfb.PREFIX}/workspaces/prod/versions").json()
+    rows = e.client.get(f"{tfb.PREFIX}/workspaces/production/versions").json()
     assert rows[0]["ledger_problems"] and rows[0]["signed"]
     assert all(r["ledger_problems"] == [] for r in rows[1:])
     assert all(r["signatures_checked"] for r in rows)
@@ -136,7 +136,7 @@ def test_the_version_list_verifies_each_row(e):
 def test_edited_metadata_is_detected(e):
     seed(e)
     sql(e, lambda db: setattr(newest(db), "created_by", "someone-else"))
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 500
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 500
 
 
 def test_a_state_rewritten_with_a_matching_digest_still_fails(e):
@@ -149,7 +149,7 @@ def test_a_state_rewritten_with_a_matching_digest_still_fails(e):
         st["resources"][0]["instances"][0]["attributes"]["id"] = "evil"
         v.state, v.sha256 = st, sm.digest(st)
     sql(e, edit)
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 500 and "modified" in r.text
 
 
@@ -164,7 +164,7 @@ def test_a_deleted_version_breaks_the_chain(e):
         db.query(ResourceChange).filter(ResourceChange.version_id == middle.id).delete()
         db.delete(middle)
     sql(e, delete_middle)
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 500
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 500
     assert any("discontinuous" in p["problem"] for p in verify(e)["problems"])
 
 
@@ -174,9 +174,9 @@ def test_an_inserted_version_does_not_count_even_with_the_chain_key(e):
     seed(e)
     def forge(db):
         head = newest(db)
-        ws = db.get(Workspace, "prod")
+        ws = db.get(Workspace, "production")
         st = state(head.serial + 1, NET, changed(APP, id="backdoor"), DB, lineage=head.lineage)
-        v = StateVersion(workspace="prod", serial=st["serial"], lineage=head.lineage, state=st,
+        v = StateVersion(workspace="production", serial=st["serial"], lineage=head.lineage, state=st,
                          sha256=sm.digest(st), source="terraform", parent_version_id=head.id,
                          created_by="token:ci", created_at=integrity.now(), summary={})
         v.prev_hash = head.record_hash
@@ -186,7 +186,7 @@ def test_an_inserted_version_does_not_count_even_with_the_chain_key(e):
         db.flush()
         ws.current_version_id, ws.serial = v.id, v.serial
     sql(e, forge)
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 500 and "signature" in r.text
 
 
@@ -196,18 +196,18 @@ def test_pointing_the_workspace_at_an_older_version_is_refused(e):
     tf.push(state(2, NET, changed(APP, id="app-2"), DB))
     tf.unlock()
     def replay(db):
-        ws = db.get(Workspace, "prod")
+        ws = db.get(Workspace, "production")
         old = db.query(StateVersion).filter(StateVersion.serial == 1).one()
         ws.current_version_id, ws.serial = old.id, old.serial
     sql(e, replay)
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 500 and "newest version" in r.text
 
 
 def test_nothing_is_written_on_top_of_a_tampered_state(e):
     seed(e)
     sql(e, lambda db: setattr(newest(db), "created_by", "x"))
-    tf = TF(e.client, "/tf/prod", e.creds)
+    tf = TF(e.client, "/tf/production", e.creds)
     assert tf.lock().status_code == 200
     assert tf.push(state(2, NET, changed(APP, id="app-2"), DB)).status_code == 500
     db = e.Session()
@@ -229,7 +229,7 @@ def test_rollback_to_a_tampered_version_is_refused(e):
     db = e.Session()
     first = db.query(StateVersion).filter(StateVersion.serial == 1).one().id
     db.close()
-    r = e.client.post(f"{tfb.PREFIX}/workspaces/prod/rollback", json={"version_id": first})
+    r = e.client.post(f"{tfb.PREFIX}/workspaces/production/rollback", json={"version_id": first})
     assert r.status_code == 500
 
 
@@ -237,7 +237,7 @@ def test_rollback_to_a_tampered_version_is_refused(e):
 
 def test_a_scope_widened_in_the_database_does_not_work(e):
     seed(e)
-    tx, run = open_tx(e, "prod", ["module.db"])
+    tx, run = open_tx(e, "production", ["module.db"])
     sql(e, lambda db: setattr(db.get(Transaction, tx["id"]), "scope", ["*"]))
     r = run.lock()
     assert r.status_code == 500 and "transaction" in r.text
@@ -246,8 +246,8 @@ def test_a_scope_widened_in_the_database_does_not_work(e):
 
 def test_an_approval_set_in_the_database_does_not_work(e):
     seed(e)
-    e.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"protected": ["module.net"]})
-    tx, run = open_tx(e, "prod", ["module.db"])
+    e.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"protected": ["module.net"]})
+    tx, run = open_tx(e, "production", ["module.db"])
     def approve(db):
         t = db.get(Transaction, tx["id"])
         t.approved, t.scope = True, ["module.db", "module.net"]
@@ -260,7 +260,7 @@ def test_moving_a_transactions_base_back_is_refused(e):
     tf.lock()
     tf.push(state(2, NET, changed(APP, id="app-2"), DB))
     tf.unlock()
-    tx, run = open_tx(e, "prod", ["module.db"])
+    tx, run = open_tx(e, "production", ["module.db"])
     def back(db):
         first = db.query(StateVersion).filter(StateVersion.serial == 1).one()
         db.get(Transaction, tx["id"]).base_version_id = first.id
@@ -276,7 +276,7 @@ def test_a_token_inserted_in_the_database_is_refused(e):
                      created_at=integrity.now()))
     sql(e, insert)
     creds = {"username": "tfb_forged00000000", "password": secret}
-    assert TF(e.client, "/tf/prod", creds).get().status_code == 401
+    assert TF(e.client, "/tf/production", creds).get().status_code == 401
     assert "tfb_forged00000000" in e.client.get(f"{tfb.PREFIX}/verify").json()["unverified_tokens"]
 
 
@@ -286,7 +286,7 @@ def test_a_token_given_more_rights_in_the_database_is_refused(e):
         t = db.get(Token, ro["username"])
         t.permission, t.workspaces = "write", ["*"]
     sql(e, widen)
-    assert TF(e.client, "/tf/prod", ro).get().status_code == 401
+    assert TF(e.client, "/tf/production", ro).get().status_code == 401
 
 
 def test_a_revocation_cannot_be_undone_in_the_database(e):
@@ -294,12 +294,12 @@ def test_a_revocation_cannot_be_undone_in_the_database(e):
     creds = e.token()
     assert e.client.delete(f"{tfb.PREFIX}/tokens/{creds['username']}").status_code == 200
     sql(e, lambda db: setattr(db.get(Token, creds["username"]), "revoked_at", None))
-    assert TF(e.client, "/tf/prod", creds).get().status_code == 401
+    assert TF(e.client, "/tf/production", creds).get().status_code == 401
 
 
 def test_a_closed_transactions_credentials_stay_dead(e):
     seed(e)
-    tx, run = open_tx(e, "prod", ["module.db"])
+    tx, run = open_tx(e, "production", ["module.db"])
     e.client.post(f"{tfb.PREFIX}/transactions/{tx['id']}/commit")
     def reopen(db):
         db.get(Transaction, tx["id"]).status = "open"
@@ -310,22 +310,22 @@ def test_a_closed_transactions_credentials_stay_dead(e):
 
 def test_workspace_settings_changed_in_the_database_are_refused(e):
     seed(e)
-    assert e.client.patch(f"{tfb.PREFIX}/workspaces/prod",
+    assert e.client.patch(f"{tfb.PREFIX}/workspaces/production",
                           json={"protected": ["module.net"], "require_transaction": True}).status_code == 200
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 200       # signed through the API
-    sql(e, lambda db: setattr(db.get(Workspace, "prod"), "protected", []))
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 200       # signed through the API
+    sql(e, lambda db: setattr(db.get(Workspace, "production"), "protected", []))
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 500 and "protected" in r.text
-    sql(e, lambda db: setattr(db.get(Workspace, "prod"), "protected", ["module.net"]))
-    sql(e, lambda db: setattr(db.get(Workspace, "prod"), "require_transaction", False))
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 500
+    sql(e, lambda db: setattr(db.get(Workspace, "production"), "protected", ["module.net"]))
+    sql(e, lambda db: setattr(db.get(Workspace, "production"), "require_transaction", False))
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 500
 
 
 def test_a_deleted_workspace_cannot_be_revived_in_the_database(e):
     seed(e)
-    assert e.client.delete(f"{tfb.PREFIX}/workspaces/prod").status_code == 200
-    sql(e, lambda db: setattr(db.get(Workspace, "prod"), "deleted_at", None))
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 500
+    assert e.client.delete(f"{tfb.PREFIX}/workspaces/production").status_code == 200
+    sql(e, lambda db: setattr(db.get(Workspace, "production"), "deleted_at", None))
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 500
 
 
 def test_dependents_come_from_the_verified_state_not_the_index_rows(e):
@@ -333,10 +333,10 @@ def test_dependents_come_from_the_verified_state_not_the_index_rows(e):
     what widens a transaction's scope must not come from it."""
     seed(e)
     def plant(db):
-        row = db.get(ResourceInstance, ("prod", "module.db.null_resource.main"))
+        row = db.get(ResourceInstance, ("production", "module.db.null_resource.main"))
         row.dependencies = ["module.net.null_resource.vpc"]
     sql(e, plant)
-    tx, _ = open_tx(e, "prod", ["module.net"])
+    tx, _ = open_tx(e, "production", ["module.net"])
     assert "module.db.null_resource.main" not in tx["scope"]
 
 
@@ -345,16 +345,16 @@ def test_dependents_come_from_the_verified_state_not_the_index_rows(e):
 def test_a_store_that_ran_in_production_is_not_used_in_development(e, store):
     sql(e, lambda db: db.add(InstallationEnvironment(environment="production", recorded_at=integrity.now())))
     state_db._refusal = None
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 503 and "has run in production" in r.text
 
 
 def test_production_needs_postgres_with_its_protections(e, monkeypatch):
     if state_db.engine().dialect.name == "postgresql":
         pytest.skip("SQLite case")
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     state_db._refusal = None
-    r = TF(e.client, "/tf/prod", e.creds).get()
+    r = TF(e.client, "/tf/production", e.creds).get()
     assert r.status_code == 503 and "Postgres" in r.text
 
 
@@ -372,7 +372,7 @@ def test_verify_compares_with_the_audit_log(e, monkeypatch):
     audited = {**hashes, head: "f" * 64, head + 1: "e" * 64}
     monkeypatch.setattr(integrity, "_audited_versions", lambda main_db, ws: audited)
     db = e.Session()
-    report = integrity.verify_workspace(db, "prod", main_db=object())
+    report = integrity.verify_workspace(db, "production", main_db=object())
     db.close()
     problems = " ".join(p["problem"] for p in report["problems"])
     assert report["valid"] is False and "missing from the store" in problems and "rebuilt" in problems
@@ -445,21 +445,21 @@ def test_an_admin_recovers_from_a_forged_head_by_rolling_back(e):
     tf.unlock()
     def forge(db):
         head = newest(db)
-        v = StateVersion(workspace="prod", serial=3, lineage=head.lineage, state=head.state, sha256=head.sha256,
+        v = StateVersion(workspace="production", serial=3, lineage=head.lineage, state=head.state, sha256=head.sha256,
                          source="terraform", summary={}, prev_hash=head.record_hash, record_hash=head.record_hash,
                          signature=head.signature, created_at=integrity.now())
         db.add(v)
         db.flush()
-        ws = db.get(Workspace, "prod")
+        ws = db.get(Workspace, "production")
         ws.current_version_id, ws.serial = v.id, 3
     sql(e, forge)
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 500
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 500
     db = e.Session()
     good = db.query(StateVersion).filter(StateVersion.serial == 2).one().id
     db.close()
-    r = e.client.post(f"{tfb.PREFIX}/workspaces/prod/rollback", json={"version_id": good})
+    r = e.client.post(f"{tfb.PREFIX}/workspaces/production/rollback", json={"version_id": good})
     assert r.status_code == 200, r.text
-    got = TF(e.client, "/tf/prod", e.creds).get()
+    got = TF(e.client, "/tf/production", e.creds).get()
     assert got.status_code == 200 and got.json()["serial"] == 4
     # The forged row stays, and verification keeps reporting it: the record of the incident.
     problems = verify(e)["problems"]
@@ -468,13 +468,13 @@ def test_an_admin_recovers_from_a_forged_head_by_rolling_back(e):
 
 def test_an_admin_update_restores_tampered_settings_before_signing(e):
     seed(e)
-    e.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"protected": ["module.net"]})
-    sql(e, lambda db: setattr(db.get(Workspace, "prod"), "protected", []))
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 500
+    e.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"protected": ["module.net"]})
+    sql(e, lambda db: setattr(db.get(Workspace, "production"), "protected", []))
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 500
     # The admin changes something else: the protection is put back, not signed away.
-    r = e.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"description": "net"})
+    r = e.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"description": "net"})
     assert r.status_code == 200 and r.json()["protected"] == ["module.net"]
-    assert TF(e.client, "/tf/prod", e.creds).get().status_code == 200
+    assert TF(e.client, "/tf/production", e.creds).get().status_code == 200
     assert alarms(e)
 
 
@@ -491,7 +491,7 @@ def test_the_production_gate_rechecks_until_fixed(e, monkeypatch):
 
     monkeypatch.setattr(integrity, "lock_environment", lock)
     state_db._refusal = None
-    tf = TF(e.client, "/tf/prod", e.creds)
+    tf = TF(e.client, "/tf/production", e.creds)
     assert tf.get().status_code == 503
     assert tf.get().status_code in (200, 404)          # fixed: served again, no restart
     monkeypatch.setenv("TFSTATE_PROTECTION_CHECK_SECONDS", "0")

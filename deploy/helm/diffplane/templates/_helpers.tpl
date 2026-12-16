@@ -248,9 +248,9 @@ workers never need the CA key.
 {{- end }}
 {{- end }}
 
-{{/* "production" when config.DIFFPLANE_ENV is PROD (or PRODUCTION); otherwise its value, or
+{{/* "production" when config.DIFFPLANE_ENV is PRODUCTION (any case); otherwise its value, or
 "development" -- the application's own rule (core/environment.py). */}}
 {{- define "diffplane.environment" -}}
 {{- $e := .Values.config.DIFFPLANE_ENV | default "" | toString | trim | lower -}}
-{{- if has $e (list "prod" "production") }}production{{ else }}{{ $e | default "development" }}{{ end -}}
+{{- if has $e (list "production") }}production{{ else }}{{ $e | default "development" }}{{ end -}}
 {{- end }}

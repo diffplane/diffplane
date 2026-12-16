@@ -75,7 +75,7 @@ function tfbNewWorkspace() {
     document.getElementById('tfb-ws-detail').innerHTML = `
         <div class="card-header"><h2>New workspace</h2></div>
         <div class="card-body">
-            <div class="form-group"><label>Name</label><input type="text" id="tfb-nw-name" placeholder="prod-network"></div>
+            <div class="form-group"><label>Name</label><input type="text" id="tfb-nw-name" placeholder="production-network"></div>
             <div class="form-group"><label>Diffplane environment (approvals are checked for it)</label><input type="text" id="tfb-nw-env" placeholder="production"></div>
             <div class="form-group"><label>Protected address patterns, one per line (change only with an approved change; * = everything)</label><textarea id="tfb-nw-prot" rows="3"></textarea></div>
             <label class="tfb-check"><input type="checkbox" id="tfb-nw-tx"> Writes only through transactions</label>

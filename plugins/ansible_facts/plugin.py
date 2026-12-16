@@ -327,7 +327,7 @@ class AnsibleFactsPlugin(BasePlugin):
                                    source_ref: Optional[str] = None,
                                    main_db=Depends(get_db), user=Depends(require_role("editor"))):
             """The console log of `ansible-playbook --check --diff`, as the raw request
-            body: `curl --data-binary @check.log ...?environment=prod`."""
+            body: `curl --data-binary @check.log ...?environment=production`."""
             if not facts_db.configured():
                 raise HTTPException(status_code=503, detail="The facts store is not configured (FACTS_DATABASE_URL)")
             body = await request.body()

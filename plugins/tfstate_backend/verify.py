@@ -1,7 +1,7 @@
 """Verify the Terraform state ledger from outside the application.
 
     python -m plugins.tfstate_backend.verify                 # every workspace
-    python -m plugins.tfstate_backend.verify --workspace prod-net
+    python -m plugins.tfstate_backend.verify --workspace production-net
 
 Reads the store (TFSTATE_DATABASE_URL; a read-only login is enough) and, when
 DATABASE_URL is set, Diffplane's audit log, whose chain is checkpointed outside both

@@ -190,7 +190,7 @@ def live(e, workspace):
         db.close()
 
 
-def seed(e, workspace="prod", st=None):
+def seed(e, workspace="production", st=None):
     tf = TF(e.client, f"/tf/{workspace}", e.creds)
     assert tf.lock().status_code == 200
     r = tf.push(st or state(1, NET, APP, DB))
@@ -275,7 +275,7 @@ def test_redaction():
 # --- Terraform's protocol, whole state -----------------------------------------------
 
 def test_terraform_round_trip(env):
-    tf = TF(env.client, "/tf/prod", env.creds)
+    tf = TF(env.client, "/tf/production", env.creds)
     assert tf.get().status_code == 404                     # no state yet
     seed(env)
     got = tf.get()
@@ -286,7 +286,7 @@ def test_terraform_round_trip(env):
 
 
 def test_lock_conflict_returns_holders_lock_info(env):
-    a, b = TF(env.client, "/tf/prod", env.creds), TF(env.client, "/tf/prod", env.creds)
+    a, b = TF(env.client, "/tf/production", env.creds), TF(env.client, "/tf/production", env.creds)
     assert a.lock().status_code == 200
     r = b.lock()
     assert r.status_code == 423 and r.json()["ID"] == a.lock_id and r.json()["Who"] == "ci@runner"
@@ -296,11 +296,11 @@ def test_lock_conflict_returns_holders_lock_info(env):
 
 
 def test_force_unlock_sends_no_body(env):
-    a = TF(env.client, "/tf/prod", env.creds)
+    a = TF(env.client, "/tf/production", env.creds)
     a.lock()
     assert a.unlock(body={}).status_code == 200
     assert any(e["action"] == "TFSTATE_FORCE_UNLOCK" for e in env.audit.events)
-    assert TF(env.client, "/tf/prod", env.creds).lock().status_code == 200
+    assert TF(env.client, "/tf/production", env.creds).lock().status_code == 200
 
 
 def test_stale_serial_and_foreign_lineage_are_refused(env):
@@ -313,14 +313,14 @@ def test_stale_serial_and_foreign_lineage_are_refused(env):
 
 
 def test_credentials(env):
-    url = f"{tfb.PREFIX}/tf/prod"
+    url = f"{tfb.PREFIX}/tf/production"
     assert env.client.get(url).status_code == 401
     assert env.client.get(url, headers=basic({"username": "tfb_nope", "password": "x"})).status_code == 401
     seed(env)
-    reader = TF(env.client, "/tf/prod", env.token("read"))
+    reader = TF(env.client, "/tf/production", env.token("read"))
     assert reader.get().status_code == 200
     assert reader.lock().status_code == 403
-    other = TF(env.client, "/tf/prod", env.token("write", ["staging-*"]))
+    other = TF(env.client, "/tf/production", env.token("write", ["staging-*"]))
     assert other.get().status_code == 403
     assert TF(env.client, "/tf/staging-eu", env.token("write", ["staging-*"])).lock().status_code == 200
 
@@ -329,8 +329,8 @@ def test_credentials(env):
 
 def test_disjoint_transactions_run_at_once_and_merge(env):
     seed(env)
-    tx_net, net = open_tx(env, "prod", ["module.net"])
-    tx_app, app = open_tx(env, "prod", ["module.app"])
+    tx_net, net = open_tx(env, "production", ["module.net"])
+    tx_app, app = open_tx(env, "production", ["module.app"])
 
     assert net.lock().status_code == 200
     assert app.lock().status_code == 200                       # no wait: scopes do not overlap
@@ -342,7 +342,7 @@ def test_disjoint_transactions_run_at_once_and_merge(env):
     assert net.push(after_net).status_code == 200
     assert app.push(after_app).status_code == 200              # merged, not overwritten
 
-    got = {a: e["instance"]["attributes"]["id"] for a, e in sm.instances(live(env, "prod")).items()}
+    got = {a: e["instance"]["attributes"]["id"] for a, e in sm.instances(live(env, "production")).items()}
     assert got == {"module.net.null_resource.vpc": "net-2", "module.app.null_resource.web": "app-2",
                    "module.db.null_resource.main": "db-1"}
     db = env.Session()
@@ -359,30 +359,30 @@ def test_disjoint_transactions_run_at_once_and_merge(env):
 
 def test_overlapping_transactions_wait(env):
     seed(env)
-    _, a = open_tx(env, "prod", ["module.net"])
-    _, b = open_tx(env, "prod", ["module.net.null_resource.vpc"])
+    _, a = open_tx(env, "production", ["module.net"])
+    _, b = open_tx(env, "production", ["module.net.null_resource.vpc"])
     assert a.lock().status_code == 200
     r = b.lock()
     assert r.status_code == 423 and "transaction" in r.json()["Info"]
     # And a whole-state run waits for any transaction.
-    assert TF(env.client, "/tf/prod", env.creds).lock().status_code == 423
+    assert TF(env.client, "/tf/production", env.creds).lock().status_code == 423
 
 
 def test_write_outside_scope_is_refused(env):
     seed(env)
-    tx, net = open_tx(env, "prod", ["module.net"])
+    tx, net = open_tx(env, "production", ["module.net"])
     net.lock()
     r = net.push(state(2, changed(NET, id="n"), changed(DB, id="sneaky"), APP))
     assert r.status_code == 403
     assert r.json()["out_of_scope"] == ["module.db.null_resource.main"]
-    assert sm.instances(live(env, "prod"))["module.db.null_resource.main"]["instance"]["attributes"]["id"] == "db-1"
+    assert sm.instances(live(env, "production"))["module.db.null_resource.main"]["instance"]["attributes"]["id"] == "db-1"
     assert any(e["action"] == "TFSTATE_WRITE" and e.get("ok") is False for e in env.audit.events)
 
 
 def test_data_sources_are_nobodys(env):
     ami = res("aws_ami", "base", {"id": "ami-1"}, mode="data")
     seed(env, st=state(1, NET, APP, ami))
-    _, net = open_tx(env, "prod", ["module.net"])
+    _, net = open_tx(env, "production", ["module.net"])
     net.lock()
     # Terraform re-reads data sources on every run: that is not a change of scope.
     assert net.push(state(2, changed(NET, id="n"), APP, changed(ami, id="ami-2"))).status_code == 200
@@ -390,11 +390,11 @@ def test_data_sources_are_nobodys(env):
 
 def test_transaction_credentials_only_work_at_its_address(env):
     seed(env)
-    tx, _ = open_tx(env, "prod", ["module.net"])
-    whole = TF(env.client, "/tf/prod", tx["credentials"])
+    tx, _ = open_tx(env, "production", ["module.net"])
+    whole = TF(env.client, "/tf/production", tx["credentials"])
     assert whole.lock().status_code == 403
     assert env.client.post(f"{tfb.PREFIX}/transactions/{tx['id']}/commit").status_code == 200
-    _, after = None, TF(env.client, f"/tf/prod/tx/{tx['id']}", tx["credentials"])
+    _, after = None, TF(env.client, f"/tf/production/tx/{tx['id']}", tx["credentials"])
     assert after.get().status_code == 401                      # revoked on commit
 
 
@@ -402,10 +402,10 @@ def test_conflict_with_a_concurrent_write_is_detected(env, store):
     """Belt and braces: locks prevent this, but if a version touching the same
     resources appears after the transaction read the state, its write is refused."""
     seed(env)
-    tx, net = open_tx(env, "prod", ["module.net"])
+    tx, net = open_tx(env, "production", ["module.net"])
     net.lock()
     db = store()
-    ws = svc.get_workspace(db, "prod", for_update=True)
+    ws = svc.get_workspace(db, "production", for_update=True)
     cur = svc.live_state(db, ws)
     sneaky = state(cur["serial"] + 1, changed(NET, id="someone-else"), APP, DB)
     svc._store(db, ws, sneaky, serial=sneaky["serial"], source="terraform", principal_name="bob", tx=None,
@@ -421,7 +421,7 @@ def test_transaction_from_a_plan_and_plan_check(env):
     plan = {"terraform_version": "1.9.0", "resource_changes": [
         {"address": "module.app.null_resource.web", "mode": "managed", "change": {"actions": ["update"]}},
         {"address": "module.db.null_resource.main", "mode": "managed", "change": {"actions": ["no-op"]}}]}
-    tx, _ = open_tx(env, "prod", plan=plan)
+    tx, _ = open_tx(env, "production", plan=plan)
     assert tx["scope"] == ["module.app.null_resource.web"]
     wider = {"resource_changes": plan["resource_changes"] + [
         {"address": "module.net.null_resource.vpc", "mode": "managed", "change": {"actions": ["delete"]}}]}
@@ -431,13 +431,13 @@ def test_transaction_from_a_plan_and_plan_check(env):
 
 def test_expired_transaction_releases_its_lock(env, store):
     seed(env)
-    tx, a = open_tx(env, "prod", ["module.net"])
+    tx, a = open_tx(env, "production", ["module.net"])
     a.lock()
     db = store()
     db.get(Transaction, tx["id"]).expires_at = svc.now() - timedelta(seconds=1)
     db.commit()
     db.close()
-    assert TF(env.client, "/tf/prod", env.creds).lock().status_code == 200
+    assert TF(env.client, "/tf/production", env.creds).lock().status_code == 200
     db = store()
     assert db.get(Transaction, tx["id"]).status == "expired"
     db.close()
@@ -447,11 +447,11 @@ def test_expired_transaction_releases_its_lock(env, store):
 
 def test_protected_resources_need_an_approved_change(env):
     seed(env)
-    r = env.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"protected": ["module.db"], "environment": "production"})
+    r = env.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"protected": ["module.db"], "environment": "production"})
     assert r.status_code == 200
 
     # A whole-state write may not touch them...
-    tf = TF(env.client, "/tf/prod", env.creds)
+    tf = TF(env.client, "/tf/production", env.creds)
     tf.lock()
     r = tf.push(state(2, NET, APP, changed(DB, id="db-2")))
     assert r.status_code == 403 and r.json()["protected"] == ["module.db.null_resource.main"]
@@ -459,15 +459,15 @@ def test_protected_resources_need_an_approved_change(env):
     tf.unlock()
 
     # ...a transaction without an approved change may not even declare them...
-    r = env.client.post(f"{tfb.PREFIX}/transactions", json={"workspace": "prod", "scope": ["module.db"]})
+    r = env.client.post(f"{tfb.PREFIX}/transactions", json={"workspace": "production", "scope": ["module.db"]})
     assert r.status_code == 403
-    r = env.client.post(f"{tfb.PREFIX}/transactions", json={"workspace": "prod", "scope": ["module.db"],
+    r = env.client.post(f"{tfb.PREFIX}/transactions", json={"workspace": "production", "scope": ["module.db"],
                                                             "change_id": "CHG-1"})
     assert r.status_code == 403                                  # not approved
 
     # ...one of an approved change may.
     env.approvals["CHG-1"] = "production"
-    tx, db_tx = open_tx(env, "prod", ["module.db"], change_id="CHG-1")
+    tx, db_tx = open_tx(env, "production", ["module.db"], change_id="CHG-1")
     assert tx["approved"] and tx["environment"] == "production"
     db_tx.lock()
     cur = db_tx.get().json()
@@ -479,16 +479,16 @@ def test_protected_resources_need_an_approved_change(env):
 
 def test_require_transaction(env):
     seed(env)
-    env.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"require_transaction": True})
-    tf = TF(env.client, "/tf/prod", env.creds)
+    env.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"require_transaction": True})
+    tf = TF(env.client, "/tf/production", env.creds)
     tf.lock()
     assert tf.push(state(2, NET)).status_code == 403
 
 
 def test_frozen_workspace_refuses_writes(env):
     seed(env)
-    env.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"frozen": True})
-    tf = TF(env.client, "/tf/prod", env.creds)
+    env.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"frozen": True})
+    tf = TF(env.client, "/tf/production", env.creds)
     tf.lock()
     assert tf.push(state(2, NET)).status_code == 423
 
@@ -507,22 +507,22 @@ def test_versions_history_and_rollback(env):
     tf.lock()
     tf.push(state(2, NET, changed(APP, id="broken"), DB))
     tf.unlock()
-    versions = env.client.get(f"{tfb.PREFIX}/workspaces/prod/versions").json()
+    versions = env.client.get(f"{tfb.PREFIX}/workspaces/production/versions").json()
     assert [v["serial"] for v in versions] == [2, 1]
-    detail = env.client.get(f"{tfb.PREFIX}/workspaces/prod/versions/{versions[0]['id']}").json()
+    detail = env.client.get(f"{tfb.PREFIX}/workspaces/production/versions/{versions[0]['id']}").json()
     assert detail["changes"] == [{"address": "module.app.null_resource.web", "action": "update", "mode": "managed"}]
-    hist = env.client.get(f"{tfb.PREFIX}/workspaces/prod/history",
+    hist = env.client.get(f"{tfb.PREFIX}/workspaces/production/history",
                           params={"address": "module.app.null_resource.web"}).json()
     assert [h["action"] for h in hist] == ["update", "create"]
 
     # Not while something runs.
     tf.lock()
-    assert env.client.post(f"{tfb.PREFIX}/workspaces/prod/rollback",
+    assert env.client.post(f"{tfb.PREFIX}/workspaces/production/rollback",
                            json={"version_id": versions[1]["id"]}).status_code == 423
     tf.unlock()
-    r = env.client.post(f"{tfb.PREFIX}/workspaces/prod/rollback", json={"version_id": versions[1]["id"]})
+    r = env.client.post(f"{tfb.PREFIX}/workspaces/production/rollback", json={"version_id": versions[1]["id"]})
     assert r.status_code == 200 and r.json()["serial"] == 3 and r.json()["source"] == "rollback"
-    now_live = live(env, "prod")
+    now_live = live(env, "production")
     assert now_live["serial"] == 3
     assert sm.instances(now_live)["module.app.null_resource.web"]["instance"]["attributes"]["id"] == "app-1"
 
@@ -531,18 +531,18 @@ def test_resources_hide_attributes_from_viewers(env):
     secret = res("null_resource", "db", {"id": "x", "password": "hunter2"})
     secret["instances"][0]["sensitive_attributes"] = [[{"type": "get_attr", "value": "password"}]]
     seed(env, st=state(1, secret))
-    rows = env.client.get(f"{tfb.PREFIX}/workspaces/prod/resources", params={"attributes": True}).json()
+    rows = env.client.get(f"{tfb.PREFIX}/workspaces/production/resources", params={"attributes": True}).json()
     assert rows[0]["attributes"] == {"id": "x", "password": sm.REDACTED}
     env.user["role"] = "viewer"
-    assert env.client.get(f"{tfb.PREFIX}/workspaces/prod/resources", params={"attributes": True}).status_code == 403
-    assert "attributes" not in env.client.get(f"{tfb.PREFIX}/workspaces/prod/resources").json()[0]
-    assert env.client.get(f"{tfb.PREFIX}/workspaces/prod/versions/1/state").status_code == 403
+    assert env.client.get(f"{tfb.PREFIX}/workspaces/production/resources", params={"attributes": True}).status_code == 403
+    assert "attributes" not in env.client.get(f"{tfb.PREFIX}/workspaces/production/resources").json()[0]
+    assert env.client.get(f"{tfb.PREFIX}/workspaces/production/versions/1/state").status_code == 403
 
 
 def test_graph(env):
     app = res("null_resource", "web", {"id": "a"}, module="module.app", deps=["module.net.null_resource.vpc"])
     seed(env, st=state(1, NET, app))
-    g = env.client.get(f"{tfb.PREFIX}/workspaces/prod/graph").json()
+    g = env.client.get(f"{tfb.PREFIX}/workspaces/production/graph").json()
     assert g["edges"] == [{"from": "module.net.null_resource.vpc", "to": "module.app.null_resource.web"}]
 
 
@@ -550,7 +550,7 @@ def test_large_state(env):
     resources = [res("null_resource", f"r{i}", {"id": str(i), "blob": "x" * 200}, module=f"module.m{i % 40}")
                  for i in range(3000)]
     seed(env, st=state(1, *resources))
-    _, tx = open_tx(env, "prod", ["module.m7"])
+    _, tx = open_tx(env, "production", ["module.m7"])
     tx.lock()
     cur = tx.get().json()
     cur["serial"] += 1
@@ -600,18 +600,18 @@ def test_scope_takes_in_dependents(env):
     app = res("null_resource", "web", {"id": "a"}, module="module.app", deps=["module.net.null_resource.vpc"])
     edge = res("null_resource", "cdn", {"id": "c"}, deps=["module.app.null_resource.web"])
     seed(env, st=state(1, NET, app, edge, DB))
-    tx, _ = open_tx(env, "prod", ["module.net"])
+    tx, _ = open_tx(env, "production", ["module.net"])
     assert tx["dependents"] == ["module.app.null_resource.web", "null_resource.cdn"]
     assert tx["scope"] == ["module.net", "module.app.null_resource.web", "null_resource.cdn"]
-    narrow, _ = open_tx(env, "prod", ["module.db"])
+    narrow, _ = open_tx(env, "production", ["module.db"])
     assert narrow["dependents"] == []
-    only, _ = open_tx(env, "prod", ["module.net"], include_dependents=False)
+    only, _ = open_tx(env, "production", ["module.net"], include_dependents=False)
     assert only["scope"] == ["module.net"]
 
 
 def test_refusal_is_kept_on_the_transaction(env):
     seed(env)
-    tx, net = open_tx(env, "prod", ["module.net"])
+    tx, net = open_tx(env, "production", ["module.net"])
     net.lock()
     assert net.push(state(2, changed(NET, id="n"), changed(DB, id="x"), APP)).status_code == 403
     got = env.client.get(f"{tfb.PREFIX}/transactions/{tx['id']}").json()
@@ -628,8 +628,8 @@ def _deployment():
 
 def test_deploy_settings_accept_a_state_workspace():
     from services import deploy_config
-    s = deploy_config.validate("terraform", {"state": {"workspace": "prod-net", "scope": ["module.net"]}})
-    assert s["state"] == {"workspace": "prod-net", "scope": ["module.net"]}
+    s = deploy_config.validate("terraform", {"state": {"workspace": "production-net", "scope": ["module.net"]}})
+    assert s["state"] == {"workspace": "production-net", "scope": ["module.net"]}
     assert deploy_config.validate("terraform", {"state": {"workspace": "x"}})["state"]["scope"] == ["*"]
     with pytest.raises(ValueError):
         deploy_config.validate("terraform", {"state": {"workspace": "../etc"}})
@@ -647,7 +647,7 @@ def test_deployment_runs_in_an_approved_transaction(env, monkeypatch):
     import asyncio
     from services import executors
     seed(env)
-    env.client.patch(f"{tfb.PREFIX}/workspaces/prod", json={"environment": "production", "protected": ["*"]})
+    env.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"environment": "production", "protected": ["*"]})
     plugin = tfb.TerraformStateBackendPlugin()
     monkeypatch.setattr(executors, "_state_backend", lambda: plugin)
     monkeypatch.setenv("TFSTATE_EXECUTOR_URL", "http://diffplane:8080")
@@ -664,10 +664,10 @@ def test_deployment_runs_in_an_approved_transaction(env, monkeypatch):
         return executors.Outcome("succeeded", "ok", summary={"command": "apply"})
 
     monkeypatch.setattr(executors, "_run_terraform", fake_run)
-    config = {"settings": {"state": {"workspace": "prod", "scope": ["module.net"]}}}
+    config = {"settings": {"state": {"workspace": "production", "scope": ["module.net"]}}}
     out = asyncio.run(executors.run_terraform(_deployment(), config, None))
     assert out.state == "succeeded", out.error
-    assert seen["backend"]["address"].startswith("http://diffplane:8080/api/plugins/tfstate_backend/tf/prod/tx/")
+    assert seen["backend"]["address"].startswith("http://diffplane:8080/api/plugins/tfstate_backend/tf/production/tx/")
     tx = env.client.get(f"{tfb.PREFIX}/transactions/{out.summary['state_transaction']}").json()
     assert tx["status"] == "committed" and tx["approved"] and tx["change_id"] == "CHG-9"
     assert tx["versions"][0]["change_id"] == "CHG-9"
@@ -683,12 +683,12 @@ def test_a_pipeline_token_runs_a_transaction(env):
     """CI holds only a backend token: it may open, check and close transactions on
     the workspaces it covers, but never for an approved change."""
     seed(env)
-    ci = basic(env.token(workspaces=["prod*"]))
-    r = env.client.post(f"{tfb.PREFIX}/transactions", headers=ci, json={"workspace": "prod", "scope": ["module.db"]})
+    ci = basic(env.token(workspaces=["production*"]))
+    r = env.client.post(f"{tfb.PREFIX}/transactions", headers=ci, json={"workspace": "production", "scope": ["module.db"]})
     assert r.status_code == 200, r.text
     tx = r.json()
     assert tx["created_by"] == "token:ci"
-    tf = TF(env.client, f"/tf/prod/tx/{tx['id']}", tx["credentials"])
+    tf = TF(env.client, f"/tf/production/tx/{tx['id']}", tx["credentials"])
     assert tf.lock().status_code == 200
     assert tf.push(state(tf.get().json()["serial"] + 1, NET, APP, changed(DB, id="db-2"))).status_code == 200
     assert tf.unlock().status_code == 200
@@ -704,15 +704,15 @@ def test_a_pipeline_token_runs_a_transaction(env):
                            json={"workspace": "staging", "scope": ["*"]}).status_code == 403
     ro = basic(env.token(permission="read"))
     assert env.client.post(f"{tfb.PREFIX}/transactions", headers=ro,
-                           json={"workspace": "prod", "scope": ["*"]}).status_code == 403
+                           json={"workspace": "production", "scope": ["*"]}).status_code == 403
     env.approvals["CHG-1"] = None
     assert env.client.post(f"{tfb.PREFIX}/transactions", headers=ci,
-                           json={"workspace": "prod", "scope": ["*"], "change_id": "CHG-1"}).status_code == 403
+                           json={"workspace": "production", "scope": ["*"], "change_id": "CHG-1"}).status_code == 403
     assert env.client.post(f"{tfb.PREFIX}/transactions", headers=basic(tx["credentials"]),
-                           json={"workspace": "prod", "scope": ["*"]}).status_code == 401   # revoked at commit
-    other, _ = open_tx(env, "prod", ["module.app"])
+                           json={"workspace": "production", "scope": ["*"]}).status_code == 401   # revoked at commit
+    other, _ = open_tx(env, "production", ["module.app"])
     assert env.client.post(f"{tfb.PREFIX}/transactions", headers=basic(other["credentials"]),
-                           json={"workspace": "prod", "scope": ["*"]}).status_code == 403
+                           json={"workspace": "production", "scope": ["*"]}).status_code == 403
     # Someone else's transaction is closed only by its creator or an admin.
     assert env.client.post(f"{tfb.PREFIX}/transactions/{other['id']}/abort", headers=ci).status_code == 403
 
@@ -722,14 +722,14 @@ def test_a_saved_plan_stays_applicable_while_others_change_other_resources(env):
     its transaction with base_serial, is served the version its plan was made from
     (so Terraform does not call the plan stale), and its write is merged."""
     seed(env)
-    planned_at = live(env, "prod")["serial"]
+    planned_at = live(env, "production")["serial"]
 
-    _, app = open_tx(env, "prod", ["module.app"])
+    _, app = open_tx(env, "production", ["module.app"])
     app.lock()
     assert app.push(state(app.get().json()["serial"] + 1, NET, changed(APP, id="app-2"), DB)).status_code == 200
     app.unlock()
 
-    tx, db_run = open_tx(env, "prod", ["module.db"], base_serial=planned_at)
+    tx, db_run = open_tx(env, "production", ["module.db"], base_serial=planned_at)
     assert tx["pinned"] is True
     assert db_run.lock().status_code == 200
     seen = db_run.get().json()
@@ -738,19 +738,19 @@ def test_a_saved_plan_stays_applicable_while_others_change_other_resources(env):
     assert db_run.get().json()["serial"] > planned_at + 1      # after its write: the live state
     db_run.unlock()
 
-    got = {a: e["instance"]["attributes"]["id"] for a, e in sm.instances(live(env, "prod")).items()}
+    got = {a: e["instance"]["attributes"]["id"] for a, e in sm.instances(live(env, "production")).items()}
     assert got == {"module.net.null_resource.vpc": "net-1", "module.app.null_resource.web": "app-2",
                    "module.db.null_resource.main": "db-2"}
 
 
 def test_a_saved_plan_is_stale_when_its_own_resources_changed(env):
     seed(env)
-    planned_at = live(env, "prod")["serial"]
+    planned_at = live(env, "production")["serial"]
     url = f"{tfb.PREFIX}/transactions"
 
     # Pinned, but its scope changed meanwhile: refused before Terraform starts.
-    tx, run = open_tx(env, "prod", ["module.app"], base_serial=planned_at)
-    _, other = open_tx(env, "prod", ["module.app"])
+    tx, run = open_tx(env, "production", ["module.app"], base_serial=planned_at)
+    _, other = open_tx(env, "production", ["module.app"])
     assert other.lock().status_code == 200
     other.push(state(other.get().json()["serial"] + 1, NET, changed(APP, id="app-9"), DB))
     other.unlock()
@@ -760,8 +760,8 @@ def test_a_saved_plan_is_stale_when_its_own_resources_changed(env):
     assert detail["last_refusal"]["method"] == "LOCK"
 
     # ...and opening one for it now fails straight away.
-    r = env.client.post(url, json={"workspace": "prod", "scope": ["module.app"], "base_serial": planned_at})
+    r = env.client.post(url, json={"workspace": "production", "scope": ["module.app"], "base_serial": planned_at})
     assert r.status_code == 409 and "module.app.null_resource.web" in str(r.json())
     # A serial this workspace never had.
-    r = env.client.post(url, json={"workspace": "prod", "scope": ["module.db"], "base_serial": 999})
+    r = env.client.post(url, json={"workspace": "production", "scope": ["module.db"], "base_serial": 999})
     assert r.status_code == 409

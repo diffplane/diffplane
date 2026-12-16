@@ -4,7 +4,7 @@ Most changes have one target, their environment. A release Change of a repositor
 with release targets configured (GitLab project setting `release_targets`) has
 several. Each is approved separately, and a target may be linked to an earlier one
 (`after`): it then deploys a commit only once that commit deployed successfully
-(green) to the earlier target -- e.g. PIT, then PROD.
+(green) to the earlier target -- e.g. STAGING, then PRODUCTION.
 
 Configured as a list of {"environment": ..., "after": ...}; a plain list of names
 is a chain (each after the one before it).
@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 TARGET_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 MAX_TARGETS = 5
 
-LABELS = {"production": "PROD", "prod": "PROD", "pit": "PIT", "staging": "STAGING",
+LABELS = {"production": "PRODUCTION", "staging": "STAGING",
           "development": "DEV", "dev": "DEV"}
 
 
@@ -33,7 +33,7 @@ def clean_targets(targets) -> List[Dict[str, Optional[str]]]:
     an earlier target, or be empty for a target that needs no earlier deploy.
     """
     if not isinstance(targets, list) or not targets:
-        raise ValueError("release_targets must be a non-empty list, e.g. [\"pit\", \"production\"]")
+        raise ValueError("release_targets must be a non-empty list, e.g. [\"staging\", \"production\"]")
     out: List[Dict[str, Optional[str]]] = []
     for t in targets:
         if isinstance(t, dict):

@@ -107,11 +107,11 @@ These come from `BASIC_AUTH_USERS` in the compose file; the application itself h
 no built-in users. The default `AUTH_MODE` is `basic`, so the app serves its own login
 form — you are **not** redirected to Keycloak.
 
-The compose files set `DIFFPLANE_ENV=DEV`. Anything but `PROD` (or no value at all)
+The compose files set `DIFFPLANE_ENV=DEV`. Anything but `PRODUCTION` (or no value at all)
 is development mode, which lets the app start with these passwords and the fixed
 development secrets, and accept unsigned approvals and deployment orders. A
 **DEVELOPMENT MODE!** banner across the UI says so, and links to a page listing what
-is switched off. With `DIFFPLANE_ENV=PROD` the app refuses to start until each is
+is switched off. With `DIFFPLANE_ENV=PRODUCTION` the app refuses to start until each is
 replaced and never accepts anything unsigned.
 They also run the app as an unprivileged database role (`diffplane_app`) while
 migrations run as the owner, so even locally the audit log and approvals are
@@ -355,7 +355,7 @@ python scripts/hash_password.py admin 'a-long-passphrase' admin
 export BASIC_AUTH_USERS='admin:scrypt.…:admin,alice:scrypt.…:editor,bob:scrypt.…:editor'
 ```
 
-The demo passwords (`adminpass`, …) are refused at startup with `DIFFPLANE_ENV=PROD`.
+The demo passwords (`adminpass`, …) are refused at startup with `DIFFPLANE_ENV=PRODUCTION`.
 In development mode -- any other value, or none -- they are allowed, with a warning.
 
 ### Database Setup
@@ -385,7 +385,7 @@ pip install -r requirements.txt
 export MIGRATION_DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane'
 export DATABASE_URL='postgresql://diffplane_app:diffplane_app@localhost:5432/diffplane'
 export DIFFPLANE_APP_DB_PASSWORD=diffplane_app   # migrate.py creates the app role
-export DIFFPLANE_ENV=DEV   # anything but PROD: demo passwords, unsigned fixtures
+export DIFFPLANE_ENV=DEV   # anything but PRODUCTION: demo passwords, unsigned fixtures
 export BASIC_AUTH_USERS='admin:adminpass:admin'
 export SESSION_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export LEDGER_HMAC_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"

@@ -132,13 +132,13 @@ psql -U postgres -d diffplane < migrations/009_secrets_manager.sql
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "vault-prod",
+    "backend_name": "vault-production",
     "backend_type": "vault",
     "config": {
       "vault_addr": "https://vault.example.com:8200",
       "vault_token": "hvs.xxxxxxxxxxxxx",
       "mount_point": "secret",
-      "namespace": "prod"
+      "namespace": "production"
     }
   }'
 ```
@@ -149,7 +149,7 @@ curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/ba
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "aws-prod",
+    "backend_name": "aws-production",
     "backend_type": "aws",
     "config": {
       "region": "us-east-1",
@@ -165,7 +165,7 @@ curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/ba
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "azure-prod",
+    "backend_name": "azure-production",
     "backend_type": "azure",
     "config": {
       "vault_url": "https://myvault.vault.azure.net/"
@@ -179,7 +179,7 @@ curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/ba
 curl -b cookies.txt -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "gcp-prod",
+    "backend_name": "gcp-production",
     "backend_type": "gcp",
     "config": {
       "project_id": "my-project-123"
@@ -282,7 +282,7 @@ data "vault_generic_secret" "database" {
 }
 
 data "aws_secretsmanager_secret" "api_key" {
-  name = "prod/api-key"
+  name = "production/api-key"
 }
 
 resource "azurerm_key_vault_secret" "connection_string" {
@@ -564,7 +564,7 @@ ORDER BY sr.rotated_at DESC;
 ```bash
 # Cron job for monthly rotation
 0 0 1 * * curl -X POST http://diffplane/api/plugins/secrets_manager/rotate-bulk \
-  -d '{"backend_id": 1, "secret_paths": ["secret/data/prod/*"]}'
+  -d '{"backend_id": 1, "secret_paths": ["secret/data/production/*"]}'
 ```
 
 ## Integration Examples

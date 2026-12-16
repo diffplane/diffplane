@@ -2,7 +2,7 @@
 
 Every environment the database has been started in, append-only. Once it has run as
 production, the application refuses to start against it with development features
-(DIFFPLANE_ENV other than PROD).
+(DIFFPLANE_ENV other than PRODUCTION).
 
 Revision ID: 0020_installation_env
 Revises: 0019_mitigation_worst_view

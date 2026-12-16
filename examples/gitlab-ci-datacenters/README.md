@@ -71,7 +71,7 @@ Log in at http://localhost:8095 as `admin` / `adminpass`.
 
    | Field | Example |
    |---|---|
-   | Executor, Where, On | Ansible (site.yml), PROD / dc2, `receptor-dc2` |
+   | Executor, Where, On | Ansible (site.yml), PRODUCTION / dc2, `receptor-dc2` |
    | Commit | `2a35385e`: the approved commit, the only one that can run |
    | Requested by | GitLab CI, acme/payments-infra pipeline 4311, [job 18771], started by maria on `main` (the job link opens the GitLab job) |
    | Queued, Finished | when Diffplane accepted the request, and when the run ended |

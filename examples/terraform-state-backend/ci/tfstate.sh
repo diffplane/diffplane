@@ -18,7 +18,7 @@
 #
 # Environment:
 #   DIFFPLANE_URL                https://diffplane.example.com
-#   TFSTATE_WORKSPACE            the Diffplane state workspace, e.g. prod-net
+#   TFSTATE_WORKSPACE            the Diffplane state workspace, e.g. production-net
 #   TFSTATE_READ_TOKEN_ID        tfb_...  read token  (plan jobs)
 #   TFSTATE_READ_TOKEN_SECRET
 #   TFSTATE_WRITE_TOKEN_ID       tfb_...  write token (apply jobs: opens transactions)

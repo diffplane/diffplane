@@ -17,14 +17,14 @@ not declare. Protected resources change only through an approved Diffplane chang
 ```
  terraform / tofu                         Diffplane (tfstate_backend)                  tfstate-db (Postgres)
  ────────────────                         ───────────────────────────                  ─────────────────────
- LOCK   /tf/prod-net/tx/<id> ───────────► lock if no overlapping transaction holds one ─► tf_locks
- GET    /tf/prod-net/tx/<id> ───────────► the live version                           ◄── tf_state_versions
- POST   /tf/prod-net/tx/<id>?ID=… ──────► diff against what this run read:            ─► tf_state_versions (+1)
+ LOCK   /tf/production-net/tx/<id> ───────────► lock if no overlapping transaction holds one ─► tf_locks
+ GET    /tf/production-net/tx/<id> ───────────► the live version                           ◄── tf_state_versions
+ POST   /tf/production-net/tx/<id>?ID=… ──────► diff against what this run read:            ─► tf_state_versions (+1)
                                             every change inside the scope?               tf_resource_instances
                                             protected → approved change?                 tf_resource_changes
                                             others wrote meanwhile → per-resource
                                             overlap check, then merge
- UNLOCK /tf/prod-net/tx/<id> ───────────► release
+ UNLOCK /tf/production-net/tx/<id> ───────────► release
 ```
 
 It is **optional and separate**. It is not part of `terraform_executor` or
@@ -77,7 +77,7 @@ Nothing is installed next to them.
 
 Create a token under **State Backend → Tokens** (admin only), or with
 `POST /api/plugins/tfstate_backend/tokens`. A token is limited to workspace name
-patterns (`prod-*`) and is either `read` or `write`. Its id (`tfb_…`) is the
+patterns (`production-*`) and is either `read` or `write`. Its id (`tfb_…`) is the
 username and its secret the password. The secret is shown once.
 
 | token | may |
@@ -113,7 +113,7 @@ terraform {
 ```
 
 ```bash
-export TF_HTTP_ADDRESS=https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net
+export TF_HTTP_ADDRESS=https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net
 export TF_HTTP_LOCK_ADDRESS=$TF_HTTP_ADDRESS
 export TF_HTTP_UNLOCK_ADDRESS=$TF_HTTP_ADDRESS
 export TF_HTTP_USERNAME=tfb_…          # token id
@@ -127,9 +127,9 @@ workspace:
 ```hcl
 terraform {
   backend "http" {
-    address        = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
-    lock_address   = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
-    unlock_address = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
+    address        = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net"
+    lock_address   = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net"
+    unlock_address = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net"
     # username / password: never here. Use TF_HTTP_USERNAME / TF_HTTP_PASSWORD.
   }
 }
@@ -139,19 +139,19 @@ terraform {
 environment:
 
 ```hcl
-# envs/prod.http.hcl
-address        = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
-lock_address   = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
-unlock_address = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
+# envs/production.http.hcl
+address        = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net"
+lock_address   = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net"
+unlock_address = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/production-net"
 ```
 
 ```bash
-tofu init -reconfigure -backend-config=envs/prod.http.hcl
+tofu init -reconfigure -backend-config=envs/production.http.hcl
 ```
 
 Terraform's `terraform workspace` command does not apply to the http backend. One
 Diffplane workspace is one address, so use one per environment or per component
-(`prod-net`, `prod-app`, `staging-net`).
+(`production-net`, `production-app`, `staging-net`).
 
 **Optional settings** of the http backend that are useful here:
 
@@ -189,11 +189,11 @@ or through the API:
 ```bash
 # from a scope
 curl -b cookie -X POST …/api/plugins/tfstate_backend/transactions \
-     -d '{"workspace":"prod-net","scope":["module.vpc","aws_route53_record.api"]}'
+     -d '{"workspace":"production-net","scope":["module.vpc","aws_route53_record.api"]}'
 
 # or from a plan: the scope is exactly what the plan changes
 tofu plan -out plan.out && tofu show -json plan.out > plan.json
-curl … -d "{\"workspace\":\"prod-net\",\"plan\":$(cat plan.json),\"change_id\":\"CHG-42\"}"
+curl … -d "{\"workspace\":\"production-net\",\"plan\":$(cat plan.json),\"change_id\":\"CHG-42\"}"
 ```
 
 A write backend token may open, check and close transactions on the workspaces it
@@ -201,11 +201,11 @@ covers (send it as HTTP Basic, as Terraform does), which is how a pipeline does 
 Only a Diffplane user can open one for an approved change (`change_id`).
 
 The answer includes the transaction's own backend address and credentials:
-`…/tf/prod-net/tx/<id>`, plus a username and password that work only at that
+`…/tf/production-net/tx/<id>`, plus a username and password that work only at that
 address and only while the transaction is open. Run Terraform with them:
 
 ```bash
-export TF_HTTP_ADDRESS=…/tf/prod-net/tx/<id> TF_HTTP_LOCK_ADDRESS=$TF_HTTP_ADDRESS TF_HTTP_UNLOCK_ADDRESS=$TF_HTTP_ADDRESS
+export TF_HTTP_ADDRESS=…/tf/production-net/tx/<id> TF_HTTP_LOCK_ADDRESS=$TF_HTTP_ADDRESS TF_HTTP_UNLOCK_ADDRESS=$TF_HTTP_ADDRESS
 export TF_HTTP_USERNAME=… TF_HTTP_PASSWORD=…
 tofu apply -lock-timeout=10m
 curl … -X POST …/transactions/<id>/commit
@@ -277,7 +277,7 @@ change, so it may touch protected resources:
 ```json
 { "executor": "terraform",
   "settings": { "command": "apply",
-                "state": { "workspace": "prod-net", "scope": ["module.vpc"] } } }
+                "state": { "workspace": "production-net", "scope": ["module.vpc"] } } }
 ```
 
 `state` can also be set per datacenter. The executor
@@ -321,7 +321,7 @@ Workspaces can be **frozen** (nothing may write) or set to **transactions only**
 ```sql
 -- what changed module.vpc in production last week, and under which change
 SELECT address, action, serial, change_id, created_by, created_at
-FROM tfstate_changes WHERE workspace = 'prod-net' AND address LIKE 'module.vpc.%'
+FROM tfstate_changes WHERE workspace = 'production-net' AND address LIKE 'module.vpc.%'
   AND created_at > now() - interval '7 days' ORDER BY created_at;
 ```
 
@@ -336,7 +336,7 @@ Task guide, with a walkthrough of a forged version caught and recovered from:
 
 The state store uses the same protections as Diffplane's approvals, deployment
 orders and audit log ([TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md)): the
-same keys, the same `DIFFPLANE_ENV=PROD` rules. The question each answers is: *could
+same keys, the same `DIFFPLANE_ENV=PRODUCTION` rules. The question each answers is: *could
 this row have been written by someone who only has the database?*
 
 | What | How it is protected | When it does not verify |
@@ -360,7 +360,7 @@ is configured, whatever the environment.
 
 ### Production mode
 
-With `DIFFPLANE_ENV=PROD`, Diffplane uses the store only when all of these hold.
+With `DIFFPLANE_ENV=PRODUCTION`, Diffplane uses the store only when all of these hold.
 Otherwise every call answers 503 with the reason, and the health check reports it:
 
 * the store runs on Postgres;
@@ -392,7 +392,7 @@ work.
 
 ```bash
 # one workspace, or the whole store (admin)
-curl -b cookies …/api/plugins/tfstate_backend/workspaces/prod-net/verify
+curl -b cookies …/api/plugins/tfstate_backend/workspaces/production-net/verify
 curl -b cookies …/api/plugins/tfstate_backend/verify
 
 # from outside the application, e.g. a scheduled job (read-only logins are enough);

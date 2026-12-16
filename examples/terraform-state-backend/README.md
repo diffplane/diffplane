@@ -16,11 +16,11 @@ main.tf          stand-in configuration (terraform_data: no provider, no cloud a
 ## Set up
 
 1. **Diffplane.** Turn the plugin on (`TFSTATE_DATABASE_URL`, see the docs) and
-   create a workspace under **State Backend → Workspaces**, e.g. `prod-net`. To
+   create a workspace under **State Backend → Workspaces**, e.g. `production-net`. To
    bring an existing state in, run `tofu init -migrate-state` once with a write
    token, or import it there.
 2. **Tokens.** Under **State Backend → Tokens** create two tokens limited to the
-   workspace, e.g. pattern `prod-*`:
+   workspace, e.g. pattern `production-*`:
    * a `read` token, used for plans;
    * a `write` token, used to open transactions.
 3. **GitLab.** Add these under **Settings → CI/CD → Variables**:
@@ -28,7 +28,7 @@ main.tf          stand-in configuration (terraform_data: no provider, no cloud a
    | variable | value | flags |
    |---|---|---|
    | `DIFFPLANE_URL` | `https://diffplane.example.com` | |
-   | `TFSTATE_WORKSPACE` | `prod-net` | |
+   | `TFSTATE_WORKSPACE` | `production-net` | |
    | `TFSTATE_READ_TOKEN_ID` | `tfb_…` | masked |
    | `TFSTATE_READ_TOKEN_SECRET` | … | masked |
    | `TFSTATE_WRITE_TOKEN_ID` | `tfb_…` | masked, **protected** |
@@ -56,7 +56,7 @@ plan    tofu plan -lock=false -out=plan.out      (read token)
 apply   tofu init                                 (read token)
         tfstate.sh open plan.json plan.out        (write token)
           → POST /transactions {scope: what the plan changes, base_serial: the plan's state}
-          → .tfstate-tx.env: TF_HTTP_ADDRESS=…/tf/prod-net/tx/<id>, its own credentials
+          → .tfstate-tx.env: TF_HTTP_ADDRESS=…/tf/production-net/tx/<id>, its own credentials
         tofu apply plan.out                       (transaction credentials)
 after   tfstate.sh close                          commit if the job succeeded, else abort
 ```
@@ -64,7 +64,7 @@ after   tfstate.sh close                          commit if the job succeeded, e
 The job log shows the transaction:
 
 ```
-tfstate: transaction 2d3d8543-… on prod-net, expires … (pinned to the plan's state)
+tfstate: transaction 2d3d8543-… on production-net, expires … (pinned to the plan's state)
   scope:      1 address(es)
     terraform_data.app
 …

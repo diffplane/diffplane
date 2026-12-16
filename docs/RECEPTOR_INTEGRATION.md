@@ -293,7 +293,7 @@ Create `/etc/receptor/receptor.conf`:
 ```yaml
 ---
 - node:
-    id: receptor-node-dc1-prod
+    id: receptor-node-dc1-production
 
 - log-level:
     level: info
@@ -409,10 +409,10 @@ curl -X POST http://diffplane.example.com/api/plugins/ansible_receptor/nodes \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -d '{
-    "node_id": "receptor-node-dc1-prod",
+    "node_id": "receptor-node-dc1-production",
     "node_name": "Production DC1 Node",
     "datacenter": "dc1-production",
-    "address": "receptor-prod-01.dc1.example.com:8888",
+    "address": "receptor-production-01.dc1.example.com:8888",
     "status": "active",
     "capabilities": ["ansible-playbook", "ansible-runner"],
     "node_metadata": {
@@ -715,7 +715,7 @@ python check_receptor_health.py
 ### 1. Use Descriptive Node IDs
 
 ```
-✅ Good: receptor-node-dc1-prod-01, receptor-k8s-staging-02
+✅ Good: receptor-node-dc1-production-01, receptor-k8s-staging-02
 ❌ Bad: node1, receptor-1
 ```
 
@@ -725,8 +725,8 @@ Group nodes logically by datacenter/region for easier management:
 
 ```
 dc1-production:
-  - receptor-node-dc1-prod-01
-  - receptor-node-dc1-prod-02
+  - receptor-node-dc1-production-01
+  - receptor-node-dc1-production-02
 
 dc2-staging:
   - receptor-node-dc2-staging-01

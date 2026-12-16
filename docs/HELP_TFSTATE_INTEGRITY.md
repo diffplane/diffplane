@@ -1,6 +1,6 @@
 # Help: Keeping Terraform state tamper-proof
 
-![network-prod verifies; dns-prod has a forged version appended in the database: it does not verify, Terraform's read is refused and audited, an admin rolls back and verification keeps reporting the forged row](images/gifs/tfstate-ledger.gif)
+![network-production verifies; dns-production has a forged version appended in the database: it does not verify, Terraform's read is refused and audited, an admin rolls back and verification keeps reporting the forged row](images/gifs/tfstate-ledger.gif)
 
 The same clip as a video: [tfstate-ledger.mp4](images/videos/tfstate-ledger.mp4).
 
@@ -44,7 +44,7 @@ your role, the server does the checking, on every Terraform read and write.
 response, and the audit log, say why, for example:
 
 ```
-State store integrity check failed: version 6 (serial 3) of 'dns-prod': its signature does not verify ...
+State store integrity check failed: version 6 (serial 3) of 'dns-production': its signature does not verify ...
 ```
 
 Nothing that fails can be applied over, merged into or rolled back to. Then:
@@ -87,7 +87,7 @@ store (`GET /api/plugins/tfstate_backend/verify`).
 
 ## Production mode
 
-With `DIFFPLANE_ENV=PROD`, Diffplane uses the state store only if:
+With `DIFFPLANE_ENV=PRODUCTION`, Diffplane uses the state store only if:
 * it runs on Postgres;
 * Diffplane's login is neither a superuser nor the owner of the history tables;
 * the append-only triggers are enabled;

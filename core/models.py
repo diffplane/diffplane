@@ -80,7 +80,7 @@ class ChangeApproval(Base):
     # approving one commit is not approving whatever the branch holds later.
     commit_sha = Column(String, nullable=True)
     # The target the decision is for (services.targets): a release Change deploying
-    # to PIT and PROD is approved for each separately. For a single-target change,
+    # to STAGING and PRODUCTION is approved for each separately. For a single-target change,
     # its environment.
     environment = Column(String, nullable=False)
     comment = Column(Text, nullable=True)

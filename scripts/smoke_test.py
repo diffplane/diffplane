@@ -345,11 +345,11 @@ def test_repository_deploy_settings():
 
 
 def test_release_targets():
-    """A release Change deploying to PIT and PROD: approved per target, PROD only
-    after the same commit deployed to PIT. Nothing runs: the PIT deployment is
-    recorded directly, and the PROD request stops after the gates (the test
+    """A release Change deploying to STAGING and PRODUCTION: approved per target, PRODUCTION only
+    after the same commit deployed to STAGING. Nothing runs: the STAGING deployment is
+    recorded directly, and the PRODUCTION request stops after the gates (the test
     repository has no deploy settings)."""
-    print("\n1️⃣2️⃣ Testing release targets (PIT, then PROD)...")
+    print("\n1️⃣2️⃣ Testing release targets (STAGING, then PRODUCTION)...")
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from datetime import datetime
     from core.db import SessionLocal
@@ -375,51 +375,51 @@ def test_release_targets():
         projects = session.get(f"{BASE_URL}/api/plugins/gitlab_cicd/projects").json()
         if projects:
             settings_url = f"{BASE_URL}/api/plugins/gitlab_cicd/projects/{projects[0]['id']}/release-settings"
-            r = editor.put(settings_url, json={"release_targets": ["pit", "production"]})
+            r = editor.put(settings_url, json={"release_targets": ["staging", "production"]})
             print_result("Editors cannot set release targets", r.status_code == 403, f"HTTP {r.status_code}")
-            r = session.put(settings_url, json={"release_targets": ["pit", "PIT"]})
+            r = session.put(settings_url, json={"release_targets": ["staging", "STAGING"]})
             print_result("Invalid release targets are refused", r.status_code == 400, f"HTTP {r.status_code}")
 
         editor.post(f"{BASE_URL}/api/changes", json={
             "id": change_id, "repository": f"https://gitlab.example/smoke/targets-{change_id}",
             "environment": "production", "status": "pending_review",
             "payload": {"title": "smoke targets", "platform": "gitlab", "project_id": 999999,
-                        "head_sha": sha, "targets": ["pit", "production"]}})
+                        "head_sha": sha, "targets": ["staging", "production"]}})
 
         r = decide(session, "approve")
         print_result("A decision must name its target", r.status_code == 400, f"HTTP {r.status_code}: {r.text[:120]}")
 
-        decide(session, "approve", "pit")
-        r = decide(reviewer, "approve", "pit")
-        pit, prod = plan_target("pit"), plan_target("production")
+        decide(session, "approve", "staging")
+        r = decide(reviewer, "approve", "staging")
+        staging, production = plan_target("staging"), plan_target("production")
         status = session.get(url).json()["status"]
-        print_result("Two approvals approve PIT only",
-                     r.status_code == 200 and pit["approved"] and not prod["approved"] and status == "pending_review",
-                     f"HTTP {r.status_code}, pit={pit['approved']}, prod={prod['approved']}, status={status}")
+        print_result("Two approvals approve STAGING only",
+                     r.status_code == 200 and staging["approved"] and not production["approved"] and status == "pending_review",
+                     f"HTTP {r.status_code}, staging={staging['approved']}, production={production['approved']}, status={status}")
 
         r = session.post(f"{url}/deploy", json={"environment": "production"})
-        print_result("PROD is refused without its own approvals",
-                     r.status_code == 400 and "PROD" in r.text, f"HTTP {r.status_code}: {r.text[:120]}")
+        print_result("PRODUCTION is refused without its own approvals",
+                     r.status_code == 400 and "PRODUCTION" in r.text, f"HTTP {r.status_code}: {r.text[:120]}")
         r = session.post(f"{url}/deploy", json={"environment": "staging"})
         print_result("A non-target environment is refused", r.status_code == 400, f"HTTP {r.status_code}")
 
-        # No security result for the commit: PROD needs a third approver.
+        # No security result for the commit: PRODUCTION needs a third approver.
         decide(session, "approve", "production")
         decide(reviewer, "approve", "production")
-        print_result("Two approvals do not approve an unscanned PROD target",
+        print_result("Two approvals do not approve an unscanned PRODUCTION target",
                      not plan_target("production")["approved"], str(plan_target("production"))[:160])
         decide(approver, "approve", "production")
         status = session.get(url).json()["status"]
         r = session.post(f"{url}/deploy", json={"environment": "production"})
-        print_result("PROD waits for the commit to deploy to PIT",
-                     status == "approved" and r.status_code == 409 and "PIT" in r.text
+        print_result("PRODUCTION waits for the commit to deploy to STAGING",
+                     status == "approved" and r.status_code == 409 and "STAGING" in r.text
                      and plan_target("production")["promotion_ok"] is False,
                      f"status={status}, HTTP {r.status_code}: {r.text[:160]}")
 
         db = SessionLocal()
         try:
-            db.add(Deployment(deployment_id=f"dep-smoke-pit-{int(time.time())}", change_id=change_id,
-                              environment="pit", status="succeeded", commit_sha=sha, triggered_by="smoke",
+            db.add(Deployment(deployment_id=f"dep-smoke-staging-{int(time.time())}", change_id=change_id,
+                              environment="staging", status="succeeded", commit_sha=sha, triggered_by="smoke",
                               completed_at=datetime.utcnow()))
             db.commit()
         finally:
@@ -427,17 +427,17 @@ def test_release_targets():
         r = session.post(f"{url}/deploy", json={"environment": "production"})
         # Past every gate: what stops it now is that the change declares nothing to
         # run (or the production deployment window, depending on the time of day).
-        print_result("After PIT succeeded, PROD passes the approval and promotion gates",
+        print_result("After STAGING succeeded, PRODUCTION passes the approval and promotion gates",
                      plan_target("production")["promotion_ok"] is True and r.status_code == 400
                      and ("must declare what it runs" in r.text or "window" in r.text.lower()),
                      f"HTTP {r.status_code}: {r.text[:160]}")
 
         r = decide(reviewer, "reject", "production")
-        prod = plan_target("production")
+        production = plan_target("production")
         status = session.get(url).json()["status"]
-        print_result("Rejecting PROD rejects the release, PIT stays approved",
-                     r.status_code == 200 and status == "rejected" and not prod["approved"]
-                     and plan_target("pit")["approved"],
+        print_result("Rejecting PRODUCTION rejects the release, STAGING stays approved",
+                     r.status_code == 200 and status == "rejected" and not production["approved"]
+                     and plan_target("staging")["approved"],
                      f"HTTP {r.status_code}, status={status}")
 
         # Links are configurable: a target linked to nothing does not wait.
@@ -446,15 +446,15 @@ def test_release_targets():
             "id": free_id, "repository": f"https://gitlab.example/smoke/targets-{free_id}",
             "environment": "production", "status": "pending_review",
             "payload": {"title": "smoke targets (unlinked)", "platform": "gitlab", "project_id": 999999,
-                        "head_sha": sha, "targets": ["pit", "production"],
-                        "target_after": {"pit": None, "production": None}}})
+                        "head_sha": sha, "targets": ["staging", "production"],
+                        "target_after": {"staging": None, "production": None}}})
         free = f"{BASE_URL}/api/changes/{free_id}"
         for who in (session, reviewer, approver):
             who.post(f"{free}/approve", json={"commit_sha": sha, "environment": "production"})
         r = session.post(f"{free}/deploy", json={"environment": "production"})
-        prod = next(t for t in session.get(f"{free}/deploy-plan").json()["targets"] if t["environment"] == "production")
+        production = next(t for t in session.get(f"{free}/deploy-plan").json()["targets"] if t["environment"] == "production")
         print_result("An unlinked target deploys without waiting for another",
-                     prod["requires"] is None and prod["promotion_ok"] and r.status_code == 400
+                     production["requires"] is None and production["promotion_ok"] and r.status_code == 400
                      and ("must declare what it runs" in r.text or "window" in r.text.lower()),
                      f"HTTP {r.status_code}: {r.text[:160]}")
     except Exception as e:

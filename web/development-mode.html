@@ -25,7 +25,7 @@
 <main class="devmode">
     <p><a href="/">&larr; Back to Diffplane</a></p>
     <h1>DEVELOPMENT MODE!</h1>
-    <p>This installation is not running with <code>DIFFPLANE_ENV=PROD</code>. Any other
+    <p>This installation is not running with <code>DIFFPLANE_ENV=PRODUCTION</code>. Any other
        value, or no value at all, is development mode. Some tamper protections are
        switched off so that local stacks and automated tests can work with fixture data
        written straight into the database.</p>
@@ -38,7 +38,7 @@
     <h2>Not active in development mode</h2>
     <table>
         <thead>
-        <tr><th>Protection</th><th>In PROD</th><th>In development mode</th></tr>
+        <tr><th>Protection</th><th>In PRODUCTION</th><th>In development mode</th></tr>
         </thead>
         <tbody>
         <tr>
@@ -104,10 +104,10 @@
     </ul>
 
     <h2>Switching to production</h2>
-    <p>Set <code>DIFFPLANE_ENV=PROD</code> (the Helm chart does this by default), replace
+    <p>Set <code>DIFFPLANE_ENV=PRODUCTION</code> (the Helm chart does this by default), replace
        every development secret and demo password, and configure a governance signing
        key. Records stored unsigned in development mode stop counting and stop running.</p>
-    <p>Once a database has run with <code>PROD</code>, the application refuses to start
+    <p>Once a database has run with <code>PRODUCTION</code>, the application refuses to start
        against it in development mode, so production data can never be switched back to
        accept unsigned approvals or deployments.</p>
 </main>

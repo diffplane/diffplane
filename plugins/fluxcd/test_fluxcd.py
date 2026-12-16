@@ -93,14 +93,14 @@ class TestFluxCDPlugin(unittest.TestCase):
         
         # 2. Add Connection
         payload = {
-            "connection_name": "flux-prod",
-            "cluster_name": "gke-prod-cluster",
+            "connection_name": "flux-production",
+            "cluster_name": "gke-production-cluster",
             "api_url": "https://gke.example.com",
             "is_active": True
         }
         res = self.client.post("/api/plugins/fluxcd/connections", json=payload, cookies=self.cookies)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()["connection_name"], "flux-prod")
+        self.assertEqual(res.json()["connection_name"], "flux-production")
         
         # 3. List Connections
         res = self.client.get("/api/plugins/fluxcd/connections", cookies=self.cookies)
@@ -109,7 +109,7 @@ class TestFluxCDPlugin(unittest.TestCase):
         
         # 4. Ingest Alert via Webhook
         webhook_payload = {
-            "cluster": "flux-prod",
+            "cluster": "flux-production",
             "involvedObject": {
                 "kind": "Kustomization",
                 "name": "backend-sync",
