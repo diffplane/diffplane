@@ -193,11 +193,42 @@ def acquire_lock(db: Session, ws: Workspace, info: Dict[str, Any], *, holder: st
         if other is not None and sm.scopes_overlap(tx.scope, other.scope):
             raise BackendError(423, "locked", _lock_body(lock))
 
+    if tx is not None and serves_base(tx):
+        # A saved plan made from an older version: refuse before Terraform changes
+        # anything if what this transaction may change has changed since.
+        conflicts = changed_since(db, ws.name, tx.base_version_id, tx.scope, tx.id)
+        if conflicts:
+            raise BackendError(409, "Changed since the plan was made: " + ", ".join(conflicts[:20])
+                                    + ". Plan again.", {"conflicts": conflicts})
     db.add(Lock(id=lock_id, workspace=ws.name, tx_id=tx.id if tx else None, info=info, holder=holder))
-    if tx is not None:
+    if tx is not None and not serves_base(tx):
         # What this run of Terraform is about to read: its writes are compared with it.
         tx.base_version_id = ws.current_version_id
     return {"ID": lock_id}
+
+
+def serves_base(tx: Transaction) -> bool:
+    """A pinned transaction that has not written yet: Terraform reads its base version."""
+    return bool(tx.pinned) and tx.last_client_serial is None
+
+
+def tx_read_state(db: Session, ws: Workspace, tx: Transaction) -> Optional[Dict[str, Any]]:
+    """What Terraform reads at a transaction's address."""
+    if serves_base(tx) and tx.base_version_id is not None:
+        return version_state(db, tx.base_version_id)
+    return live_state(db, ws)
+
+
+def changed_since(db: Session, workspace: str, version_id: Optional[int], scope: List[str],
+                  tx_id: Optional[str] = None) -> List[str]:
+    """Managed instances in `scope` that versions after `version_id` changed,
+    leaving out what transaction `tx_id` wrote itself."""
+    q = db.query(ResourceChange).filter(ResourceChange.workspace == workspace,
+                                        ResourceChange.version_id > (version_id or 0),
+                                        ResourceChange.mode != "data")
+    if tx_id:
+        q = q.filter((ResourceChange.tx_id.is_(None)) | (ResourceChange.tx_id != tx_id))
+    return sorted({c.address for c in q if sm.in_scope(scope, c.address)})
 
 
 def release_lock(db: Session, ws: Workspace, lock_id: str, *, tx: Optional[Transaction] = None) -> int:
@@ -452,13 +483,27 @@ def dependents_of(db: Session, ws: Workspace, scope: List[str]) -> List[str]:
 def begin_transaction(db: Session, ws: Workspace, *, scope: List[str], by: str, change_id: Optional[str],
                       environment: Optional[str], approved: bool, ttl_seconds: Optional[int],
                       note: Optional[str], plan_summary: Optional[Dict[str, Any]] = None,
-                      include_dependents: bool = True) -> Dict[str, Any]:
+                      include_dependents: bool = True, base_serial: Optional[int] = None) -> Dict[str, Any]:
     if ws.frozen:
         raise BackendError(423, f"Workspace {ws.name!r} is frozen")
     if not scope:
         raise BackendError(400, "A transaction needs a scope: the resource addresses it may change")
     dependents = dependents_of(db, ws, scope) if include_dependents and "*" not in scope else []
     scope = scope + dependents
+    base_version_id = ws.current_version_id
+    if base_serial is not None:
+        # The plan was made from this version: serve it, so the saved plan is not
+        # stale merely because others changed other resources since.
+        base = db.query(StateVersion).filter(StateVersion.workspace == ws.name,
+                                             StateVersion.serial == base_serial).first()
+        if base is None or base.lineage != ws.lineage:
+            raise BackendError(409, f"Workspace {ws.name!r} has no version with serial {base_serial}: "
+                                    "the plan was not made from this state. Plan again.")
+        conflicts = changed_since(db, ws.name, base.id, scope)
+        if conflicts:
+            raise BackendError(409, "Changed since the plan was made: " + ", ".join(conflicts[:20])
+                                    + ". Plan again.", {"conflicts": conflicts})
+        base_version_id = base.id
     hits = [p for p in scope for q in (ws.protected or []) if sm.patterns_overlap(p, q)]
     if hits and not approved:
         raise BackendError(403, f"The scope reaches protected resources ({', '.join(ws.protected)}): "
@@ -466,8 +511,9 @@ def begin_transaction(db: Session, ws: Workspace, *, scope: List[str], by: str, 
                            {"protected": ws.protected, "scope": scope})
     ttl = max(60, min(int(ttl_seconds or DEFAULT_TX_TTL), MAX_TX_TTL))
     tx = Transaction(id=str(uuid.uuid4()), workspace=ws.name, status="open", scope=scope,
-                     base_version_id=ws.current_version_id, change_id=change_id, environment=environment,
-                     approved=approved, note=note, plan_summary=plan_summary, dependents=dependents, created_by=by,
+                     base_version_id=base_version_id, pinned=base_serial is not None, change_id=change_id,
+                     environment=environment, approved=approved, note=note, plan_summary=plan_summary,
+                     dependents=dependents, created_by=by,
                      expires_at=now() + timedelta(seconds=ttl))
     db.add(tx)
     db.flush()

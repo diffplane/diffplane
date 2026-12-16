@@ -19,7 +19,8 @@ Routes, under /api/plugins/tfstate_backend:
 
   Diffplane users
     /workspaces...   workspaces, versions, resources, history, graph, locks, rollback
-    /transactions... open (from a scope or a plan), check a plan, commit, abort
+    /transactions... open (from a scope or a plan), check a plan, commit, abort;
+                     a write backend token may do this too, for its own workspaces (CI)
     /tokens...       credentials for Terraform
 """
 
@@ -38,7 +39,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, text
 
 from core import get_db, require_role
-from core.security import ROLE_LEVELS
+from core.security import ROLE_LEVELS, get_current_user_from_cookie
 from plugins.base import BasePlugin
 
 from . import db as state_db
@@ -106,6 +107,42 @@ def _authorize(principal: svc.Principal, workspace: str, *, write: bool, tx_id: 
                                                     f"(/tf/{workspace}/tx/{principal.tx_id})")
 
 
+def transaction_actor(required_role: str):
+    """Who may open, check and close transactions: a Diffplane user with the role,
+    or, for pipelines, a backend token (HTTP Basic, tfb_...) that may write. A
+    token acts only on the workspaces it covers and never for an approved change:
+    a transaction is a narrower use of what the token can already do."""
+    def dependency(request: Request, db=Depends(state_db.get_state_db),
+                   user=Depends(get_current_user_from_cookie)) -> Dict[str, Any]:
+        scheme, _, value = (request.headers.get("Authorization") or "").partition(" ")
+        if scheme.lower() == "basic" and value:
+            try:
+                username = base64.b64decode(value.strip()).decode().partition(":")[0]
+            except Exception:
+                username = ""
+            if username.startswith(svc.TOKEN_PREFIX):
+                principal = backend_principal(request, db)
+                if principal.tx_id:
+                    raise HTTPException(status_code=403, detail="A transaction's own credentials only work at its "
+                                                                "backend address; use a backend token")
+                if not principal.can_write():
+                    raise HTTPException(status_code=403, detail="Transactions need a write token")
+                return {"username": principal.name, "role": "editor", "token": principal}
+        if not user:
+            raise HTTPException(status_code=401, detail="Authentication required",
+                                headers={"WWW-Authenticate": "Bearer, Cookie, Basic"})
+        if ROLE_LEVELS.get(user.get("role", "viewer"), 0) < ROLE_LEVELS[required_role]:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+    return dependency
+
+
+def token_covers(user: Dict[str, Any], workspace: str) -> None:
+    token = user.get("token")
+    if token is not None and not token.covers(workspace):
+        raise HTTPException(status_code=403, detail=f"This token does not cover workspace {workspace!r}")
+
+
 def _error(e: svc.BackendError) -> Response:
     if e.status == 423 and e.body:
         # Terraform reads the holder's LockInfo from a 423 and prints it.
@@ -152,6 +189,10 @@ class TransactionIn(BaseModel):
     note: Optional[str] = None
     include_dependents: bool = Field(True, description="Add the resources that depend on the scope "
                                                        "(Terraform changes them when it replaces what they use)")
+    base_serial: Optional[int] = Field(None, description="The state serial a saved plan was made from: the "
+                                                         "transaction serves that version to Terraform until its "
+                                                         "first write, so the plan is stale only if something in "
+                                                         "the scope changed since")
 
 
 class PlanCheckIn(BaseModel):
@@ -203,7 +244,7 @@ def _version_view(v: StateVersion) -> Dict[str, Any]:
 def _tx_view(tx: Transaction) -> Dict[str, Any]:
     return {"id": tx.id, "workspace": tx.workspace, "status": tx.status, "scope": tx.scope,
             "base_version_id": tx.base_version_id, "change_id": tx.change_id, "environment": tx.environment,
-            "approved": tx.approved, "note": tx.note, "plan_summary": tx.plan_summary,
+            "approved": tx.approved, "pinned": bool(tx.pinned), "note": tx.note, "plan_summary": tx.plan_summary,
             "dependents": tx.dependents or [], "last_refusal": tx.last_refusal,
             "created_by": tx.created_by, "created_at": tx.created_at, "expires_at": tx.expires_at,
             "closed_at": tx.closed_at, "closed_by": tx.closed_by}
@@ -389,9 +430,8 @@ class TerraformStateBackendPlugin(BasePlugin):
                     ws = svc.get_workspace(db, workspace)
                     if ws is None or ws.current_version_id is None:
                         return Response(status_code=404)  # Terraform: no state yet
-                    if tx_id:
-                        svc.open_transaction_for(db, ws, tx_id)
-                    state = svc.live_state(db, ws)
+                    tx = svc.open_transaction_for(db, ws, tx_id) if tx_id else None
+                    state = svc.tx_read_state(db, ws, tx) if tx else svc.live_state(db, ws)
                     db.commit()
                     return Response(content=json.dumps(state), media_type="application/json")
 
@@ -706,7 +746,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.post("/transactions")
         async def open_transaction(body: TransactionIn, request: Request, db=Depends(get_state_db),
-                                   main_db=Depends(get_db), user=Depends(require_role("editor"))):
+                                   main_db=Depends(get_db), user=Depends(transaction_actor("editor"))):
             """Declare work on a workspace: the addresses it may change (`scope`, or
             taken from a JSON plan), optionally the approved change it belongs to.
             Returns its own backend address and credentials, valid until it is
@@ -723,6 +763,10 @@ class TerraformStateBackendPlugin(BasePlugin):
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e))
 
+            token_covers(user, body.workspace)
+            if body.change_id and user.get("token") is not None:
+                raise HTTPException(status_code=403, detail="A transaction for an approved change must be opened by "
+                                                            "a Diffplane user, not a backend token")
             ws = svc.get_workspace(db, body.workspace, for_update=True)
             if ws is None:
                 raise HTTPException(status_code=404, detail="Workspace not found")
@@ -736,7 +780,8 @@ class TerraformStateBackendPlugin(BasePlugin):
                 result = svc.begin_transaction(db, ws, scope=scope, by=user.get("username"), change_id=change_id,
                                                environment=env, approved=approved, ttl_seconds=body.ttl_seconds,
                                                note=body.note, plan_summary=plan_summary,
-                                               include_dependents=body.include_dependents)
+                                               include_dependents=body.include_dependents,
+                                               base_serial=body.base_serial)
                 db.commit()
             except svc.BackendError as e:
                 db.rollback()
@@ -760,8 +805,9 @@ class TerraformStateBackendPlugin(BasePlugin):
             return [_tx_view(t) for t in q.order_by(Transaction.created_at.desc()).limit(max(1, min(limit, 500)))]
 
         @router.get("/transactions/{tx_id}")
-        async def get_transaction(tx_id: str, db=Depends(get_state_db), user=Depends(require_role("viewer"))):
+        async def get_transaction(tx_id: str, db=Depends(get_state_db), user=Depends(transaction_actor("viewer"))):
             tx = need_tx(db, tx_id)
+            token_covers(user, tx.workspace)
             versions = db.query(StateVersion).filter(StateVersion.tx_id == tx_id).order_by(StateVersion.id).all()
             changed = db.query(ResourceChange).filter(ResourceChange.tx_id == tx_id).order_by(ResourceChange.id).all()
             return {**_tx_view(tx), "versions": [_version_view(v) for v in versions],
@@ -770,10 +816,11 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.post("/transactions/{tx_id}/check")
         async def check_plan(tx_id: str, body: PlanCheckIn, db=Depends(get_state_db),
-                             user=Depends(require_role("viewer"))):
+                             user=Depends(transaction_actor("viewer"))):
             """Before applying: would this plan stay inside the transaction, reach
             protected resources, or touch what another open transaction declared?"""
             tx = need_tx(db, tx_id)
+            token_covers(user, tx.workspace)
             ws = svc.get_workspace(db, tx.workspace)
             try:
                 planned = sm.scope_from_plan(body.plan)
@@ -792,6 +839,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         async def close(tx_id: str, status: str, db, user):
             tx = need_tx(db, tx_id)
+            token_covers(user, tx.workspace)
             if tx.created_by != user.get("username") and user.get("role") != "admin":
                 raise HTTPException(status_code=403, detail="Only its creator or an admin closes a transaction")
             try:
@@ -805,13 +853,13 @@ class TerraformStateBackendPlugin(BasePlugin):
             return _tx_view(tx)
 
         @router.post("/transactions/{tx_id}/commit")
-        async def commit(tx_id: str, db=Depends(get_state_db), user=Depends(require_role("editor"))):
+        async def commit(tx_id: str, db=Depends(get_state_db), user=Depends(transaction_actor("editor"))):
             """End the transaction: its lock and credentials go. What it wrote is
             already live (Terraform's writes are applied as they arrive)."""
             return await close(tx_id, "committed", db, user)
 
         @router.post("/transactions/{tx_id}/abort")
-        async def abort(tx_id: str, db=Depends(get_state_db), user=Depends(require_role("editor"))):
+        async def abort(tx_id: str, db=Depends(get_state_db), user=Depends(transaction_actor("editor"))):
             """End it without completing. State already written stays: it records
             infrastructure that exists. Use rollback to restore an earlier version."""
             return await close(tx_id, "aborted", db, user)

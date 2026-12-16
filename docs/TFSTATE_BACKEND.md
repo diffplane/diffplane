@@ -57,11 +57,62 @@ apart, a dump of Diffplane's database never contains it, and the people who can 
 one need not be able to read the other. It also gets its own backups, retention and
 access rules. Machines write to it on every apply.
 
-## Pointing Terraform at it
+## Configuring Terraform
+
+Terraform and OpenTofu talk to Diffplane with their built-in
+[`http` backend](https://opentofu.org/docs/language/settings/backends/http/).
+Nothing is installed next to them.
+
+### Credentials
 
 Create a token under **State Backend → Tokens** (admin only), or with
 `POST /api/plugins/tfstate_backend/tokens`. A token is limited to workspace name
-patterns and is either `read` or `write`.
+patterns (`prod-*`) and is either `read` or `write`. Its id (`tfb_…`) is the
+username and its secret the password. The secret is shown once.
+
+| token | may |
+|---|---|
+| `read` | read the state (`plan -lock=false`, `state pull`, `output`) |
+| `write` | also lock and write it, and open, check and close transactions on its workspaces |
+
+Diffplane local users (AUTH_MODE `basic`/`hybrid`) can sign in with their own
+password too: editors get write access, viewers read access.
+`TFSTATE_ALLOW_USER_CREDENTIALS=false` turns this off.
+
+### The backend block
+
+Every workspace has one address:
+
+```
+https://<diffplane>/api/plugins/tfstate_backend/tf/<workspace>
+```
+
+The same URL is used for state, lock and unlock. The UI shows the block, ready to
+copy, on the workspace's overview under **Backend configuration**
+(`GET …/backend-config?workspace=<name>`).
+
+**Recommended: an empty block, with everything from the environment.** The
+configuration then holds no address and no secret. The same code works on a laptop,
+in a plan job (whole-state address) and in an apply job (a transaction's address),
+without `init -reconfigure`:
+
+```hcl
+terraform {
+  backend "http" {}
+}
+```
+
+```bash
+export TF_HTTP_ADDRESS=https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net
+export TF_HTTP_LOCK_ADDRESS=$TF_HTTP_ADDRESS
+export TF_HTTP_UNLOCK_ADDRESS=$TF_HTTP_ADDRESS
+export TF_HTTP_USERNAME=tfb_…          # token id
+export TF_HTTP_PASSWORD=…              # token secret
+tofu init
+```
+
+**Spelled out in the configuration**, for a root module that only ever uses one
+workspace:
 
 ```hcl
 terraform {
@@ -69,19 +120,56 @@ terraform {
     address        = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
     lock_address   = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
     unlock_address = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
+    # username / password: never here. Use TF_HTTP_USERNAME / TF_HTTP_PASSWORD.
   }
 }
 ```
 
-```bash
-export TF_HTTP_USERNAME=tfb_…   TF_HTTP_PASSWORD=…
-tofu init -migrate-state        # moves an existing state in (or: POST …/workspaces/<name>/import)
+**One configuration, several environments**, with a partial configuration file per
+environment:
+
+```hcl
+# envs/prod.http.hcl
+address        = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
+lock_address   = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
+unlock_address = "https://diffplane.example.com/api/plugins/tfstate_backend/tf/prod-net"
 ```
 
-This is **whole-state** access and works like any http backend: Terraform locks the
-whole state, and every write must raise the serial. Diffplane local users (AUTH_MODE
-`basic`/`hybrid`) can sign in with their own password too. Editors get write access
-and viewers read access. `TFSTATE_ALLOW_USER_CREDENTIALS=false` turns this off.
+```bash
+tofu init -reconfigure -backend-config=envs/prod.http.hcl
+```
+
+Terraform's `terraform workspace` command does not apply to the http backend. One
+Diffplane workspace is one address, so use one per environment or per component
+(`prod-net`, `prod-app`, `staging-net`).
+
+**Optional settings** of the http backend that are useful here:
+
+| setting | env | |
+|---|---|---|
+| `retry_max` | `TF_HTTP_RETRY_MAX` | retries on connection errors and 5xx (default 2) |
+| `retry_wait_min` / `retry_wait_max` | `TF_HTTP_RETRY_WAIT_MIN` / `_MAX` | seconds between retries |
+| `skip_cert_verification` | | leave `false`; with a private CA, add it to the system trust store instead |
+
+Leave `lock_method`, `unlock_method` and `update_method` at their defaults (`LOCK`,
+`UNLOCK`, `POST`): that is what Diffplane implements. Keep locking on (no
+`-lock=false` on anything that writes): a transaction accepts writes only while it
+holds its lock.
+
+### Moving a state in, and out again
+
+```bash
+# in: from local, S3, GitLab, … Change the backend block, then
+tofu init -migrate-state
+# or, as an admin: POST …/workspaces/<name>/import with the state JSON
+
+# out: the state is kept as the JSON document Terraform wrote, so
+tofu state pull > terraform.tfstate     # or change the backend block and init -migrate-state
+```
+
+What comes out has the same content as what Terraform wrote. It is not
+byte-for-byte the same: key order and whitespace can differ, and after merges the
+`serial` is the one Diffplane assigned. Terraform cares about neither.
 
 ## Transactions: changing part of a state
 
@@ -97,6 +185,10 @@ curl -b cookie -X POST …/api/plugins/tfstate_backend/transactions \
 tofu plan -out plan.out && tofu show -json plan.out > plan.json
 curl … -d "{\"workspace\":\"prod-net\",\"plan\":$(cat plan.json),\"change_id\":\"CHG-42\"}"
 ```
+
+A write backend token may open, check and close transactions on the workspaces it
+covers (send it as HTTP Basic, as Terraform does), which is how a pipeline does it.
+Only a Diffplane user can open one for an approved change (`change_id`).
 
 The answer includes the transaction's own backend address and credentials:
 `…/tf/prod-net/tx/<id>`, plus a username and password that work only at that
@@ -117,6 +209,7 @@ What the transaction gives you:
 | **Dependents** | By default the scope also takes in every resource that depends on it, directly or not, using the dependencies Terraform recorded in the state. When Terraform replaces something, it also changes whatever uses it. Turn this off with `include_dependents: false`. |
 | **Locking** | A transaction's lock waits only for transactions whose scope may overlap (checked conservatively), and for a whole-state lock. A whole-state lock waits for everything. |
 | **Writes** | What Terraform pushes is compared with the version it read when it took its lock. Every managed instance it changed must be in scope, otherwise **403** and nothing is stored. Data sources are re-read on every run and belong to no one, so they are never out of scope. |
+| **Pinned to a plan** | `base_serial`: the serial of the state a saved plan was made from (a plan file is a zip whose `tfstate` entry holds it). Until its first write, the transaction serves Terraform that version, not the live one, so `apply plan.out` is not refused as stale merely because others changed *other* resources meanwhile. If anything in the scope changed since, opening (or locking) is refused with **409**, before Terraform changes anything. |
 | **Merging** | If others wrote since, their changes and these are compared per instance. When they do not overlap, these changes are applied on top of the live version, and nothing the others wrote is lost. When they do overlap, the answer is **409**: plan again. |
 | **Protected resources** | A workspace can list patterns (`*` = all) that only a transaction of a change **approved for the workspace's environment** may change. The deployment window is checked too, as for any deployment. Whole-state writes may never change them. |
 | **Expiry** | `ttl_seconds` (default 1 h, max 24 h). An expired transaction loses its lock and credentials. |
@@ -128,6 +221,42 @@ last refused write (shown on its page). It is also written to the server log and
 audit log. Usually a change reached further than the scope: open a transaction with
 the plan's scope, then `tofu state push errored.tfstate` through it, or plan again.
 `POST /transactions/<id>/check` with a JSON plan tells you before applying.
+
+## From CI: GitLab
+
+[`examples/terraform-state-backend/`](../examples/terraform-state-backend/) is a
+complete, tested example: a `.gitlab-ci.yml`, a helper script
+(`ci/tfstate.sh`, POSIX sh with curl and jq) and a tiny configuration.
+
+| pipeline | jobs | credentials |
+|---|---|---|
+| merge request | validate, `plan -lock=false` | read token |
+| default branch | validate, plan (artifact `plan.out`) → **apply** (manual) | read token, and the write token to open the transaction |
+
+The apply job:
+
+1. `tfstate.sh open plan.json plan.out` opens a transaction whose scope is exactly
+   what the reviewed plan changes (plus its dependents), pinned to the state the
+   plan was made from. It writes `.tfstate-tx.env` with the transaction's own
+   address and credentials. Only resource addresses are sent, never the plan.
+2. `tofu apply plan.out` runs through the transaction.
+3. `after_script`: `tfstate.sh close` commits on success. Otherwise it aborts, and
+   prints why Diffplane refused anything, which Terraform reduces to
+   `HTTP error: 403`.
+
+What that gives, as tested against a running Diffplane with OpenTofu 1.11:
+
+| situation | result |
+|---|---|
+| two pipelines plan from the same state, apply different resources at the same time | both apply; the second write is merged |
+| a resource in this plan was changed by someone else since the plan | refused when the transaction opens (409, "changed since the plan"): run the pipeline again |
+| overlapping transactions apply at the same time | the second waits for the lock (`-lock-timeout=10m`) |
+| the apply writes a resource outside the plan's scope | write refused (403), live state unchanged, reason in the job log |
+| the plan changes nothing | no transaction, no apply |
+
+The write token is a *protected* variable, so merge request pipelines can plan but
+never write. There is no `resource_group:`: Diffplane decides per resource what has
+to wait.
 
 ## Deployments
 
@@ -209,3 +338,10 @@ could not save.
   replicas are safe. Different workspaces never wait for each other.
 * Outputs are merged per output name. When two transactions change the same output,
   the last write wins.
+* The scope is checked when Terraform *saves* the state, after the provider has
+  acted. A refused write means the infrastructure changed but the state did not
+  record it: Terraform keeps it in `errored.tfstate`. Open transactions from the
+  same plan you apply (as the CI example does), and check other plans first with
+  `POST /transactions/<id>/check`.
+* A plan that changes only outputs has no resource to scope a transaction to. The CI
+  example applies it at the whole-state address.

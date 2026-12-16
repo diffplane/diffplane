@@ -25,7 +25,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from core import get_db
-from core.security import require_auth
+from core.security import get_current_user_from_cookie, require_auth
 from plugins.tfstate_backend import db as state_db
 from plugins.tfstate_backend import governance
 from plugins.tfstate_backend import plugin as tfb
@@ -112,6 +112,7 @@ def env(store, monkeypatch):
     app = FastAPI()
     app.include_router(plugin.router, prefix=tfb.PREFIX)
     app.dependency_overrides[require_auth] = lambda: user
+    app.dependency_overrides[get_current_user_from_cookie] = lambda: user
     app.dependency_overrides[get_db] = lambda: None
     client = TestClient(app)
 
@@ -672,3 +673,91 @@ def test_deployment_runs_in_an_approved_transaction(env, monkeypatch):
     other.environment = "staging"
     out = asyncio.run(executors.run_terraform(other, config, None))
     assert out.state == "failed" and "production" in out.error
+
+
+def test_a_pipeline_token_runs_a_transaction(env):
+    """CI holds only a backend token: it may open, check and close transactions on
+    the workspaces it covers, but never for an approved change."""
+    seed(env)
+    ci = basic(env.token(workspaces=["prod*"]))
+    r = env.client.post(f"{tfb.PREFIX}/transactions", headers=ci, json={"workspace": "prod", "scope": ["module.db"]})
+    assert r.status_code == 200, r.text
+    tx = r.json()
+    assert tx["created_by"] == "token:ci"
+    tf = TF(env.client, f"/tf/prod/tx/{tx['id']}", tx["credentials"])
+    assert tf.lock().status_code == 200
+    assert tf.push(state(tf.get().json()["serial"] + 1, NET, APP, changed(DB, id="db-2"))).status_code == 200
+    assert tf.unlock().status_code == 200
+    plan = {"resource_changes": [{"address": "module.db.null_resource.main", "mode": "managed",
+                                  "change": {"actions": ["update"]}}]}
+    assert env.client.post(f"{tfb.PREFIX}/transactions/{tx['id']}/check", headers=ci,
+                           json={"plan": plan}).json()["ok"] is True
+    assert env.client.post(f"{tfb.PREFIX}/transactions/{tx['id']}/commit", headers=ci).status_code == 200
+
+    # Not for a workspace it does not cover, not with read-only, not for an approved
+    # change, and not with the transaction's own credentials.
+    assert env.client.post(f"{tfb.PREFIX}/transactions", headers=ci,
+                           json={"workspace": "staging", "scope": ["*"]}).status_code == 403
+    ro = basic(env.token(permission="read"))
+    assert env.client.post(f"{tfb.PREFIX}/transactions", headers=ro,
+                           json={"workspace": "prod", "scope": ["*"]}).status_code == 403
+    env.approvals["CHG-1"] = None
+    assert env.client.post(f"{tfb.PREFIX}/transactions", headers=ci,
+                           json={"workspace": "prod", "scope": ["*"], "change_id": "CHG-1"}).status_code == 403
+    assert env.client.post(f"{tfb.PREFIX}/transactions", headers=basic(tx["credentials"]),
+                           json={"workspace": "prod", "scope": ["*"]}).status_code == 401   # revoked at commit
+    other, _ = open_tx(env, "prod", ["module.app"])
+    assert env.client.post(f"{tfb.PREFIX}/transactions", headers=basic(other["credentials"]),
+                           json={"workspace": "prod", "scope": ["*"]}).status_code == 403
+    # Someone else's transaction is closed only by its creator or an admin.
+    assert env.client.post(f"{tfb.PREFIX}/transactions/{other['id']}/abort", headers=ci).status_code == 403
+
+
+def test_a_saved_plan_stays_applicable_while_others_change_other_resources(env):
+    """Two pipelines plan from the same serial. The first applies; the second opens
+    its transaction with base_serial, is served the version its plan was made from
+    (so Terraform does not call the plan stale), and its write is merged."""
+    seed(env)
+    planned_at = live(env, "prod")["serial"]
+
+    _, app = open_tx(env, "prod", ["module.app"])
+    app.lock()
+    assert app.push(state(app.get().json()["serial"] + 1, NET, changed(APP, id="app-2"), DB)).status_code == 200
+    app.unlock()
+
+    tx, db_run = open_tx(env, "prod", ["module.db"], base_serial=planned_at)
+    assert tx["pinned"] is True
+    assert db_run.lock().status_code == 200
+    seen = db_run.get().json()
+    assert seen["serial"] == planned_at                         # what the plan was made from
+    assert db_run.push(state(planned_at + 1, NET, APP, changed(DB, id="db-2"))).status_code == 200
+    assert db_run.get().json()["serial"] > planned_at + 1      # after its write: the live state
+    db_run.unlock()
+
+    got = {a: e["instance"]["attributes"]["id"] for a, e in sm.instances(live(env, "prod")).items()}
+    assert got == {"module.net.null_resource.vpc": "net-1", "module.app.null_resource.web": "app-2",
+                   "module.db.null_resource.main": "db-2"}
+
+
+def test_a_saved_plan_is_stale_when_its_own_resources_changed(env):
+    seed(env)
+    planned_at = live(env, "prod")["serial"]
+    url = f"{tfb.PREFIX}/transactions"
+
+    # Pinned, but its scope changed meanwhile: refused before Terraform starts.
+    tx, run = open_tx(env, "prod", ["module.app"], base_serial=planned_at)
+    _, other = open_tx(env, "prod", ["module.app"])
+    assert other.lock().status_code == 200
+    other.push(state(other.get().json()["serial"] + 1, NET, changed(APP, id="app-9"), DB))
+    other.unlock()
+    r = run.lock()
+    assert r.status_code == 409 and "module.app.null_resource.web" in r.json()["conflicts"]
+    detail = env.client.get(f"{url}/{tx['id']}").json()
+    assert detail["last_refusal"]["method"] == "LOCK"
+
+    # ...and opening one for it now fails straight away.
+    r = env.client.post(url, json={"workspace": "prod", "scope": ["module.app"], "base_serial": planned_at})
+    assert r.status_code == 409 and "module.app.null_resource.web" in str(r.json())
+    # A serial this workspace never had.
+    r = env.client.post(url, json={"workspace": "prod", "scope": ["module.db"], "base_serial": 999})
+    assert r.status_code == 409

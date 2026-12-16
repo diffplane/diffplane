@@ -17,6 +17,7 @@ what locking, conflict detection and SQL queries work on.
 
 from datetime import datetime
 
+from sqlalchemy import false
 from sqlalchemy import (BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text,
                         UniqueConstraint)
 
@@ -137,6 +138,9 @@ class Transaction(StateBase):
     dependents = Column(JSONType, nullable=False, default=list)
     # Why the last write was refused. Terraform prints only the HTTP status.
     last_refusal = Column(JSONType, nullable=True)
+    # Opened with base_serial: until its first write, Terraform is served the version
+    # its plan was made from (base_version_id), not the live one.
+    pinned = Column(Boolean, nullable=False, default=False, server_default=false())
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=False)
