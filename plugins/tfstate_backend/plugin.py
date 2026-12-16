@@ -44,6 +44,7 @@ from plugins.base import BasePlugin
 
 from . import db as state_db
 from . import governance
+from . import integrity
 from . import service as svc
 from . import statemodel as sm
 from .models import Lock, ResourceChange, ResourceInstance, StateVersion, Token, Transaction, Workspace
@@ -238,7 +239,16 @@ def _version_view(v: StateVersion) -> Dict[str, Any]:
     return {"id": v.id, "workspace": v.workspace, "serial": v.serial, "lineage": v.lineage,
             "terraform_version": v.terraform_version, "source": v.source, "parent_version_id": v.parent_version_id,
             "tx_id": v.tx_id, "change_id": v.change_id, "client_serial": v.client_serial, "summary": v.summary,
-            "sha256": v.sha256, "created_by": v.created_by, "created_at": v.created_at}
+            "sha256": v.sha256, "created_by": v.created_by, "created_at": v.created_at,
+            "record_hash": v.record_hash, "signed": bool(v.signature)}
+
+
+def integrity_alarm(e: svc.IntegrityFailure, actor: str, workspace: str, where: str) -> None:
+    """A record did not verify: someone changed the store outside Diffplane, or
+    its keys changed. Never quiet."""
+    logger.critical("TFSTATE INTEGRITY FAILURE (%s, workspace %s, by %s): %s", where, workspace, actor, e.message)
+    governance.audit(actor, "TFSTATE_INTEGRITY_FAILURE", ok=False, resource_id=workspace, reason=e.message,
+                     details={"where": where, **(e.body or {})})
 
 
 def _tx_view(tx: Transaction) -> Dict[str, Any]:
@@ -409,7 +419,10 @@ class TerraformStateBackendPlugin(BasePlugin):
         try:
             with state_db.engine().connect() as conn:
                 conn.execute(text("SELECT 1"))
-            return {"status": "healthy", "name": self.name}
+            refusal = state_db.gate()
+            if refusal:
+                return {"status": "unhealthy", "name": self.name, "error": refusal[:500]}
+            return {"status": "healthy", "name": self.name, "integrity_enforced": integrity.enforced()}
         except Exception as e:
             return {"status": "unhealthy", "name": self.name, "error": str(e)[:200]}
 
@@ -479,6 +492,8 @@ class TerraformStateBackendPlugin(BasePlugin):
                 raise svc.BackendError(405, f"{method} is not supported")
             except svc.BackendError as e:
                 db.rollback()
+                if isinstance(e, svc.IntegrityFailure):
+                    integrity_alarm(e, principal.name, workspace, f"terraform {method}")
                 if e.status in (403, 409):
                     logger.warning("tfstate_backend refused %s on %s%s: %s", method, workspace,
                                    f" (transaction {tx_id})" if tx_id else "", e.message)
@@ -505,14 +520,25 @@ class TerraformStateBackendPlugin(BasePlugin):
         get_state_db = state_db.get_state_db
 
         def need(db, name: str, for_update: bool = False) -> Workspace:
-            ws = svc.get_workspace(db, name, for_update=for_update)
+            try:
+                ws = svc.get_workspace(db, name, for_update=for_update)
+            except svc.IntegrityFailure as e:
+                fail(db, e)
             if ws is None:
                 raise HTTPException(status_code=404, detail="Workspace not found")
             return ws
 
-        def fail(db, e: svc.BackendError):
+        def fail(db, e: svc.BackendError, actor: str = "api"):
             db.rollback()
+            if isinstance(e, svc.IntegrityFailure):
+                integrity_alarm(e, actor, (e.body or {}).get("workspace", ""), "api")
             raise HTTPException(status_code=e.status, detail={"message": e.message, **(e.body or {})})
+
+        def verified(db, v: StateVersion) -> StateVersion:
+            try:
+                return integrity.check_version(db, v)
+            except svc.IntegrityFailure as e:
+                fail(db, e)
 
         @router.get("/workspaces")
         async def list_workspaces(db=Depends(get_state_db), user=Depends(require_role("viewer"))):
@@ -533,6 +559,8 @@ class TerraformStateBackendPlugin(BasePlugin):
                            require_transaction=body.require_transaction, protected=protected, serial=0,
                            created_by=user.get("username"))
             db.add(ws)
+            db.flush()
+            integrity.record_settings(db, ws, user.get("username"))
             db.commit()
             governance.audit(user.get("username"), "TFSTATE_WORKSPACE_CREATE", resource_id=ws.name,
                              role=user.get("role"), details=body.model_dump())
@@ -547,7 +575,19 @@ class TerraformStateBackendPlugin(BasePlugin):
         @router.patch("/workspaces/{name}")
         async def update_workspace(name: str, body: WorkspacePatch, db=Depends(get_state_db),
                                    user=Depends(require_role("admin"))):
-            ws = need(db, name, for_update=True)
+            ws = svc.get_workspace(db, name, for_update=True, check=False)
+            if ws is None:
+                raise HTTPException(status_code=404, detail="Workspace not found")
+            # Changed outside Diffplane? Put the signed settings back first, so this
+            # update never signs what somebody changed in the database.
+            try:
+                restored = integrity.restore_settings(db, ws)
+            except svc.IntegrityFailure as e:
+                fail(db, e, user.get("username"))
+            if restored:
+                integrity_alarm(svc.IntegrityFailure(f"workspace {name!r}: settings changed outside Diffplane were "
+                                                     f"restored: {', '.join(restored)}", {"workspace": name}),
+                                user.get("username"), name, "workspace update")
             changes = body.model_dump(exclude_none=True)
             if "protected" in changes:
                 try:
@@ -556,6 +596,7 @@ class TerraformStateBackendPlugin(BasePlugin):
                     raise HTTPException(status_code=400, detail=str(e))
             for k, v in changes.items():
                 setattr(ws, k, v)
+            integrity.record_settings(db, ws, user.get("username"))
             db.commit()
             governance.audit(user.get("username"), "TFSTATE_WORKSPACE_UPDATE", resource_id=name,
                              role=user.get("role"), details=changes)
@@ -570,6 +611,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             for tx in db.query(Transaction).filter(Transaction.workspace == name, Transaction.status == "open"):
                 svc.close_transaction(db, tx, "aborted", user.get("username"))
             ws.deleted_at = svc.now()
+            integrity.record_settings(db, ws, user.get("username"))
             db.commit()
             governance.audit(user.get("username"), "TFSTATE_WORKSPACE_DELETE", resource_id=name, role=user.get("role"))
             return {"status": "deleted"}
@@ -584,9 +626,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             try:
                 if db.query(Lock).filter(Lock.workspace == name).first():
                     raise svc.BackendError(423, "The workspace is locked")
-                result = svc.write_state(db, ws, body.state, principal=principal, lock_id=None)
-                if result["result"] != "unchanged":
-                    db.get(StateVersion, result["version_id"]).source = "import"
+                result = svc.write_state(db, ws, body.state, principal=principal, lock_id=None, source="import")
                 db.commit()
             except svc.BackendError as e:
                 fail(db, e)
@@ -619,6 +659,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             v = db.get(StateVersion, version_id)
             if v is None or v.workspace != name:
                 raise HTTPException(status_code=404, detail="Version not found")
+            verified(db, v)
             governance.audit(user.get("username"), "TFSTATE_DOWNLOAD", resource_id=f"{name}@{v.serial}",
                              role=user.get("role"))
             return JSONResponse(content=v.state, headers={
@@ -630,7 +671,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             va, vb = db.get(StateVersion, a), db.get(StateVersion, b)
             if not va or not vb or va.workspace != name or vb.workspace != name:
                 raise HTTPException(status_code=404, detail="Version not found")
-            d = sm.diff(va.state, vb.state)
+            d = sm.diff(verified(db, va).state, verified(db, vb).state)
             return {"from": _version_view(va), "to": _version_view(vb), "summary": sm.summary(d),
                     "resources": [{"address": k, "action": op, "mode": d["modes"][k]} for k, op in d["resources"].items()],
                     "outputs": d["outputs"]}
@@ -716,16 +757,42 @@ class TerraformStateBackendPlugin(BasePlugin):
                 fail(db, e)
             governance.audit(user.get("username"), "TFSTATE_ROLLBACK", resource_id=f"{name}@{v.serial}",
                              role=user.get("role"), details={"to_version": body.version_id, "change_id": body.change_id,
-                                                              "summary": v.summary})
+                                                              "summary": v.summary, "workspace": name,
+                                                              "version_id": v.id, "record_hash": v.record_hash})
             return _version_view(v)
 
         @router.post("/workspaces/{name}/rebuild")
         async def rebuild(name: str, db=Depends(get_state_db), user=Depends(require_role("admin"))):
             """Recompute the per-instance rows from the live version."""
             ws = need(db, name, for_update=True)
-            n = svc.rebuild_rows(db, ws)
+            try:
+                n = svc.rebuild_rows(db, ws)
+            except svc.BackendError as e:
+                fail(db, e, user.get("username"))
             db.commit()
             return {"instances": n}
+
+        @router.get("/workspaces/{name}/verify")
+        async def verify_workspace(name: str, db=Depends(get_state_db), main_db=Depends(get_db),
+                                   user=Depends(require_role("admin"))):
+            """Walk the workspace's whole ledger: every version's content, chain and
+            signature, its settings, and the version hashes in Diffplane's audit log.
+            Changes nothing."""
+            report = integrity.verify_workspace(db, name, main_db)
+            governance.audit(user.get("username"), "TFSTATE_VERIFY", ok=report["valid"], resource_id=name,
+                             role=user.get("role"), reason=None if report["valid"] else "integrity problems",
+                             details={"problems": report["problems"][:50]})
+            return report
+
+        @router.get("/verify")
+        async def verify_store(db=Depends(get_state_db), main_db=Depends(get_db),
+                               user=Depends(require_role("admin"))):
+            """The whole store: every workspace, transaction and token, and whether the
+            database keeps history append-only. Changes nothing."""
+            report = integrity.verify_all(db, main_db)
+            governance.audit(user.get("username"), "TFSTATE_VERIFY", ok=report["valid"], resource_id="*",
+                             role=user.get("role"), reason=None if report["valid"] else "integrity problems")
+            return report
 
         @router.get("/backend-config")
         async def config(workspace: str, request: Request, tx_id: Optional[str] = None,
@@ -785,6 +852,8 @@ class TerraformStateBackendPlugin(BasePlugin):
                 db.commit()
             except svc.BackendError as e:
                 db.rollback()
+                if isinstance(e, svc.IntegrityFailure):
+                    integrity_alarm(e, user.get("username"), body.workspace, "transaction open")
                 governance.audit(user.get("username"), "TFSTATE_TX_OPEN", ok=False, resource_id=body.workspace,
                                  role=user.get("role"), reason=e.message, details={"scope": scope})
                 raise HTTPException(status_code=e.status, detail={"message": e.message, **(e.body or {})})
@@ -898,7 +967,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             token = db.get(Token, token_id)
             if token is None:
                 raise HTTPException(status_code=404, detail="Token not found")
-            token.revoked_at = svc.now()
+            integrity.revoke(db, [token.id], user.get("username"))
             db.commit()
             governance.audit(user.get("username"), "TFSTATE_TOKEN_REVOKE", resource_id=token_id, role=user.get("role"))
             return {"status": "revoked"}

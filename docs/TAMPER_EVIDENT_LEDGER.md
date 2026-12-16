@@ -365,6 +365,18 @@ protects a database that has run as `PROD` once, so set it from the first start.
 
 The setting replaces `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS`, which is no longer read.
 
+## 11. Terraform state
+
+The optional `tfstate_backend` plugin applies the same mechanisms to the Terraform
+state it keeps in its own database:
+* state versions are chained and signed;
+* transactions, tokens and workspace settings are signed;
+* history is append-only, with the same owner/application role split;
+* the same production lock applies;
+* each version's hash is anchored in this audit log.
+
+See [TFSTATE_BACKEND.md](TFSTATE_BACKEND.md#tamper-protection-the-state-ledger).
+
 ## See also
 
 * [AUDIT_LOG.md](AUDIT_LOG.md) — audit schema, actions and querying

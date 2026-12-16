@@ -23,14 +23,21 @@ target_metadata = StateBase.metadata
 
 
 def run_migrations_offline() -> None:
-    context.configure(url=state_db_url(), target_metadata=target_metadata, literal_binds=True,
+    context.configure(url=_url(), target_metadata=target_metadata, literal_binds=True,
                       version_table=VERSION_TABLE, dialect_opts={"paramstyle": "named"})
     with context.begin_transaction():
         context.run_migrations()
 
 
+def _url():
+    # Migrations run as the schema owner; the application connects as a role that
+    # cannot disable the append-only triggers (migrate.py, apply_tfstate_grants).
+    url = os.getenv("TFSTATE_MIGRATION_DATABASE_URL", "").strip() or state_db_url()
+    return url.replace("postgres://", "postgresql://", 1) if url and url.startswith("postgres://") else url
+
+
 def run_migrations_online() -> None:
-    url = state_db_url()
+    url = _url()
     if not url:
         raise SystemExit("TFSTATE_DATABASE_URL is not set")
     connectable = create_engine(url, poolclass=pool.NullPool)

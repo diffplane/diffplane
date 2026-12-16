@@ -52,6 +52,16 @@ That history lives in `plugins/tfstate_backend/migrations`, with the version tab
 alembic -c plugins/tfstate_backend/migrations/alembic.ini upgrade head
 ```
 
+In production, use two logins as for Diffplane's own database: the owner runs the
+migrations, and Diffplane connects as an application role that may only read and
+append to the store's history ([Tamper protection](#tamper-protection-the-state-ledger)):
+
+```bash
+TFSTATE_MIGRATION_DATABASE_URL=postgresql://tfstate_owner:…@tfstate-db:5432/tfstate   # migrate.py only
+TFSTATE_DATABASE_URL=postgresql://tfstate_app:…@tfstate-db:5432/tfstate               # the application
+TFSTATE_APP_DB_PASSWORD=…        # migrate.py creates tfstate_app (TFSTATE_APP_DB_ROLE), or resets its password
+```
+
 **Why a separate database.** A state holds every secret your infrastructure has. Kept
 apart, a dump of Diffplane's database never contains it, and the people who can read
 one need not be able to read the other. It also gets its own backups, retention and
@@ -318,6 +328,104 @@ FROM tfstate_changes WHERE workspace = 'prod-net' AND address LIKE 'module.vpc.%
 * **Visualizer:** `TFSTATE_MIRROR_TO_VISUALIZER=true` also ingests every new version
   into the *Tofu State Viz* page (`tfstate_parser`), when that plugin is loaded. It is
   off by default because it copies state, secrets included, into Diffplane's database.
+
+## Tamper protection: the state ledger
+
+The state store uses the same protections as Diffplane's approvals, deployment
+orders and audit log ([TAMPER_EVIDENT_LEDGER.md](TAMPER_EVIDENT_LEDGER.md)): the
+same keys, the same `DIFFPLANE_ENV=PROD` rules. The question each answers is: *could
+this row have been written by someone who only has the database?*
+
+| What | How it is protected | When it does not verify |
+|---|---|---|
+| **State versions** | Each is hash-chained to the workspace's previous version (HMAC, `LEDGER_HMAC_KEY`) and signed with Ed25519 by the governance key (`GOVERNANCE_SIGNING_KEY`, or Vault transit so the app never holds the key). The signed record holds the SHA-256 of the state itself, plus who, when, source, transaction and change | It is never served to Terraform, written on top of, merged into or rolled back to. Terraform gets a 500; a `TFSTATE_INTEGRITY_FAILURE` goes to the log (critical) and the audit log |
+| **The workspace's head** | It must point at its newest version, with the same serial and lineage | As above: replaying an older version is refused |
+| **Transactions** | Signed when opened: scope, dependents, approval, change, environment, expiry, the version it was opened on. Its working base may only move forward from that version | Its address refuses everything: a scope widened, or an approval set, in the database does not work |
+| **Tokens** | Signed when created: secret hash, permission, workspaces, expiry | The token does not authenticate: a row inserted with a chosen secret is useless |
+| **Revocations** | Append-only table, also for closed transactions' credentials | A revocation cannot be undone |
+| **Workspace settings** | Environment, protected addresses, transactions-only, frozen and deleted are kept as signed, append-only history; the workspace must match the newest entry | The workspace refuses everything. An admin's next update first restores the signed settings, so it never signs what someone changed in the database |
+| **History** | `tf_state_versions`, `tf_resource_changes`, `tf_workspace_settings`, `tf_token_revocations`, `tf_installation_environments` are append-only: a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`, and the application role may only `SELECT` and `INSERT` on them | The database refuses the statement |
+| **Anchoring** | Every new version's chain hash is also written to Diffplane's audit log, in the other database, whose own chain is checkpointed outside both | Verification reports versions deleted from the store, or rebuilt, as contradicting the audit log |
+
+Dependents added to a transaction's scope are computed from the verified state,
+never from `tf_resource_instances`. Those rows are a derived index used for display,
+and can be rebuilt from the live version (`POST …/workspaces/<name>/rebuild`).
+
+**Enforcement** follows Diffplane's. In production it is always on. Elsewhere it is
+on with `REQUIRE_GOVERNANCE_SIGNATURES=true`. Everything is signed whenever a key
+is configured, whatever the environment.
+
+### Production mode
+
+With `DIFFPLANE_ENV=PROD`, Diffplane uses the store only when all of these hold.
+Otherwise every call answers 503 with the reason, and the health check reports it:
+
+* the store runs on Postgres;
+* Diffplane's login is not a superuser and does not own the history tables, so it
+  cannot disable the triggers;
+* the append-only triggers are present and enabled;
+* a governance signing key and `LEDGER_HMAC_KEY` are configured.
+
+This is checked on first use, then again every `TFSTATE_PROTECTION_CHECK_SECONDS`
+(default 300), so triggers disabled while Diffplane runs are noticed. While refused,
+it is checked on every request, so a fix needs no restart.
+
+**The production lock.** As Diffplane does for its own database, the store records
+every environment it was used in (`tf_installation_environments`, append-only).
+Once a store has run in production, Diffplane refuses to use it with any other
+`DIFFPLANE_ENV`. Restarting in development mode to slip unsigned state in does not
+work.
+
+### Who can do what
+
+| Who | Can they change what Terraform reads, or who may write it? |
+|---|---|
+| A Diffplane user, any role | Only through the API, which checks, signs and audits |
+| Someone with the application's database login (`tfstate_app`) | No. History cannot be updated or deleted. Inserted versions, tokens, transactions and settings do not verify. Edits to the mutable tables (workspaces, transactions, tokens) are detected and refused |
+| A database owner or superuser | They can disable the triggers. Edited or forged records still do not verify and are not served. **They can delete the newest versions** so an older, genuine version is the head again: that version verifies, so Terraform is served it. Verification catches it, because the audit log recorded the deleted versions. Run it on a schedule |
+| Someone with the database **and** the signing key | With `SIGNER_BACKEND=local`, they can forge records; the audit log still contradicts rebuilt history. With `vault-transit` there is no key to take |
+
+### Verifying
+
+```bash
+# one workspace, or the whole store (admin)
+curl -b cookies …/api/plugins/tfstate_backend/workspaces/prod-net/verify
+curl -b cookies …/api/plugins/tfstate_backend/verify
+
+# from outside the application, e.g. a scheduled job (read-only logins are enough);
+# exit 0 intact, 1 problems, 2 could not verify
+TFSTATE_DATABASE_URL=… DATABASE_URL=… LEDGER_HMAC_KEY=… GOVERNANCE_TRUSTED_PUBLIC_KEYS=… \
+  python -m plugins.tfstate_backend.verify
+```
+
+Each workspace's overview has the same check (**Integrity → Verify ledger**, for
+admins), and the version list shows each version's ledger status and chain hash.
+
+The report walks every version: its content against its digest, its place in the
+chain, its chain hash, and its signature. It also checks the workspace's head and
+settings, and compares the version hashes with Diffplane's audit log. The store-wide
+report adds transactions and tokens that do not verify, the database protections,
+and the environments recorded.
+
+### When something does not verify
+
+1. **Do not repair the database.** Snapshot it first. As for the audit log, rewriting
+   rows destroys the evidence.
+2. Check that `LEDGER_HMAC_KEY` and the trusted public keys are what they were. A
+   changed key makes everything fail, which looks like mass tampering and is not.
+   Before rotating the signing key, add the old public key to
+   `GOVERNANCE_TRUSTED_PUBLIC_KEYS`.
+3. To continue, an admin rolls back (`POST …/workspaces/<name>/rollback`) to the
+   newest version that verifies. Rollback is the one operation allowed over a head
+   that does not verify: it appends a new, signed version, and the bad row stays in
+   history, reported by every verification, as the record of the incident. Settings
+   changed in the database are restored by the admin's next update of the workspace.
+4. Remember what Terraform holds: the state it last read may be the forged one. Run
+   a plan against the restored state before the next apply.
+
+Versions written before the ledger existed (before migration `0003`) have no chain
+hash and are refused in production. Re-import such a state to make it a signed
+version.
 
 ## Audit
 

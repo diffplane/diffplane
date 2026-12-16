@@ -23,7 +23,10 @@ The ansible_facts plugin keeps its facts in a database of its own
 (FACTS_DATABASE_URL), with its own Alembic history in
 plugins/ansible_facts/migrations. It is upgraded after Diffplane's, when configured.
 The tfstate_backend plugin does the same with Terraform state (TFSTATE_DATABASE_URL,
-plugins/tfstate_backend/migrations).
+plugins/tfstate_backend/migrations), with the same role split: migrations run as
+the owner (TFSTATE_MIGRATION_DATABASE_URL, falling back to TFSTATE_DATABASE_URL),
+and the application role (TFSTATE_APP_DB_ROLE, default `tfstate_app`; created with
+TFSTATE_APP_DB_PASSWORD) may only read and append to the store's history.
 
 **Two database roles.** Migrations run as the role that owns the schema, given by
 MIGRATION_DATABASE_URL (falling back to DATABASE_URL). The application should
@@ -212,20 +215,19 @@ def _managed_tables() -> set:
     return set(Base.metadata.tables)
 
 
-def apply_grants() -> int:
-    """Create (optionally) and grant the application's database role."""
-    engine = _engine()
-    role = _app_role()
-    password = os.getenv("DIFFPLANE_APP_DB_PASSWORD", "")
+def _grant_role(engine, role: str, password: str, tables: set, append_only, label: str,
+                password_variable: str, views=()) -> int:
+    """Create (optionally) the application role and grant it what it needs: read and
+    write on ordinary tables, only SELECT and INSERT on append-only ones."""
     with engine.begin() as conn:
         owner = conn.execute(text("SELECT current_user")).scalar()
         if owner == role:
-            print(f"WARNING: migrations run as {role!r}, the application role. Set MIGRATION_DATABASE_URL to "
-                  "the schema owner so the application cannot disable the append-only triggers.")
+            print(f"WARNING: {label}: migrations run as {role!r}, the application role. Run them as the schema "
+                  "owner so the application cannot disable the append-only triggers.")
             return 0
         exists = conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).scalar()
         if not exists and not password:
-            print(f"Application role {role!r} does not exist and DIFFPLANE_APP_DB_PASSWORD is not set; "
+            print(f"{label}: application role {role!r} does not exist and {password_variable} is not set; "
                   "no grants applied. The application is connecting as the schema owner.")
             return 0
         if password:
@@ -239,9 +241,9 @@ def apply_grants() -> int:
         dbname = conn.execute(text("SELECT current_database()")).scalar()
         conn.execute(text(f'GRANT CONNECT ON DATABASE "{dbname}" TO {role}'))
         conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {role}"))
-        present = set(inspect(conn).get_table_names()) & _managed_tables()
+        present = set(inspect(conn).get_table_names()) & tables
         for table in sorted(present):
-            if table in APPEND_ONLY_TABLES:
+            if table in append_only:
                 conn.execute(text(f'REVOKE ALL ON TABLE "{table}" FROM {role}'))
                 conn.execute(text(f'GRANT SELECT, INSERT ON TABLE "{table}" TO {role}'))
             else:
@@ -250,10 +252,46 @@ def apply_grants() -> int:
                 if "id" in {c["name"] for c in inspect(conn).get_columns(table)} else None
             if seq:
                 conn.execute(text(f"GRANT USAGE, SELECT ON SEQUENCE {seq} TO {role}"))
+        for view in views:
+            if view in set(inspect(conn).get_view_names()):
+                conn.execute(text(f'GRANT SELECT ON "{view}" TO {role}'))
         conn.execute(text(f"REVOKE CREATE ON SCHEMA public FROM {role}"))
-    print(f"Granted {role!r}: read/write on {len(present)} tables, append-only on "
-          f"{', '.join(t for t in APPEND_ONLY_TABLES if t in present)}.")
+    print(f"{label}: granted {role!r}: read/write on {len(present)} tables, append-only on "
+          f"{', '.join(t for t in append_only if t in present)}.")
     return 0
+
+
+def apply_grants() -> int:
+    """Create (optionally) and grant the application's database role."""
+    return _grant_role(_engine(), _app_role(), os.getenv("DIFFPLANE_APP_DB_PASSWORD", ""), _managed_tables(),
+                       APPEND_ONLY_TABLES, "Diffplane database", "DIFFPLANE_APP_DB_PASSWORD")
+
+
+def _tfstate_owner_url() -> str:
+    url = (os.getenv("TFSTATE_MIGRATION_DATABASE_URL") or os.getenv("TFSTATE_DATABASE_URL", "")).strip()
+    return url.replace("postgres://", "postgresql://", 1) if url.startswith("postgres://") else url
+
+
+def apply_tfstate_grants() -> int:
+    """The state store's application role (TFSTATE_APP_DB_ROLE, default tfstate_app),
+    as for Diffplane's: SELECT and INSERT only on the store's history (state
+    versions, changes, settings, revocations, environments), which a trigger makes
+    append-only. Created, or its password reset, with TFSTATE_APP_DB_PASSWORD."""
+    if _tfstate_config() is None:
+        return 0
+    from plugins.tfstate_backend import models  # noqa: F401
+    from plugins.tfstate_backend.db import StateBase
+    from plugins.tfstate_backend.integrity import APPEND_ONLY
+    role = os.getenv("TFSTATE_APP_DB_ROLE", "tfstate_app").strip()
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", role):
+        raise SystemExit(f"ERROR: TFSTATE_APP_DB_ROLE {role!r} is not a plain role name")
+    engine = create_engine(_tfstate_owner_url())
+    try:
+        return _grant_role(engine, role, os.getenv("TFSTATE_APP_DB_PASSWORD", ""), set(StateBase.metadata.tables),
+                           APPEND_ONLY, "Terraform state store", "TFSTATE_APP_DB_PASSWORD",
+                           views=("tfstate_resources", "tfstate_changes", "tfstate_activity"))
+    finally:
+        engine.dispose()
 
 
 def main() -> int:
@@ -269,8 +307,8 @@ def main() -> int:
     if "--rebaseline" in sys.argv:
         return rebaseline()
     if "--grants" in sys.argv:
-        return apply_grants()
-    return upgrade() or apply_grants() or upgrade_facts() or upgrade_tfstate()
+        return apply_grants() or apply_tfstate_grants()
+    return upgrade() or apply_grants() or upgrade_facts() or upgrade_tfstate() or apply_tfstate_grants()
 
 
 if __name__ == "__main__":

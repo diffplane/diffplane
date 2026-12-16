@@ -69,6 +69,11 @@ class StateVersion(StateBase):
     summary = Column(JSONType, nullable=False, default=dict)
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    # The ledger (integrity.py): each version is chained to the workspace's previous
+    # one (HMAC, LEDGER_HMAC_KEY) and signed with the governance key. Append-only.
+    prev_hash = Column(String(64), nullable=True)
+    record_hash = Column(String(64), nullable=True)
+    signature = Column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("workspace", "serial", name="uq_tf_state_versions_ws_serial"),
@@ -146,6 +151,11 @@ class Transaction(StateBase):
     expires_at = Column(DateTime, nullable=False)
     closed_at = Column(DateTime, nullable=True)
     closed_by = Column(String, nullable=True)
+    # The live version when it was opened (for a pinned one: the plan's version).
+    # Signed and never changed; base_version_id may only move forward from it.
+    opened_version_id = Column(BigInteger, nullable=True)
+    # Signed when opened: scope, approval, expiry... (integrity.transaction_record).
+    signature = Column(Text, nullable=True)
 
 
 class Lock(StateBase):
@@ -173,5 +183,45 @@ class Token(StateBase):
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     expires_at = Column(DateTime, nullable=True)
+    # Signed when created (integrity.token_record). Revocations: TokenRevocation.
+    signature = Column(Text, nullable=True)
     revoked_at = Column(DateTime, nullable=True)
     last_used_at = Column(DateTime, nullable=True)
+
+
+class WorkspaceSettings(StateBase):
+    """Every change to a workspace's security settings, signed. Append-only: the
+    newest row is in force, and tf_workspaces must agree with it."""
+    __tablename__ = "tf_workspace_settings"
+
+    id = Column(BigID, primary_key=True, autoincrement=True)
+    workspace = Column(String(128), nullable=False, index=True)
+    environment = Column(String, nullable=True)
+    require_transaction = Column(Boolean, nullable=False, default=False)
+    protected = Column(JSONType, nullable=False, default=list)
+    frozen = Column(Boolean, nullable=False, default=False)
+    deleted = Column(Boolean, nullable=False, default=False)
+    changed_by = Column(String, nullable=True)
+    changed_at = Column(DateTime, nullable=False)
+    signature = Column(Text, nullable=True)
+
+
+class TokenRevocation(StateBase):
+    """Revoked tokens (and closed transactions' credentials). Append-only, so a
+    revocation cannot be undone in the database."""
+    __tablename__ = "tf_token_revocations"
+
+    token_id = Column(String(32), primary_key=True)
+    revoked_at = Column(DateTime, nullable=False)
+    revoked_by = Column(String, nullable=True)
+
+
+class InstallationEnvironment(StateBase):
+    """Every environment (DIFFPLANE_ENV) Diffplane was started in against this
+    store. Append-only: once production, never development again."""
+    __tablename__ = "tf_installation_environments"
+
+    id = Column(Integer, primary_key=True)
+    environment = Column(String(20), nullable=False)
+    recorded_at = Column(DateTime, nullable=False)
+    hostname = Column(String(255), nullable=True)

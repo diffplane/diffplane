@@ -150,7 +150,30 @@ function tfbOverview(w) {
         <p class="tfb-help">Whole-state access. For work on part of the state, open a transaction: it gets its own address.</p>
         <pre class="tfb-pre">${esc(w.backend.hcl)}</pre>
         <h3>Locks</h3>${locks}
-        ${policy}`;
+        ${policy}
+        ${tfbIsAdmin() ? `<h3>Integrity</h3>
+        <p class="tfb-help">Every version is chained to the previous one and signed with Diffplane's governance key;
+            the settings above are signed too. Terraform is only ever given a version that verifies.
+            This walks the whole history and compares it with Diffplane's audit log.</p>
+        <button class="btn-secondary-small" onclick="tfbVerify('${escJs(w.name)}')">Verify ledger</button>
+        <div id="tfb-verify-result"></div>` : ''}`;
+}
+
+async function tfbVerify(name) {
+    const el = document.getElementById('tfb-verify-result');
+    el.innerHTML = '<p class="tfb-meta">Verifying…</p>';
+    try {
+        const r = await tfbApi(`/workspaces/${encodeURIComponent(name)}/verify`);
+        const audit = r.audit_log.checked ? `${r.audit_log.versions_in_audit_log} in Diffplane's audit log` : 'audit log not checked';
+        const head = r.head_hash ? `, head <span class="tfb-mono">${esc(r.head_hash.slice(0, 16))}…</span>` : '';
+        const sigs = r.signatures_checked ? '' : ' Signatures not checked: no signing key is configured.';
+        el.innerHTML = r.valid
+            ? `<p class="tfb-ok">Intact: ${r.versions_checked} version(s)${head}; ${audit}.${esc(sigs)}</p>`
+            : `<div class="tfb-error"><strong>Integrity problems</strong><ul>${r.problems.map(p =>
+                `<li>${p.serial != null ? `serial ${p.serial}: ` : p.version_id != null ? `version ${p.version_id}: ` : ''}${esc(p.problem)}</li>`).join('')}</ul>
+                <p class="tfb-meta">Do not repair the database: snapshot it first. A version that does not verify is never
+                served; roll back to the newest good version to continue (see docs/TFSTATE_BACKEND.md).</p></div>`;
+    } catch (e) { el.innerHTML = tfbErr(e); }
 }
 
 async function tfbSavePolicy(name) {
@@ -180,11 +203,12 @@ async function tfbVersions(name) {
         const vs = await tfbApi(`/workspaces/${encodeURIComponent(name)}/versions?limit=200`);
         const sum = s => ['create', 'update', 'delete'].filter(k => s[k]).map(k => tfbPill(`${s[k]} ${k}`, k)).join('') +
             (s.outputs ? tfbPill(`${s.outputs} outputs`, '') : '');
-        el.innerHTML = `<div class="tfb-scroll"><table class="tfb-table"><thead><tr><th>Serial</th><th>Source</th><th>Changes</th><th>By</th><th>When</th><th></th></tr></thead><tbody>
+        el.innerHTML = `<div class="tfb-scroll"><table class="tfb-table"><thead><tr><th>Serial</th><th>Source</th><th>Changes</th><th>By</th><th>When</th><th>Ledger</th><th></th></tr></thead><tbody>
             ${vs.map((v, i) => `<tr>
                 <td><a href="#" onclick="tfbVersion('${escJs(name)}',${v.id},${vs[i + 1] ? vs[i + 1].id : 'null'});return false">${v.serial}</a></td>
                 <td>${tfbPill(v.source)}${v.tx_id ? `<br><span class="tfb-meta tfb-mono">tx ${esc(v.tx_id.slice(0, 8))}</span>` : ''}${v.change_id ? `<br><span class="tfb-meta">${esc(v.change_id)}</span>` : ''}</td>
                 <td>${sum(v.summary || {})}</td><td>${esc(v.created_by || '')}</td><td>${tfbWhen(v.created_at)}</td>
+                <td>${v.signed ? tfbPill('signed', 'create') : tfbPill('unsigned', 'delete')}${v.record_hash ? `<br><span class="tfb-meta tfb-mono" title="${esc(v.record_hash)}">${esc(v.record_hash.slice(0, 10))}</span>` : ''}</td>
                 <td>${tfbIsAdmin() && i > 0 ? `<button class="btn-secondary-small" onclick="tfbRollback('${escJs(name)}',${v.id},${v.serial})">Make live</button>` : ''}
                     ${tfbIsAdmin() ? `<a class="btn-secondary-small" href="${TFB}/workspaces/${encodeURIComponent(name)}/versions/${v.id}/state">Download</a>` : ''}</td>
             </tr>`).join('')}</tbody></table></div><div id="tfb-version-detail"></div>`;

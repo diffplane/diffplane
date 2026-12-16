@@ -93,6 +93,10 @@ def store():
 
 @pytest.fixture
 def env(store, monkeypatch):
+    return make_env(store, monkeypatch)
+
+
+def make_env(store, monkeypatch):
     audit = Audit()
     monkeypatch.setattr(governance, "audit", audit)
     monkeypatch.setenv("TFSTATE_AUTOCREATE_WORKSPACES", "true")

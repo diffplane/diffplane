@@ -37,7 +37,9 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from . import integrity
 from . import statemodel as sm
+from .errors import BackendError, IntegrityFailure  # noqa: F401  (svc.BackendError)
 from .models import Lock, ResourceChange, ResourceInstance, StateVersion, Token, Transaction, Workspace
 
 logger = logging.getLogger(__name__)
@@ -48,16 +50,6 @@ MAX_STATE_BYTES = int(os.getenv("TFSTATE_MAX_STATE_BYTES", str(256 * 1024 * 1024
 TOKEN_PREFIX = "tfb_"
 
 EMPTY_STATE = {"version": 4, "serial": 0, "lineage": "", "outputs": {}, "resources": []}
-
-
-class BackendError(Exception):
-    """A refusal, with the HTTP status Terraform (or the API caller) gets."""
-
-    def __init__(self, status: int, message: str, body: Optional[Dict[str, Any]] = None):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-        self.body = body
 
 
 @dataclass
@@ -93,11 +85,13 @@ def valid_workspace_name(name: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name or ""))
 
 
-def get_workspace(db: Session, name: str, *, for_update: bool = False) -> Optional[Workspace]:
+def get_workspace(db: Session, name: str, *, for_update: bool = False, check: bool = True) -> Optional[Workspace]:
     q = db.query(Workspace).filter(Workspace.name == name, Workspace.deleted_at.is_(None))
     if for_update:
         q = q.with_for_update()
-    return q.first()
+    ws = q.first()
+    # Its security settings must be the ones Diffplane signed (integrity.py).
+    return integrity.check_workspace(db, ws) if ws is not None and check else ws
 
 
 def ensure_workspace(db: Session, name: str, *, by: str, autocreate: bool) -> Workspace:
@@ -115,19 +109,28 @@ def ensure_workspace(db: Session, name: str, *, by: str, autocreate: bool) -> Wo
     ws = Workspace(name=name, serial=0, protected=[], created_by=by)
     db.add(ws)
     db.flush()
+    integrity.record_settings(db, ws, by)
+    db.flush()
     return get_workspace(db, name, for_update=True)
 
 
 def live_state(db: Session, ws: Workspace) -> Optional[Dict[str, Any]]:
+    """The live state, verified: the workspace points at its newest version, and
+    that version is the one Diffplane wrote (integrity.py). Raises IntegrityFailure."""
+    integrity.check_head(db, ws)
     if ws.current_version_id is None:
         return None
-    return db.get(StateVersion, ws.current_version_id).state
+    return version_state(db, ws.current_version_id)
 
 
 def version_state(db: Session, version_id: Optional[int]) -> Dict[str, Any]:
+    """A version's state, verified. Raises IntegrityFailure."""
     if version_id is None:
         return dict(EMPTY_STATE)
-    return db.get(StateVersion, version_id).state
+    v = db.get(StateVersion, version_id)
+    if v is None:
+        raise IntegrityFailure(f"version {version_id} is missing", {"version_id": version_id})
+    return integrity.check_version(db, v).state
 
 
 # --- transactions: expiry ----------------------------------------------------------
@@ -145,14 +148,14 @@ def _close(db: Session, tx: Transaction, status: str, by: str) -> None:
     tx.closed_at = now()
     tx.closed_by = by
     db.query(Lock).filter(Lock.tx_id == tx.id).delete(synchronize_session=False)
-    db.query(Token).filter(Token.tx_id == tx.id, Token.revoked_at.is_(None)).update(
-        {Token.revoked_at: now()}, synchronize_session=False)
+    integrity.revoke(db, [t.id for t in db.query(Token.id).filter(Token.tx_id == tx.id)], by)
 
 
 def open_transaction_for(db: Session, ws: Workspace, tx_id: str) -> Transaction:
     tx = db.get(Transaction, tx_id)
     if tx is None or tx.workspace != ws.name:
         raise BackendError(404, f"Transaction {tx_id} not found in workspace {ws.name!r}")
+    integrity.check_transaction(tx)
     if tx.status != "open":
         raise BackendError(409, f"Transaction {tx_id} is {tx.status}")
     if tx.expires_at < now():
@@ -196,7 +199,7 @@ def acquire_lock(db: Session, ws: Workspace, info: Dict[str, Any], *, holder: st
     if tx is not None and serves_base(tx):
         # A saved plan made from an older version: refuse before Terraform changes
         # anything if what this transaction may change has changed since.
-        conflicts = changed_since(db, ws.name, tx.base_version_id, tx.scope, tx.id)
+        conflicts = changed_since(db, ws.name, tx.opened_version_id, tx.scope, tx.id)
         if conflicts:
             raise BackendError(409, "Changed since the plan was made: " + ", ".join(conflicts[:20])
                                     + ". Plan again.", {"conflicts": conflicts})
@@ -214,8 +217,8 @@ def serves_base(tx: Transaction) -> bool:
 
 def tx_read_state(db: Session, ws: Workspace, tx: Transaction) -> Optional[Dict[str, Any]]:
     """What Terraform reads at a transaction's address."""
-    if serves_base(tx) and tx.base_version_id is not None:
-        return version_state(db, tx.base_version_id)
+    if serves_base(tx) and tx.opened_version_id is not None:
+        return version_state(db, tx.opened_version_id)
     return live_state(db, ws)
 
 
@@ -264,7 +267,7 @@ def _same_content(a: Optional[Dict[str, Any]], b: Dict[str, Any]) -> bool:
 
 
 def write_state(db: Session, ws: Workspace, incoming: Any, *, principal: Principal, lock_id: Optional[str],
-                tx: Optional[Transaction] = None) -> Dict[str, Any]:
+                tx: Optional[Transaction] = None, source: str = "terraform") -> Dict[str, Any]:
     """Store what Terraform pushed. Returns what happened, for the audit log."""
     if ws.frozen:
         raise BackendError(423, f"Workspace {ws.name!r} is frozen; nothing may write to it")
@@ -281,11 +284,11 @@ def write_state(db: Session, ws: Workspace, incoming: Any, *, principal: Princip
     current = live_state(db, ws)
 
     if tx is None:
-        return _write_whole(db, ws, incoming, current, locks, principal=principal, lock_id=lock_id)
+        return _write_whole(db, ws, incoming, current, locks, principal=principal, lock_id=lock_id, source=source)
     return _write_tx(db, ws, incoming, current, locks, principal=principal, lock_id=lock_id, tx=tx)
 
 
-def _write_whole(db, ws, incoming, current, locks, *, principal, lock_id):
+def _write_whole(db, ws, incoming, current, locks, *, principal, lock_id, source="terraform"):
     if ws.require_transaction:
         raise BackendError(403, f"Workspace {ws.name!r} only accepts writes through a transaction: open one "
                                 f"in Diffplane (POST /api/plugins/tfstate_backend/transactions) and use its "
@@ -303,9 +306,10 @@ def _write_whole(db, ws, incoming, current, locks, *, principal, lock_id):
     if hits:
         raise BackendError(403, "These resources are protected and change only through a transaction of an "
                                 "approved change: " + ", ".join(hits[:20]), {"protected": hits})
-    version = _store(db, ws, incoming, serial=incoming["serial"], source="terraform", principal=principal,
+    version = _store(db, ws, incoming, serial=incoming["serial"], source=source, principal=principal,
                      tx=None, client_serial=incoming["serial"], d=d)
-    return {"result": "stored", "version_id": version.id, "serial": version.serial, "summary": version.summary}
+    return {"result": "stored", "workspace": ws.name, "version_id": version.id, "serial": version.serial,
+            "record_hash": version.record_hash, "summary": version.summary}
 
 
 def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
@@ -316,7 +320,8 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
         raise BackendError(409, f"serial {incoming['serial']} is older than this transaction's last write "
                                 f"({tx.last_client_serial})")
 
-    base = version_state(db, tx.base_version_id)
+    base_id = tx.opened_version_id if serves_base(tx) else tx.base_version_id
+    base = version_state(db, base_id)
     d = sm.diff(base, incoming)
     changed = sm.managed_changes(d)
 
@@ -333,12 +338,12 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
     # Versions others wrote since this run read the state, and what they changed.
     others_since = db.query(StateVersion.id).filter(
         StateVersion.workspace == ws.name,
-        StateVersion.id > (tx.base_version_id or 0),
+        StateVersion.id > (base_id or 0),
         (StateVersion.tx_id.is_(None)) | (StateVersion.tx_id != tx.id),
     ).first() is not None
     since = db.query(ResourceChange).filter(
         ResourceChange.workspace == ws.name,
-        ResourceChange.version_id > (tx.base_version_id or 0),
+        ResourceChange.version_id > (base_id or 0),
         (ResourceChange.tx_id.is_(None)) | (ResourceChange.tx_id != tx.id),
     ).all()
     conflicts = sorted({c.address for c in since if c.mode != "data" and c.address in changed})
@@ -364,8 +369,8 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
     version = _store(db, ws, new_state, serial=serial, source=source, principal=principal, tx=tx,
                      client_serial=incoming["serial"], d=d_live)
     tx.last_client_serial = incoming["serial"]
-    return {"result": "merged" if source == "merge" else "stored", "version_id": version.id,
-            "serial": version.serial, "summary": version.summary, "tx_id": tx.id}
+    return {"result": "merged" if source == "merge" else "stored", "workspace": ws.name, "version_id": version.id,
+            "serial": version.serial, "record_hash": version.record_hash, "summary": version.summary, "tx_id": tx.id}
 
 
 def _store(db: Session, ws: Workspace, state: Dict[str, Any], *, serial: int, source: str, principal_name: str = None,
@@ -380,8 +385,10 @@ def _store(db: Session, ws: Workspace, state: Dict[str, Any], *, serial: int, so
         terraform_version=state.get("terraform_version"), state=state, sha256=sm.digest(state),
         source=source, parent_version_id=ws.current_version_id, tx_id=tx.id if tx else None,
         change_id=tx.change_id if tx else None, client_serial=client_serial,
-        summary=sm.summary(d), created_by=by,
+        summary=sm.summary(d), created_by=by, created_at=now(),
     )
+    # Chained to the workspace's previous version and signed; never updated after.
+    integrity.seal_version(db, version)
     db.add(version)
     db.flush()
 
@@ -440,8 +447,10 @@ def create_token(db: Session, *, name: str, workspaces: List[str], permission: s
         raise BackendError(400, "permission is read or write")
     token_id = TOKEN_PREFIX + secrets.token_hex(8)
     secret = new_secret()
-    db.add(Token(id=token_id, secret_sha256=hash_secret(secret), name=name, workspaces=workspaces,
-                 permission=permission, tx_id=tx_id, created_by=by, expires_at=expires_at))
+    token = Token(id=token_id, secret_sha256=hash_secret(secret), name=name, workspaces=workspaces,
+                  permission=permission, tx_id=tx_id, created_by=by, expires_at=expires_at)
+    integrity.seal_token(token)
+    db.add(token)
     return {"username": token_id, "password": secret}
 
 
@@ -450,9 +459,14 @@ def verify_token(db: Session, token_id: str, secret: str) -> Optional[Token]:
     # Same work whether or not the id exists.
     expected = token.secret_sha256 if token else hash_secret("x" * 43)
     ok = hmac.compare_digest(expected, hash_secret(secret or ""))
-    if not token or not ok or token.revoked_at is not None:
+    if not token or not ok or integrity.is_revoked(db, token):
         return None
     if token.expires_at is not None and token.expires_at < now():
+        return None
+    if not integrity.token_is_authentic(token):
+        # The secret matched a row Diffplane did not sign: inserted or edited in the
+        # database. Refused, and loudly.
+        logger.critical("tfstate_backend: token %s does not verify against a trusted key; refused", token_id)
         return None
     return token
 
@@ -460,14 +474,24 @@ def verify_token(db: Session, token_id: str, secret: str) -> Optional[Token]:
 def dependents_of(db: Session, ws: Workspace, scope: List[str]) -> List[str]:
     """Resources that depend, directly or not, on something the scope covers, from
     the dependencies Terraform recorded in the live state. Replacing a resource
-    changes what its dependents were given, so Terraform changes them too."""
-    rows = db.query(ResourceInstance.resource_address, ResourceInstance.dependencies).filter(
-        ResourceInstance.workspace == ws.name, ResourceInstance.mode == "managed").all()
+    changes what its dependents were given, so Terraform changes them too.
+
+    Read from the verified live version, never from tf_resource_instances: those
+    rows are a derived index, and what widens a transaction's scope must not come
+    from anything that could be edited in the database."""
+    state = live_state(db, ws)
+    if state is None:
+        return []
     users: Dict[str, set] = {}
-    for address, deps in rows:
-        for dep in deps or []:
+    managed = set()
+    for entry in sm.instances(state).values():
+        if entry["header"].get("mode", "managed") != "managed":
+            continue
+        address = entry["resource_address"]
+        managed.add(address)
+        for dep in entry["instance"].get("dependencies") or []:
             users.setdefault(dep, set()).add(address)
-    reached = {address for address, _ in rows if sm.in_scope(scope, address)}
+    reached = {address for address in managed if sm.in_scope(scope, address)}
     reached |= {dep for dep in users if sm.in_scope(scope, dep)}
     todo, found = list(reached), set()
     while todo:
@@ -499,6 +523,7 @@ def begin_transaction(db: Session, ws: Workspace, *, scope: List[str], by: str, 
         if base is None or base.lineage != ws.lineage:
             raise BackendError(409, f"Workspace {ws.name!r} has no version with serial {base_serial}: "
                                     "the plan was not made from this state. Plan again.")
+        integrity.check_version(db, base)
         conflicts = changed_since(db, ws.name, base.id, scope)
         if conflicts:
             raise BackendError(409, "Changed since the plan was made: " + ", ".join(conflicts[:20])
@@ -511,10 +536,12 @@ def begin_transaction(db: Session, ws: Workspace, *, scope: List[str], by: str, 
                            {"protected": ws.protected, "scope": scope})
     ttl = max(60, min(int(ttl_seconds or DEFAULT_TX_TTL), MAX_TX_TTL))
     tx = Transaction(id=str(uuid.uuid4()), workspace=ws.name, status="open", scope=scope,
-                     base_version_id=base_version_id, pinned=base_serial is not None, change_id=change_id,
+                     base_version_id=base_version_id, opened_version_id=base_version_id,
+                     pinned=base_serial is not None, change_id=change_id,
                      environment=environment, approved=approved, note=note, plan_summary=plan_summary,
                      dependents=dependents, created_by=by,
                      expires_at=now() + timedelta(seconds=ttl))
+    integrity.seal_transaction(tx)
     db.add(tx)
     db.flush()
     creds = create_token(db, name=f"transaction {tx.id}", workspaces=[ws.name], permission="write", by=by,
@@ -543,6 +570,7 @@ def rollback(db: Session, ws: Workspace, version_id: int, *, by: str, approved: 
     target = db.get(StateVersion, version_id)
     if target is None or target.workspace != ws.name:
         raise BackendError(404, "Version not found in this workspace")
+    integrity.check_version(db, target)  # never make a tampered version live
     if ws.frozen:
         raise BackendError(423, f"Workspace {ws.name!r} is frozen")
     expire_stale(db, ws.name)
@@ -551,7 +579,15 @@ def rollback(db: Session, ws: Workspace, version_id: int, *, by: str, approved: 
         raise BackendError(423, "the state is locked; roll back when nothing is running", _lock_body(lock))
     if target.lineage != ws.lineage:
         raise BackendError(409, "that version belongs to another lineage")
-    current = live_state(db, ws) or EMPTY_STATE
+    try:
+        current = live_state(db, ws) or EMPTY_STATE
+    except IntegrityFailure as e:
+        # Recovery: the live version does not verify (forged or edited in the
+        # database). Compare with the newest version that does; the new, signed
+        # version becomes the head, and the bad row stays in history as evidence.
+        logger.critical("tfstate_backend: rolling %s back over a version that does not verify: %s", ws.name, e)
+        good = integrity.last_good_version(db, ws.name)
+        current = good.state if good is not None else EMPTY_STATE
     d = sm.diff(current, target.state)
     hits = _protected_hits(ws, sm.managed_changes(d))
     if hits and not approved:
