@@ -1217,8 +1217,9 @@ function showChangeDetails(changeId, focus = null) {
         fetch(`/api/changes/${encodeURIComponent(changeId)}/approvals`).then(r => r.ok ? r.json() : null).catch(() => null),
         fetch(`/api/changes/${encodeURIComponent(changeId)}/deploy-plan`).then(r => r.ok ? r.json() : null).catch(() => null),
         fetch(`/api/plugins/security_scan/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch(`/api/plugins/ansible_facts/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null)
-    ]).then(([fetchedChange, deployments, approvals, deployPlan, security, facts]) => {
+        fetch(`/api/plugins/ansible_facts/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch(`/api/plugins/c3x/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]).then(([fetchedChange, deployments, approvals, deployPlan, security, facts, cost]) => {
         const factsByDeployment = Object.fromEntries(((facts && facts.deployments) || []).map(f => [f.deployment_id, f]));
         const factsPlanButton = facts
             ? `<button class="btn-sm" onclick="showFactsPage('${escJs(changeId)}',null,'plan')">Expected changes</button>` : '';
@@ -1286,6 +1287,7 @@ function showChangeDetails(changeId, focus = null) {
                 </div>
                 ${approvalHtml}
                 ${securityHtml(changeId, security)}
+                ${costHtml(changeId, cost)}
                 ${targetsHtml(changeId, targets, deployments, isAuthor, approvals ? approvals.decisions : [])}
                 ${isReleaseChange(change) ? releaseDetailsHtml(change) : ''}
                 <div class="deployments-section">
@@ -1309,6 +1311,7 @@ function showChangeDetails(changeId, focus = null) {
         detailsDiv.innerHTML = `
             ${governance}
             ${securityHtml(changeId, security)}
+            ${costHtml(changeId, cost)}
             ${isReleaseChange(change) ? releaseDetailsHtml(change) : ''}
             <div class="change-actions">
                 ${mayDeploy ? `<button class="btn-primary" onclick="openDeploymentModal('${escJs(changeId)}')">
@@ -1414,6 +1417,89 @@ function securityHtml(changeId, sec) {
             ${sec.total > (sec.findings || []).length ? `<p class="approval-detail">Showing the first ${sec.findings.length}.</p>` : ''}
         </details>
     </div>`;
+}
+
+// --- Monthly cost (c3x plugin) -----------------------------------------------------
+
+function money(value, currency) {
+    const n = Number(value || 0);
+    try {
+        return n.toLocaleString(undefined, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 2 });
+    } catch (e) {
+        return `${n.toFixed(2)} ${currency || ''}`;
+    }
+}
+
+function signedMoney(value, currency) {
+    const n = Number(value || 0);
+    return `${n > 0 ? '+' : n < 0 ? '−' : '±'}${money(Math.abs(n), currency)}`;
+}
+
+// The cost policies see (input.change.cost) and the estimate it comes from. Shown
+// even when unavailable, so "no figure" is never mistaken for "no cost".
+function costHtml(changeId, data) {
+    if (!data) return '';
+    const cost = data.cost || {};
+    const est = data.estimate;
+    const policy = data.policy || {};
+    const above = policy.requires_extra_approver === true;
+    const level = above ? 'elevated' : !cost.available ? 'unknown' : 'normal';
+    const head = `<div class="security-head">
+        <h3 style="margin:0;">Monthly cost</h3>
+        <span class="security-level level-${level}">${cost.available ? `${esc(signedMoney(cost.diff_monthly, cost.currency))}/mo` : 'cost unavailable'}</span>
+        ${policy.extra_approver_threshold != null ? `<span class="approval-detail">extra approver above ${esc(money(policy.extra_approver_threshold, cost.currency || 'USD'))}/mo</span>` : ''}
+        <span class="approval-detail">${costRuleLabel(cost.policy)}</span>
+        <button class="btn-secondary btn-sm editor-only" style="margin-left:auto;" onclick="estimateChangeCost('${escJs(changeId)}', this)">Estimate cost</button>
+    </div>`;
+    if (!cost.available) {
+        return `<div class="security-section cost-section">${head}
+            ${above ? `<div class="security-advice"><strong>${esc(policy.advice || 'Cost rule requires an extra approver')}.</strong></div>` : ''}
+            <p class="approval-detail">${esc(cost.reason || 'No cost estimate')}. Policies see <code>cost.available = false</code>.</p></div>`;
+    }
+    const resources = ((est && est.summary && est.summary.top_resources) || []).filter(r => r.diff_monthly || r.monthly_cost);
+    const rows = resources.map(r => `<tr><td><code>${esc(r.name)}</code>${r.change ? ` <span class="approval-detail">${esc(r.change)}</span>` : ''}</td>
+        <td style="text-align:right;">${r.monthly_cost != null ? esc(money(r.monthly_cost, cost.currency)) : '–'}</td>
+        <td style="text-align:right;">${r.diff_monthly != null ? esc(signedMoney(r.diff_monthly, cost.currency)) : '–'}</td></tr>`).join('');
+    const s = (est && est.summary) || {};
+    return `<div class="security-section cost-section">
+        ${head}
+        ${above ? `<div class="security-advice"><strong>${esc(policy.advice || policy.reason || 'Monthly cost above the threshold')}.</strong>
+            <span>A third approver is required.</span></div>` : ''}
+        <div class="approval-detail">${esc(money(cost.past_total_monthly, cost.currency))}/mo now → <strong>${esc(money(cost.total_monthly, cost.currency))}/mo</strong> after this change</div>
+        ${est && est.compared_to_change_id && est.diff_vs_previous_monthly_cost != null
+            ? `<div class="approval-detail">vs. last approved change ${esc(est.compared_to_change_id)}: ${esc(signedMoney(est.diff_vs_previous_monthly_cost, cost.currency))}/mo</div>` : ''}
+        <div class="approval-detail">${esc((est && est.tool) || 'c3x')} ${esc((est && est.tool_version) || '?')} · ${esc(s.resources_priced ?? '?')} resource(s) priced at list rates
+            · ${est && est.config_source === 'repository' ? `commit <code>${esc((est.commit_sha || '').slice(0, 8))}</code>` : 'executor configuration'}
+            · ${est ? esc(utcDate(est.created_at).toLocaleString()) : ''}
+            ${est ? `· <a href="/api/plugins/c3x/estimates/${encodeURIComponent(est.id)}/raw" target="_blank" rel="noopener">c3x JSON</a> <code title="SHA-256 of the evidence">${esc((est.raw_sha256 || '').slice(0, 12))}…</code>` : ''}</div>
+        ${rows ? `<details style="margin-top:6px;"><summary style="cursor:pointer;">${esc(resources.length)} resource(s) with a cost</summary>
+            <table class="security-table"><thead><tr><th>Resource</th><th style="text-align:right;">Monthly</th><th style="text-align:right;">Change</th></tr></thead>
+            <tbody>${rows}</tbody></table></details>` : ''}
+        ${(s.caveats || []).length ? `<details style="margin-top:6px;"><summary style="cursor:pointer;">⚠ ${esc(s.caveat_count)} line(s) priced on an assumption</summary>
+            <ul style="margin:4px 0 4px 18px;">${s.caveats.map(c => `<li><code>${esc(c.resource)}</code> ${esc(c.line)}: <strong>${esc(c.code)}</strong> ${esc(c.detail)}</li>`).join('')}</ul></details>` : ''}
+    </div>`;
+}
+
+// Which cost rule decided (plugins/c3x/rules.py): workspace, global or built-in.
+function costRuleLabel(rule) {
+    if (!rule) return '';
+    if (rule.error) return `<span class="rejected">cost rule unknown: ${esc(rule.error)}</span>`;
+    const where = rule.scope === 'workspace' ? `workspace <code>${esc(rule.workspace)}</code> rule #${esc(rule.rule_id)}`
+        : rule.scope === 'global' ? `global rule #${esc(rule.rule_id)}`
+        : rule.scope === 'strictest' ? `strictest of rules ${(rule.rule_id || []).map(i => i == null ? 'default' : '#' + esc(i)).join(', ')}`
+        : 'built-in default rule';
+    return `<a href="#" onclick="showSection && showSection('costrules'); return false;" title="Cost Rules">${where}</a>`;
+}
+
+async function estimateChangeCost(changeId, button) {
+    if (button) { button.disabled = true; button.textContent = 'Estimating…'; }
+    try {
+        // A failure is stored with its reason and shown in the panel; no dialog.
+        await fetch(`/api/plugins/c3x/changes/${encodeURIComponent(changeId)}/estimate`, { method: 'POST' });
+    } finally {
+        await loadChanges();
+        showChangeDetails(changeId);
+    }
 }
 
 // --- Grace periods and mitigations ---------------------------------------------------

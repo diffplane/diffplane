@@ -47,3 +47,16 @@ def test_frontend_uses_the_same_boundaries():
     assert "90" in fn and "60" in fn and "30" in fn
     # The old 0-5 scale must be gone.
     assert "risk_score >= 4" not in js
+
+
+def test_cost_factor_is_scored_and_explained():
+    """The cost term (policies/cost.rego via plugins/c3x) is part of the score
+    with +10 above the threshold and +20 above 5x, and explained by services/risk.py."""
+    from services.risk import TERMS
+
+    rego = open(os.path.join(ROOT, "policies", "risk_assessment.rego"), encoding="utf-8").read()
+    total = re.search(r"risk_score = score \{.*?\}", rego, re.S).group(0)
+    assert "cost_risk" in total
+    assert re.search(r"cost_risk = 20 \{\s*data\.diffplane\.cost\.far_above_threshold", rego)
+    assert re.search(r"cost_risk = 10 \{\s*data\.diffplane\.cost\.above_threshold", rego)
+    assert "cost_risk" in [term for term, _, _ in TERMS]

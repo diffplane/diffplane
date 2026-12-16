@@ -16,6 +16,29 @@ RUN apk upgrade --no-cache && \
     apk add --no-cache python3 git ca-certificates && \
     tofu version
 
+# c3x (Apache-2.0, github.com/c3xdev/c3x) prices plan.json for the c3x plugin. No API
+# key or account; it sends resource types and pricing attributes to its pricing API
+# (pricing.c3x.dev unless C3X_PRICING_ENDPOINT says otherwise), never the plan file,
+# state or credentials. Pinned and checked against the release's checksums.txt;
+# bump all three together.
+ARG C3X_VERSION=0.3.21
+ARG C3X_SHA256_AMD64=62422cdac7a9c49f3375fdabfc9d1f4f5aaf2b137ccdc304d8038fdf16923843
+ARG C3X_SHA256_ARM64=a223324453f55f07afc9ff265fd5dc5a682ba8cd6ba947809274e5b6d2f9896b
+RUN set -eu; \
+    arch="$(apk --print-arch)"; \
+    case "$arch" in \
+      x86_64)  goarch=amd64; sum="$C3X_SHA256_AMD64" ;; \
+      aarch64) goarch=arm64; sum="$C3X_SHA256_ARM64" ;; \
+      *) echo "no c3x build for $arch" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/c3x.tar.gz \
+      "https://github.com/c3xdev/c3x/releases/download/v${C3X_VERSION}/c3x_${C3X_VERSION}_linux_${goarch}.tar.gz"; \
+    echo "${sum}  /tmp/c3x.tar.gz" | sha256sum -c -; \
+    mkdir /tmp/c3x && tar -xzf /tmp/c3x.tar.gz -C /tmp/c3x; \
+    install -m 0755 /tmp/c3x/c3x /usr/local/bin/c3x; \
+    rm -rf /tmp/c3x /tmp/c3x.tar.gz; \
+    c3x --version
+
 # Runs unprivileged. The server works in temporary directories, so the user only
 # needs to own /workspace (the terraform_state volume is initialised from it).
 RUN adduser -D -u 10001 terraform && \

@@ -107,6 +107,20 @@ required_approvers = 3 {
     input.change.environment == "production"
 }
 
+# Cost (plugins/c3x, policies/cost.rego): a change that raises the monthly cost
+# above the threshold of its workspace's cost rule needs a third approver, like an
+# elevated security level; so does an unknown cost where the rule says so, and any
+# change whose rule cannot be determined. Yields 3 like the rules above, so a
+# change matching several is not a conflict.
+required_approvers = 3 {
+    data.diffplane.cost.requires_extra_approver
+}
+
+cost_advice = reason {
+    data.diffplane.cost.requires_extra_approver
+    reason := sprintf("%s: a third approver is required", [data.diffplane.cost.advice])
+}
+
 # Separate from approval_reason: two values for one complete rule fail the package.
 security_advice = reason {
     input.change.security.level == "elevated"

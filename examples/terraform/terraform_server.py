@@ -34,6 +34,79 @@ def token_ok(header, token=None) -> bool:
 # overrides it, e.g. TF_BINARY=terraform on an image that ships Terraform instead.
 TF_BINARY = os.getenv("TF_BINARY") or ("tofu" if shutil.which("tofu") else "terraform")
 
+# c3x (plugins/c3x): when a plan request carries a "cost" object, the plan is saved,
+# converted to plan.json and priced. c3x needs no API key; a self-hosted pricing
+# API's token, if any, comes with the request, so the executor holds no secret.
+C3X_BINARY = shutil.which("c3x")
+
+
+def _c3x_version():
+    if not C3X_BINARY:
+        return None
+    try:
+        res = subprocess.run([C3X_BINARY, "--version"], capture_output=True, text=True, timeout=10)
+        # "c3x version 0.3.21"
+        return res.stdout.strip().split()[-1] if res.returncode == 0 and res.stdout.strip() else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+C3X_VERSION = _c3x_version()
+
+
+def health_body():
+    return {
+        "status": "healthy",
+        "executor_id": os.getenv("TF_EXECUTOR_ID", "terraform-executor-01"),
+        "c3x": {"installed": C3X_VERSION is not None, "version": C3X_VERSION},
+    }
+
+
+def price_plan(run_dir, settings, output):
+    """Price the saved plan (tfplan) with c3x. Returns (cost, error); cost holds
+    `c3x diff` (the delta against the plan's prior state), `c3x estimate` (line items
+    and caveats) and, when the previous approved estimate was sent, `c3x diff
+    --baseline` against it. A failure never fails the plan."""
+    if not C3X_BINARY:
+        return None, "c3x is not installed on this executor"
+    show = subprocess.run([TF_BINARY, "show", "-json", "tfplan"], cwd=run_dir, capture_output=True, text=True)
+    if show.returncode != 0:
+        return None, f"{TF_BINARY} show -json failed: {show.stderr.strip()[:500]}"
+    with open(os.path.join(run_dir, "plan.json"), "w") as f:
+        f.write(show.stdout)
+    # A plan JSON needs no modules; never fetch any (untrusted-input mode).
+    env = {**os.environ, "C3X_NO_REMOTE_MODULES": "true"}
+    if settings.get("pricing_token"):
+        env["C3X_PRICING_TOKEN"] = settings["pricing_token"]   # environment only, never argv
+    common = ["--path", "plan.json", "--format", "json"]
+    if settings.get("currency") and settings["currency"].upper() != "USD":
+        common += ["--currency", settings["currency"].upper()]
+    if settings.get("pricing_endpoint"):
+        common += ["--pricing-endpoint", settings["pricing_endpoint"]]
+
+    def run_json(args):
+        # The JSON goes back in the response, not into the log.
+        res = subprocess.run([C3X_BINARY, *args], cwd=run_dir, capture_output=True, text=True,
+                             env=env, timeout=300)
+        output.append(f"$ c3x {' '.join(args)}\n{res.stderr}")
+        if res.returncode != 0:
+            raise RuntimeError(f"c3x {args[0]} exited with {res.returncode}: {res.stderr.strip()[-500:]}")
+        return json.loads(res.stdout)
+
+    try:
+        cost = {"diff": run_json(["diff", *common]), "estimate": run_json(["estimate", *common]),
+                "vs_previous": None}
+        if settings.get("compare_to"):
+            with open(os.path.join(run_dir, "previous.json"), "w") as f:
+                json.dump(settings["compare_to"], f)
+            try:
+                cost["vs_previous"] = run_json(["diff", *common, "--baseline", "previous.json"])
+            except (RuntimeError, ValueError) as e:
+                output.append(f"comparison with the previous approved estimate failed: {e}")
+    except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
+        return None, str(e)
+    return cost, None
+
 
 class TerraformHandler(http.server.BaseHTTPRequestHandler):
     def _authorized(self):
@@ -51,20 +124,14 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
-            self.wfile.write(json.dumps({
-                "status": "healthy",
-                "executor_id": os.getenv("TF_EXECUTOR_ID", "terraform-executor-01")
-            }).encode())
+            self.wfile.write(json.dumps(health_body()).encode())
         elif not self._authorized():
             return
         elif self.path == '/':
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
-            self.wfile.write(json.dumps({
-                "status": "healthy",
-                "executor_id": os.getenv("TF_EXECUTOR_ID", "terraform-executor-01")
-            }).encode())
+            self.wfile.write(json.dumps(health_body()).encode())
         else:
             self.send_response(404)
             self.end_headers()
@@ -130,11 +197,19 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
             if req.get('workspace') and not step([TF_BINARY, "workspace", "select", "-or-create", req['workspace']]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
 
+            pricing = req.get('cost') if command == 'plan' else None
             cmd_args = [TF_BINARY, command, "-input=false", "-no-color"]
             if command in ("apply", "destroy"):
                 cmd_args.append("-auto-approve")
+            if pricing is not None:
+                cmd_args.append("-out=tfplan")
             ok = step(cmd_args)
-            self._reply(200 if ok else 400, {"status": "completed" if ok else "failed", "output": "\n".join(output)})
+            body = {"status": "completed" if ok else "failed"}
+            if ok and pricing is not None:
+                body["cost"], body["cost_error"] = price_plan(run_dir, pricing, output)
+                body["cost_tool"], body["cost_tool_version"] = "c3x", C3X_VERSION
+            body["output"] = "\n".join(output)
+            self._reply(200 if ok else 400, body)
         finally:
             shutil.rmtree(base_dir, ignore_errors=True)
 

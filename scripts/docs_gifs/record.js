@@ -20,6 +20,9 @@ const ROOT = path.resolve(__dirname, '../..');
 const OUT = path.resolve(ROOT, process.env.OUT || 'docs/images/gifs');
 const W = 1440, H = 900;
 const GIF_WIDTH = 1100, GIF_FPS = 10;
+// Clips also encoded as MP4 into docs/images/videos (embedded with <video> in the docs).
+const VIDEO_CLIPS = ['cost-c3x'];
+const VIDEO_OUT = path.resolve(ROOT, process.env.VIDEO_OUT || 'docs/images/videos');
 
 // Cursor, click ripple and caption bar. The DEVELOPMENT MODE! banner stays visible:
 // the clips are recorded on a development stack and should say so.
@@ -219,6 +222,53 @@ Plan: 1 to add, 1 to change, 1 to destroy.
 `;
 
 const CLIPS = {
+  // ---------------------------------------------------------------- Cost (c3x plugin)
+  // Needs a change priced above the threshold (CHG-COST-A, +$584/mo), one planned in the
+  // payments-prod workspace under an approved $25 rule (CHG-RULE-PROD), and admin2.
+  // Both are priced from real OpenTofu plans through the terraform executor.
+  async 'cost-c3x'(R) {
+    const { page } = R;
+    await login(R);
+    await R.caption('c3x prices the OpenTofu plan of every change: open-source, no API key');
+    await openChange(R, 'demo/payments-infra', 'CHG-COST-A');
+    await R.reveal('#change-details .cost-section', 'start');
+    await R.wait(1800);
+    await R.caption('+$584/month is above the $500 threshold: OPA asks for a third approver and adds risk');
+    await R.moveTo(page.locator('#change-details .cost-section .security-advice').first()); await R.wait(2400);
+    await R.caption('Each resource with its monthly cost, from the plan');
+    await R.click(page.locator('#change-details .cost-section summary:has-text("resource")').first(), { after: 2600 });
+    await R.closeModal();
+
+    await R.caption('Cost Rules: the threshold per OpenTofu workspace (tfstate), changed at runtime');
+    await R.nav('costrules', 2600);
+    await R.caption('An admin proposes a rule for the staging workspace');
+    await R.type('#costrules-workspace', 'staging');
+    await R.type('#costrules-threshold', '250', 80);
+    await R.click('#costrules-unknown', { after: 300 });
+    await R.type('#costrules-reason', 'Staging budget: rises above $250/mo need a third approver', 18);
+    await R.click('#costrules-propose-card button:has-text("Propose")', { after: 1400 });
+    await R.caption('Four-eyes: it is not in force until another admin approves it');
+    await R.reveal('#costrules-pending', 'center'); await R.wait(2600);
+
+    await R.caption('A second admin approves: signed, audited and in force at once');
+    await page.goto(BASE + '/logout');
+    await page.waitForSelector('#login-screen', { state: 'visible' });
+    await page.fill('#username', 'admin2'); await page.fill('#password', 'admin2pass');
+    await page.click('#login-form button[type="submit"]');
+    await page.waitForSelector('#main-app', { state: 'visible' });
+    await R.nav('costrules', 1800);
+    await R.click(page.locator('#costrules-pending button:has-text("Approve")').first(), { after: 2000 });
+    await R.reveal('#costrules-in-force', 'center'); await R.wait(2400);
+
+    await R.caption('A change planned in payments-prod: $30/month, but that workspace\'s rule says above $25');
+    await R.nav('dashboard', 900);
+    const item = page.locator('.change-item:has-text("CHG-RULE-PROD")').first();
+    if (!(await item.isVisible())) await R.click(page.locator('summary:has-text("demo/payments-infra")').first(), { after: 600 });
+    await R.click(item, { after: 1400 });
+    await R.reveal('#change-details .cost-section', 'start');
+    await R.wait(3200);
+  },
+
   // ---------------------------------------------------------------- Ansible executor
   async 'ansible-receptor-nodes'(R) {
     const { page } = R;
@@ -677,6 +727,12 @@ function encode(frames, clip) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf',
     `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192:stats_mode=diff[p];` +
     '[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', gif], { stdio: 'inherit' });
+  if (VIDEO_CLIPS.includes(clip)) {
+    fs.mkdirSync(VIDEO_OUT, { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf',
+      'fps=25,scale=1280:-2:flags=lanczos', '-c:v', 'libx264', '-preset', 'slow', '-crf', '26',
+      '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path.join(VIDEO_OUT, `${clip}.mp4`)], { stdio: 'inherit' });
+  }
   fs.rmSync(dir, { recursive: true, force: true });
   return gif;
 }

@@ -1,0 +1,13 @@
+{
+  "section": "costrules",
+  "nav": {
+    "label": "Cost Rules",
+    "icon": "i-sliders",
+    "group": "Governance",
+    "title": "Cost Rules",
+    "subtitle": "Monthly cost thresholds per OpenTofu workspace (tfstate), changed four-eyes and in force immediately"
+  },
+  "html": "section.html",
+  "scripts": ["costrules.js"],
+  "styles": []
+}
