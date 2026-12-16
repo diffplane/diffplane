@@ -266,6 +266,20 @@ audit_logger.log_success(
 )
 ```
 
+### Plugin events: cost and drift
+
+| Action | Plugin | Recorded when |
+|---|---|---|
+| `cost.estimate` | `c3x` | A change's plan is priced, with the result and the cost rule that applied |
+| `cost.policy.propose` | `c3x` | An admin proposes a cost rule for a workspace or the global one |
+| `cost.policy.decide` | `c3x` | A second admin approves or rejects it (signed) |
+| `drift.check` | `tfdriftcheck` | Every drift check, with its status (`in_sync`, `drift`, `error`) and counts |
+| `drift.detected` | `tfdriftcheck` | New drift: the drift change is opened |
+| `drift.resolved` | `tfdriftcheck` | A drifted workspace is in sync again |
+| `drift.target` | `tfdriftcheck` | An admin adds a workspace, turns one off or on, or changes its inventory or ignore list |
+
+See [Cost (c3x)](C3X.md) and [Drift check](DRIFT_CHECK.md).
+
 ## Integration Patterns
 
 ### Automatic Logging with Middleware

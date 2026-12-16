@@ -123,7 +123,8 @@ Location: `policies/risk_assessment.rego`
 - Environment (prod=30, staging=15, dev=5)
 - Destructive changes (20 points per resource)
 - Replacements (15 points per resource)
-- Drift detection (25 points)
+- Drift detection (25 points; set by the `tfdriftcheck` plugin)
+- Cost (set by the `c3x` plugin, see `policies/cost.rego`)
 - Database resources (20 points)
 - Network/security resources (15 points)
 
@@ -171,6 +172,18 @@ curl -X POST -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data
 #   }
 # }
 ```
+
+### Inputs from plugins
+
+Plugins add facts to `input.change` before every decision:
+
+| Input | Plugin | Used by |
+|---|---|---|
+| `input.change.cost` (`available`, `diff_monthly`, `currency`, `policy` with the cost rule in force) | `c3x` | `policies/cost.rego`: a third approver above the rule's threshold, and cost risk. See [Cost (c3x)](C3X.md) |
+| `input.change.drift_detected`, `input.change.drift` (`unresolved`, `targets`, `is_drift_change`) | `tfdriftcheck` | `policies/risk_assessment.rego`: +25 risk and a recommendation naming the drift change. See [Drift check](DRIFT_CHECK.md) |
+
+A plugin that is not loaded adds nothing: `cost` is then absent (treated as cost
+unavailable) and `drift_detected` is false.
 
 ### Deployment Window Policy
 

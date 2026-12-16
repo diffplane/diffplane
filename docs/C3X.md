@@ -13,6 +13,8 @@ security result does.
 
 *A change priced above the threshold, a workspace rule proposed by one admin and approved by another, and a change under that rule (DEV stack).*
 
+For reviewers and admins, the short task guide is [Help: What a change costs](HELP_COST.md).
+
 ## How it works
 
 1. A plan of a change runs on the OpenTofu executor (`Dockerfile.terraform`, which
@@ -128,7 +130,7 @@ goes in the Secret.
 
 ## Health
 
-`GET /api/plugins/c3x/health` reports the plugin **unhealthy** when the executor has
+`GET /api/plugins/{plugin_name}/health` (here `c3x`) reports the plugin **unhealthy** when the executor has
 no `c3x` binary (the executor's `/healthz` reports its version) or cannot be reached.
 Changes still flow; policies see `cost.available = false`. If the pricing API cannot
 be reached, the estimate fails with the reason and the cost is unavailable.

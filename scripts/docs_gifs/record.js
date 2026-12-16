@@ -21,7 +21,7 @@ const OUT = path.resolve(ROOT, process.env.OUT || 'docs/images/gifs');
 const W = 1440, H = 900;
 const GIF_WIDTH = 1100, GIF_FPS = 10;
 // Clips also encoded as MP4 into docs/images/videos (embedded with <video> in the docs).
-const VIDEO_CLIPS = ['cost-c3x'];
+const VIDEO_CLIPS = ['cost-c3x', 'drift-check'];
 const VIDEO_OUT = path.resolve(ROOT, process.env.VIDEO_OUT || 'docs/images/videos');
 
 // Cursor, click ripple and caption bar. The DEVELOPMENT MODE! banner stays visible:
@@ -267,6 +267,36 @@ const CLIPS = {
     await R.click(item, { after: 1400 });
     await R.reveal('#change-details .cost-section', 'start');
     await R.wait(3200);
+  },
+
+  // ---------------------------------------------------------------- Drift (tfdriftcheck)
+  // Needs a workspace that drifted: a resource changed outside OpenTofu and one created
+  // outside every state, found by a check (DRIFT-1-1), and a change of the same
+  // repository and environment (CHG-PAY-2).
+  async 'drift-check'(R) {
+    const { page } = R;
+    await login(R);
+    await R.caption('Every hour, each OpenTofu workspace is checked for drift: the dashboard counts it');
+    await R.moveTo('#stat-card-drift'); await R.wait(1600);
+    await R.click('#stat-card-drift', { after: 1800 });
+    await R.caption('A change to a drifted workspace gets +25 risk until the drift is resolved or accepted');
+    const item = id => page.locator(`.change-item:has-text("${id}")`).first();
+    if (!(await item('CHG-PAY-2').isVisible())) await R.click(page.locator('summary:has-text("demo/payments-infra")').first(), { after: 700 });
+    await R.click(item('CHG-PAY-2'), { after: 1600 });
+    await R.reveal('#change-drift', 'center'); await R.wait(2800);
+    await R.caption('The drift itself is a change: what changed outside OpenTofu, and what no state manages');
+    await R.click(item('DRIFT-1-1'), { after: 1600 });
+    await R.reveal('#change-drift', 'start'); await R.wait(3600);
+    await R.caption('Approving it (two approvers) accepts the drift; applying the approved configuration undoes it');
+    await R.reveal('#change-details .change-governance', 'start'); await R.wait(2600);
+
+    await R.caption('Drift: every workspace, its last check and the time drift takes to resolve');
+    await R.nav('drift', 2600);
+    await R.caption('tofu plan -refresh-only -detailed-exitcode, plus an inventory of resources outside every state');
+    await R.click(page.locator('#drift-targets button:has-text("Details")').first(), { after: 1800 });
+    await R.reveal('#drift-detail-card', 'start'); await R.wait(3000);
+    await R.caption('Admins choose what the inventory lists and what it ignores; every check is kept as evidence');
+    await R.scroll(420); await R.wait(2800);
   },
 
   // ---------------------------------------------------------------- Ansible executor

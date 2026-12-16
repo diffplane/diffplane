@@ -121,6 +121,7 @@ request
 | Ansible execution via Receptor | `plugins/ansible_receptor/` | integration |
 | OpenTofu plan/apply | `plugins/terraform_executor/` | integration |
 | OpenTofu state diffing | `plugins/tfstate_parser/` | integration |
+| Scheduled drift detection (hourly; out-of-state resources) | `plugins/tfdriftcheck/` | integration |
 | Secrets management (Vault/AWS/Azure/GCP) | `plugins/secrets_manager/` | integration |
 | GitLab / GitHub pipeline tracking + approval | `plugins/gitlab_cicd/`, `plugins/github_actions/` | integration |
 | ArgoCD application sync | `plugins/argocd/` | integration |
@@ -161,6 +162,7 @@ under `disabled`. Discovery failures are reported at `ERROR` and surfaced under
 | `secrets_manager` | `/api/plugins/secrets_manager` | `secret_backends`, `discovered_secrets`, `secret_rotations` |
 | `terraform_executor` | `/api/plugins/terraform_executor` | `terraform_executors`, `terraform_executions` |
 | `tfstate_parser` | `/api/plugins/tfstate_parser` | `terraform_states`, `terraform_state_resources` |
+| `tfdriftcheck` | `/api/plugins/tfdriftcheck` | `drift_targets`, `drift_checks` (append-only) |
 
 Note that GitHub workflow runs are served at `/runs`, not `/workflow-runs`.
 
@@ -238,7 +240,8 @@ transition.
 ### Not started
 
 Multi-tenancy · fine-grained/resource-level RBAC · OpenTelemetry tracing · `/metrics` ·
-scheduled drift detection · signed evidence bundles · policy dry-run against history.
+signed evidence bundles · policy dry-run against history. (Scheduled drift detection:
+[tfdriftcheck](DRIFT_CHECK.md); Pulumi drift is not covered yet.)
 (Change *status* history is now partly covered: approval decisions are append-only.)
 
 ---

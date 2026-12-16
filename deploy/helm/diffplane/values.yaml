@@ -148,6 +148,11 @@ config:
   ARGOCD_ALLOW_DIRECT_SYNC: "false"
   SECRETS_ALLOW_SUPPLIED_VALUES: "false"
   SECURITY_FALSE_POSITIVE_DAYS: "180"
+  # Drift checks (docs/DRIFT_CHECK.md): seconds between rounds (0: off), the
+  # longest one check may take, and whether workspaces list out-of-state resources.
+  DRIFT_CHECK_INTERVAL: "3600"
+  DRIFT_CHECK_TIMEOUT: "600"
+  DRIFT_INVENTORY: "true"
   ARGOCD_SERVER: ""
   RECEPTOR_ADDRESS: ""
   RECEPTOR_NODE_ID: "vericontroller"
