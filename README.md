@@ -243,7 +243,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Start here
 * **[Quick Start](docs/product_manual_and_dev_guide.md#-quick-start)** — first run, verification, common failures
 * **[UI walkthroughs](docs/UI_WALKTHROUGHS.md)** — animated GIFs of every UI workflow: Ansible and OpenTofu executors, Tofu State Viz, the compliance tools
-* **[Help](docs/HELP.md)** — task guides: development mode, approvals, deploying, what a change costs, drift, audit verification, secret rotation, Receptor nodes, Helm install
+* **[Help](docs/HELP.md)** — task guides: development mode, approvals, deploying, audit verification, secret rotation, Receptor nodes, Helm install
 * **[Product Manual & Developer Guide](docs/product_manual_and_dev_guide.md)** — what the stack contains, feature status, API reference
 * **[Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md)** — components, plugins, data model, what is and is not implemented
 
