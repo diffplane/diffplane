@@ -21,7 +21,7 @@ const OUT = path.resolve(ROOT, process.env.OUT || 'docs/images/gifs');
 const W = 1440, H = 900;
 const GIF_WIDTH = 1100, GIF_FPS = 10;
 // Clips also encoded as MP4 into docs/images/videos (embedded with <video> in the docs).
-const VIDEO_CLIPS = ['cost-c3x', 'drift-check'];
+const VIDEO_CLIPS = ['tofu-cost-estimation', 'drift-check'];
 const VIDEO_OUT = path.resolve(ROOT, process.env.VIDEO_OUT || 'docs/images/videos');
 
 // Cursor, click ripple and caption bar. The DEVELOPMENT MODE! banner stays visible:
@@ -226,7 +226,7 @@ const CLIPS = {
   // Needs a change priced above the threshold (CHG-COST-A, +$584/mo), one planned in the
   // payments-prod workspace under an approved $25 rule (CHG-RULE-PROD), and admin2.
   // Both are priced from real OpenTofu plans through the terraform executor.
-  async 'cost-c3x'(R) {
+  async 'tofu-cost-estimation'(R) {
     const { page } = R;
     await login(R);
     await R.caption('c3x prices the OpenTofu plan of every change: open-source, no API key');

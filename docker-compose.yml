@@ -162,7 +162,7 @@ services:
       SECURITY_SCANNER_URL: http://trivy-scanner:8080
       # Facts store (ansible_facts plugin). Unset: no facts are captured.
       FACTS_DATABASE_URL: postgresql://facts:facts@facts-db:5432/facts
-      # c3x plugin (docs/C3X.md): prices each plan on the executor. No API key;
+      # c3x plugin (docs/TOFU_COST_ESTIMATION.md): prices each plan on the executor. No API key;
       # the executor needs to reach pricing.c3x.dev (or C3X_PRICING_ENDPOINT).
       C3X_CURRENCY: ${C3X_CURRENCY:-USD}
       C3X_PRICING_ENDPOINT: ${C3X_PRICING_ENDPOINT:-}
