@@ -1,0 +1,13 @@
+{
+  "section": "drift",
+  "nav": {
+    "label": "Drift",
+    "icon": "i-layers",
+    "group": "Infrastructure",
+    "title": "Drift",
+    "subtitle": "OpenTofu workspaces checked every hour for changes made outside OpenTofu and resources outside every state"
+  },
+  "html": "section.html",
+  "scripts": ["drift.js"],
+  "styles": []
+}

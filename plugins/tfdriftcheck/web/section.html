@@ -1,0 +1,36 @@
+<section class="stats-grid" id="drift-metrics" style="margin-bottom:16px;"></section>
+
+<div class="card" style="margin-bottom:16px;">
+    <div class="card-header">
+        <h2>Workspaces</h2>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin:0;" id="drift-schedule">Loading…</p>
+    </div>
+    <div class="card-body" id="drift-targets">Loading…</div>
+</div>
+
+<div class="card" id="drift-detail-card" style="margin-bottom:16px;display:none;">
+    <div class="card-header"><h2 id="drift-detail-title">Checks</h2></div>
+    <div class="card-body" id="drift-detail"></div>
+</div>
+
+<div class="card admin-only" id="drift-add-card">
+    <div class="card-header">
+        <h2>Add a workspace</h2>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
+            Workspaces Diffplane applied are added by themselves, at the commit last applied. Add others here: the
+            executor plans the configuration bundled with it.
+        </p>
+    </div>
+    <div class="card-body">
+        <div style="display:grid;grid-template-columns:repeat(3, minmax(160px, 1fr));gap:12px;">
+            <div class="form-group"><label for="drift-name">Name *</label><input type="text" id="drift-name" placeholder="payments production"></div>
+            <div class="form-group"><label for="drift-repository">Repository * <span class="approval-detail">(its changes get the drift)</span></label><input type="text" id="drift-repository"></div>
+            <div class="form-group"><label for="drift-environment">Environment *</label><input type="text" id="drift-environment" placeholder="production"></div>
+            <div class="form-group"><label for="drift-executor">Executor *</label><select id="drift-executor"></select></div>
+            <div class="form-group"><label for="drift-workspace">Workspace</label><input type="text" id="drift-workspace" placeholder="default"></div>
+            <div class="form-group"><label for="drift-ignore">Ignore <span class="approval-detail">(type:id globs, comma-separated)</span></label><input type="text" id="drift-ignore" placeholder="aws_instance:i-0bastion*"></div>
+        </div>
+        <button class="btn-primary" onclick="addDriftTarget(this)">Add</button>
+        <span id="drift-add-result" class="approval-detail" style="margin-left:10px;"></span>
+    </div>
+</div>

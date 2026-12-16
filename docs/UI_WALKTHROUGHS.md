@@ -25,6 +25,7 @@ are recorded as `admin` unless noted.
   [Release templates](#compliance-release-templates) · [Signed releases](#security-keys-and-signed-release-notes) ·
   [GitLab users](#gitlab-users) · [Audit log](#audit-log-integrity) · [Notifications](#notifications)
 * [Monthly cost (c3x)](#monthly-cost-c3x)
+* [Drift check](#drift-check)
 
 ---
 
@@ -252,5 +253,20 @@ Recorded as `admin`, then `admin2` for the approval.
 
 <video controls muted playsinline preload="metadata" width="100%">
   <source src="images/videos/cost-c3x.mp4" type="video/mp4">
+</video>
+
+---
+
+## Drift check
+
+Every hour each OpenTofu workspace is checked: `tofu plan -refresh-only
+-detailed-exitcode`, and an inventory of cloud resources no state manages. Drift opens a
+`drift` change and adds +25 risk to every change of that workspace until a check finds
+it in sync again or the drift change is approved. The dashboard's **Drift** card filters
+them; the **Drift** page (Infrastructure) lists every workspace, its checks, and what the
+inventory lists and ignores. Reference: [Drift check](DRIFT_CHECK.md).
+
+<video controls muted playsinline preload="metadata" width="100%">
+  <source src="images/videos/drift-check.mp4" type="video/mp4">
 </video>
 

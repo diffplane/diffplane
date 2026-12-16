@@ -58,6 +58,7 @@ APPEND_ONLY_TABLES = (
     "cost_estimates",
     # Cost rules and their four-eyes decisions (plugins/c3x/rules.py, migration 0024).
     "cost_policy_proposals", "cost_policy_decisions",
+    "drift_checks",
 )
 
 ROOT = os.path.dirname(os.path.abspath(__file__))

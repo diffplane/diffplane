@@ -54,14 +54,6 @@ def _c3x_version():
 C3X_VERSION = _c3x_version()
 
 
-def health_body():
-    return {
-        "status": "healthy",
-        "executor_id": os.getenv("TF_EXECUTOR_ID", "terraform-executor-01"),
-        "c3x": {"installed": C3X_VERSION is not None, "version": C3X_VERSION},
-    }
-
-
 def price_plan(run_dir, settings, output):
     """Price the saved plan (tfplan) with c3x. Returns (cost, error); cost holds
     `c3x diff` (the delta against the plan's prior state), `c3x estimate` (line items
@@ -106,6 +98,114 @@ def price_plan(run_dir, settings, output):
     except (RuntimeError, ValueError, subprocess.SubprocessError) as e:
         return None, str(e)
     return cost, None
+
+
+# What this executor can do besides plan/apply/destroy; Diffplane's tfdriftcheck plugin
+# reads it from /healthz before it asks for a drift check.
+CAPABILITIES = ["drift"]
+
+# Drift checks (plugins/tfdriftcheck) add the inventory under this name: data sources
+# only, read by a separate plan that is never applied.
+INVENTORY_FILE = "zz_diffplane_inventory.tf"
+INVENTORY_PREFIX = "diffplane_inventory_"
+MASK = "(sensitive)"
+
+
+def health_body():
+    return {
+        "status": "healthy",
+        "executor_id": os.getenv("TF_EXECUTOR_ID", "terraform-executor-01"),
+        "c3x": {"installed": C3X_VERSION is not None, "version": C3X_VERSION},
+        "capabilities": CAPABILITIES,
+    }
+
+
+def masked(value, sensitive):
+    """`value` with what OpenTofu marks sensitive replaced by MASK."""
+    if sensitive is True:
+        return MASK
+    if isinstance(value, dict):
+        marks = sensitive if isinstance(sensitive, dict) else {}
+        return {k: masked(v, marks.get(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        marks = sensitive if isinstance(sensitive, list) else []
+        return [masked(v, marks[i] if i < len(marks) else None) for i, v in enumerate(value)]
+    return value
+
+
+# Attributes that identify a resource to its cloud API: what an inventory lists.
+IDENTITY_KEYS = ("id", "arn", "name", "identifier", "function_name", "bucket")
+
+
+def _resources(module):
+    for r in (module or {}).get("resources", []):
+        yield r
+    for child in (module or {}).get("child_modules", []):
+        yield from _resources(child)
+
+
+def drift_document(plan):
+    """What leaves the executor from a refresh-only plan: the drifted resources (values
+    masked where sensitive) and the identities of the managed resources. Never the state."""
+    drift = []
+    for r in plan.get("resource_drift", []):
+        change = r.get("change") or {}
+        drift.append({
+            "address": r.get("address"), "type": r.get("type"), "name": r.get("name"),
+            "mode": r.get("mode"), "module_address": r.get("module_address"),
+            "actions": change.get("actions", []),
+            "before": masked(change.get("before"), change.get("before_sensitive")),
+            "after": masked(change.get("after"), change.get("after_sensitive")),
+        })
+    managed = []
+    for r in _resources((plan.get("prior_state") or {}).get("values", {}).get("root_module")):
+        if r.get("mode") != "managed":
+            continue
+        values = r.get("values") or {}
+        managed.append({"address": r.get("address"), "type": r.get("type"),
+                        "ids": {k: values[k] for k in IDENTITY_KEYS if isinstance(values.get(k), str)}})
+    return {"resource_drift": drift, "managed": managed, "format_version": plan.get("format_version"),
+            "terraform_version": plan.get("terraform_version")}
+
+
+def inventory_document(plan):
+    """The values of the inventory data sources, read during a plan."""
+    found = {}
+    for r in _resources((plan.get("prior_state") or {}).get("values", {}).get("root_module")):
+        if r.get("mode") == "data" and r.get("name", "").startswith(INVENTORY_PREFIX):
+            found[r["name"][len(INVENTORY_PREFIX):]] = r.get("values") or {}
+    return found
+
+
+def drift_check(run_dir, req, run):
+    """Refresh-only plan with -detailed-exitcode: 0 in sync, 2 drift, anything else an
+    error. Then, if asked, the inventory: list data sources read by a plan of their own,
+    so an inventory that fails never turns into (or hides) drift. Nothing is applied."""
+    result = {"exit_code": None, "drift": None, "inventory": None, "inventory_error": None}
+    res = run([TF_BINARY, "plan", "-refresh-only", "-detailed-exitcode", "-input=false", "-no-color",
+               "-lock-timeout=120s", "-out=drift.plan"])
+    result["exit_code"] = res.returncode
+    if res.returncode not in (0, 2):
+        return result
+    shown = run([TF_BINARY, "show", "-json", "drift.plan"], log=False)
+    if shown.returncode != 0:
+        result["exit_code"] = 1
+        return result
+    result["drift"] = drift_document(json.loads(shown.stdout))
+
+    if req.get("inventory_hcl"):
+        with open(os.path.join(run_dir, INVENTORY_FILE), "w") as f:
+            f.write(req["inventory_hcl"])
+        # A normal plan without refresh: the data sources are read, managed resources
+        # are not refreshed again, and the plan is never applied (hence no lock).
+        inv = run([TF_BINARY, "plan", "-refresh=false", "-input=false", "-no-color", "-lock=false",
+                   "-out=inventory.plan"])
+        shown = run([TF_BINARY, "show", "-json", "inventory.plan"], log=False) if inv.returncode == 0 else inv
+        if inv.returncode != 0 or shown.returncode != 0:
+            result["inventory_error"] = (inv.stderr or shown.stderr or "inventory plan failed")[-2000:]
+        else:
+            result["inventory"] = inventory_document(json.loads(shown.stdout))
+    return result
 
 
 class TerraformHandler(http.server.BaseHTTPRequestHandler):
@@ -153,7 +253,7 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
         content_length = int(self.headers['Content-Length'])
         req = json.loads(self.rfile.read(content_length).decode())
         command = req.get('command', 'plan')
-        if command not in ('plan', 'apply', 'destroy'):
+        if command not in ('plan', 'apply', 'destroy', 'drift'):
             return self._reply(400, {"status": "failed", "output": f"Unsupported command {command!r}"})
         variables = req.get('variables', {})
 
@@ -187,15 +287,26 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
 
             output = []
 
-            def step(args):
+            def run(args, log=True):
                 res = subprocess.run(args, cwd=run_dir, capture_output=True, text=True)
-                output.append(f"$ {' '.join(args)}\n{res.stdout}{res.stderr}")
-                return res.returncode == 0
+                # `show -json` output is the plan with its values: returned parsed and
+                # masked (drift_document), never logged.
+                output.append(f"$ {' '.join(args)}\n" + (f"{res.stdout}{res.stderr}" if log else res.stderr))
+                return res
+
+            def step(args):
+                return run(args).returncode == 0
 
             if not step([TF_BINARY, "init", "-input=false", "-no-color"]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
             if req.get('workspace') and not step([TF_BINARY, "workspace", "select", "-or-create", req['workspace']]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
+
+            if command == 'drift':
+                result = drift_check(run_dir, req, run)
+                ok = result["exit_code"] in (0, 2)
+                return self._reply(200 if ok else 400, {"status": "completed" if ok else "failed",
+                                                        "output": "\n".join(output), **result})
 
             pricing = req.get('cost') if command == 'plan' else None
             cmd_args = [TF_BINARY, command, "-input=false", "-no-color"]

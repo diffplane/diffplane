@@ -261,6 +261,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 * **[ArgoCD Setup](docs/argocd_setup_guide.md)** · **[ArgoCD Examples](examples/ARGOCD_INTEGRATION.md)**
 * **[Secrets Management](docs/SECRETS_MANAGEMENT.md)** · **[Quick Start](docs/SECRETS_MANAGEMENT_QUICKSTART.md)** · **[Vault (optional)](docs/VAULT_INTEGRATION.md)**
 * **[Notifications](docs/NOTIFICATIONS.md)** — Slack, Teams, email
+* **[Drift check](docs/DRIFT_CHECK.md)** — every OpenTofu workspace checked hourly for changes made outside OpenTofu and resources outside every state; drift opens a change and adds risk until resolved or accepted
 * **[Security Scan](docs/SECURITY_SCAN.md)** — CI and Trivy results vs CISA KEV, Exploit-DB, EPSS, OSV; elevated results ask for a third approver; reads Veracode, Snyk, Checkov, Semgrep, Grype, Gitleaks and SBOMs; mitigations decided by security approvers; fix deadlines per severity; signed SBOM digest and license policy
 * **[Cost (c3x)](docs/C3X.md)** — the monthly cost of each OpenTofu/Terraform change, priced from the plan by [c3x](https://github.com/c3xdev/c3x) (no API key); a rise above the threshold of the workspace's cost rule (changed at runtime, four-eyes) asks for a third approver and adds risk; "cost unavailable" is shown, never read as zero
 * **[Ansible Facts](docs/ANSIBLE_FACTS.md)** — every host's facts before and after each deployment, in a separate Postgres; Mermaid graphs of applied, to-apply and revert changes, and LLDP topology
