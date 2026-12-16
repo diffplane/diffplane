@@ -179,7 +179,11 @@ def test_repository_deploy_settings():
         stored = session.get(f"{BASE_URL}/api/changes/{change_id}").json().get("risk_score")
         print_result("Risk is explained term by term and stored",
                      risk.get("assessed") and sum(c["points"] for c in risk["components"]) == risk["risk_score"]
-                     and stored == risk["risk_score"] and len(risk["components"]) == 8,
+                     and stored == risk["risk_score"]
+                     # One component per term of services/risk.TERMS (nine with cost_risk), each once.
+                     and len(risk["components"]) == 9
+                     and len({c["term"] for c in risk["components"]}) == len(risk["components"])
+                     and "cost_risk" in {c["term"] for c in risk["components"]},
                      str({k: risk.get(k) for k in ("assessed", "risk_score", "risk_level")}))
         plan = session.get(f"{BASE_URL}/api/changes/{change_id}/deploy-plan").json()
         print_result("Deploy plan merges default and staging override",
