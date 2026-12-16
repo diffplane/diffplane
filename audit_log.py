@@ -102,6 +102,11 @@ class AuditAction(str, Enum):
     
     # Policy
     POLICY_EVALUATE = "policy.evaluate"
+    # Cost estimate of a change and the cost policy's verdict (plugins/c3x)
+    COST_ESTIMATE = "cost.estimate"
+    # Cost rules per workspace, changed four-eyes (plugins/c3x/rules.py)
+    COST_POLICY_PROPOSE = "cost.policy.propose"
+    COST_POLICY_DECIDE = "cost.policy.decide"
     POLICY_OVERRIDE = "policy.override"
     
     # Evidence

@@ -21,17 +21,11 @@ async def evaluate_change_policy(db, change) -> Dict[str, Any]:
         except (ValueError, TypeError):
             payload_dict = {}
             
-    # Convert to dict for OPA
-    change_data = {
-        "change_id": change.id,
-        "environment": change.environment,
-        "risk_level": payload_dict.get("risk_level", "low"),
-        "plan_summary": payload_dict.get("plan_summary", {
-            "add": [], "change": payload_dict.get("changes", []), "destroy": [], "replace": []
-        }),
-        "resources_affected": payload_dict.get("changes", [])
-    }
-    
+    # The same input the approval and deploy paths use, plugin facts (security,
+    # cost) included; a reduced copy here reported fewer required approvers than the
+    # approval path enforced.
+    change_data = core_policy.risk_input_for_change(change, payload_dict)
+
     # Evaluate policies
     # Every change needs approval from MIN_APPROVERS people other than its author,
     # with or without a policy engine; this is what the approval and deploy paths
