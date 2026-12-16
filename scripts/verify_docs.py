@@ -111,8 +111,15 @@ def real_tables():
     # Plugins with a database of their own keep their migrations with the plugin
     # (plugins/ansible_facts/migrations).
     for path in glob.glob("alembic/versions/*.py") + glob.glob("plugins/*/migrations/versions/*.py"):
-        tables |= set(re.findall(r"op\.create_table\(\s*['\"]([a-z0-9_]+)['\"]",
-                                 open(path, encoding="utf-8").read(), re.I))
+        src = open(path, encoding="utf-8").read()
+        tables |= set(re.findall(r"op\.create_table\(\s*['\"]([a-z0-9_]+)['\"]", src, re.I))
+        # Views can be queried like tables. Read both spellings: a literal
+        # CREATE VIEW, and a VIEWS = [("name", """sql"""), ...] list a migration
+        # loops over (plugins/tfstate_backend).
+        tables |= set(re.findall(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+([a-z_][a-z0-9_]*)", src, re.I))
+        listed = re.search(r"^VIEWS\s*=\s*\[(.*?)^\]", src, re.S | re.M)
+        if listed:
+            tables |= set(re.findall(r"^\s*\(\s*['\"]([a-z0-9_]+)['\"]\s*,", listed.group(1), re.M))
 
     for path in glob.glob("migrations/legacy/*.sql") + glob.glob("migrations/legacy/plugins/*.sql"):
         tables |= set(re.findall(
