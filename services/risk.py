@@ -33,7 +33,7 @@ TERMS = [
     ("replacement_risk", "Replaced resources",
      lambda i: f"{_count(i['plan_summary'], 'replace')} resource(s) replaced (+15 each)"),
     ("drift_risk", "Drift",
-     lambda i: "Drift detected (+25)" if i.get("drift_detected") else "No drift reported"),
+     lambda i: _drift_reason(i)),
     ("resource_count_risk", "Resources touched",
      lambda i: f"{sum(_count(i['plan_summary'], k) for k in ('add', 'change', 'destroy'))} resource(s) "
                "added, changed or destroyed (more than 10: +10, more than 20: +15)"),
@@ -48,6 +48,18 @@ TERMS = [
      lambda i: ("Affects " + ", ".join(_matching(i["resources_affected"], ("security_group", "firewall", "vpc", "subnet"))[:5]) + " (+15)")
      if _matching(i["resources_affected"], ("security_group", "firewall", "vpc", "subnet")) else "No network or security resources affected"),
 ]
+
+
+def _drift_reason(i: Dict[str, Any]) -> str:
+    """drift_detected comes from the payload or the tfdriftcheck plugin (input.change.drift)."""
+    if not i.get("drift_detected"):
+        return "No drift reported"
+    drift = i.get("drift") or {}
+    if drift.get("is_drift_change"):
+        return "Drift detected (+25): this is the drift change; approving it accepts the drift"
+    if drift.get("targets"):
+        return f"Drift detected (+25): {', '.join(drift['targets'])} drifted (tfdriftcheck plugin)"
+    return "Drift detected (+25)"
 
 
 def _security_reason(security: Optional[Dict[str, Any]]) -> str:

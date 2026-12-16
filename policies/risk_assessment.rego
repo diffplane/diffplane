@@ -325,6 +325,17 @@ recommendations[rec] {
     rec := sprintf("Fix or mitigate the %d security finding(s) past their fix deadline", [input.change.security.overdue])
 }
 
+# Drift from the tfdriftcheck plugin (input.change.drift): name what drifted.
+recommendations[rec] {
+    count(object.get(object.get(input.change, "drift", {}), "targets", [])) > 0
+    rec := sprintf("Resolve or accept the drift first (approve its drift change): %s", [concat(", ", input.change.drift.targets)])
+}
+
+recommendations[rec] {
+    object.get(object.get(input.change, "drift", {}), "is_drift_change", false) == true
+    rec := "Approving this drift change accepts the drift; to undo it, apply the approved configuration again"
+}
+
 recommendations[rec] {
     risk_level in ["high", "critical"]
     rec := "Requires senior engineer review"

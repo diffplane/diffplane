@@ -67,6 +67,11 @@ class AuditAction(str, Enum):
     CHANGE_DELETE = "change.delete"
     CHANGE_APPROVE = "change.approve"
     CHANGE_REJECT = "change.reject"
+    # Drift (plugins/tfdriftcheck): every check, new drift, drift gone, target edits
+    DRIFT_CHECK = "drift.check"
+    DRIFT_DETECTED = "drift.detected"
+    DRIFT_RESOLVED = "drift.resolved"
+    DRIFT_TARGET = "drift.target"
     
     # Deployments
     DEPLOYMENT_START = "deployment.start"

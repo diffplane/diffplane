@@ -100,6 +100,9 @@ services:
       # rewrite (WORM bucket, separate host).
       AUDIT_ANCHOR_FILE: /anchors/audit-anchors.jsonl
       AUDIT_CHECKPOINT_INTERVAL_SECONDS: "3600"
+      # Drift checks (docs/DRIFT_CHECK.md): hourly by default, 0 turns them off.
+      DRIFT_CHECK_INTERVAL: ${DRIFT_CHECK_INTERVAL:-3600}
+      DRIFT_INVENTORY: ${DRIFT_INVENTORY:-true}
       # Shared with OPA (--authentication=token): without it OPA's API is open.
       OPA_TOKEN: local-development-opa-token
       # Same-origin UI needs no CORS entries. Add exact origins if you host the

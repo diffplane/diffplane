@@ -249,6 +249,13 @@
                         <div class="stat-label">Policy Blocked</div>
                         <div class="stat-value stat-warning" id="stat-blocked">0</div>
                     </div>
+                    <!-- Shown when the tfdriftcheck plugin answers: changes of drifted workspaces and drift changes. -->
+                    <div class="stat-card stat-filter" data-stat="drift" id="stat-card-drift" style="display:none;" role="button" tabindex="0"
+                         title="Drift changes, and changes whose OpenTofu workspace has drift that is neither resolved nor accepted. Click to list them below."
+                         onclick="applyStatFilter('drift')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();applyStatFilter('drift');}">
+                        <div class="stat-label">Drift</div>
+                        <div class="stat-value stat-warning" id="stat-drift">0</div>
+                    </div>
                 </section>
 
                 <!-- Changes Grid -->

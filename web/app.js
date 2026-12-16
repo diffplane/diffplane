@@ -126,6 +126,7 @@ async function loadChanges() {
         // depends on the Settings tab having been opened first.
         loadedChangesData = changes;
         loadSecuritySummaries();
+        loadDriftSummaries();
 
         debugLog('🎨 Rendering changes...');
         const renderStart = performance.now();
@@ -403,6 +404,7 @@ function repoGroupHtml(repo, changes, syncInfo, syncError) {
                     : esc(change.environment || 'unknown')}</span>
                 ${riskBadge(change)}
                 ${securityBadge(change.id)}
+                ${driftBadge(change)}
                 ${isReleaseChange(change) ? `
                     <span>${(change.payload.merge_requests || []).length} open MR(s)</span>
                     ${pipelineBadge(change.payload.latest_pipeline)}
@@ -469,8 +471,10 @@ const STAT_FILTERS = {
     high: { label: 'High risk', test: c => c.risk_score >= 60 },
     // Anything not approved cannot be deployed: the approval policy blocks it.
     blocked: { label: 'Policy blocked', test: c => c.status !== 'approved' },
+    // tfdriftcheck plugin: drift changes and changes of a drifted workspace.
+    drift: { label: 'Drift', test: c => !!driftOf(c) },
 };
-const STAT_IDS = { total: 'stat-total', prod: 'stat-prod', medium: 'stat-medium-risk', high: 'stat-high-risk', blocked: 'stat-blocked' };
+const STAT_IDS = { total: 'stat-total', prod: 'stat-prod', medium: 'stat-medium-risk', high: 'stat-high-risk', blocked: 'stat-blocked', drift: 'stat-drift' };
 let activeStatFilter = 'total';
 
 // Update statistics (always over all loaded changes, whatever the card filter)
@@ -1218,8 +1222,9 @@ function showChangeDetails(changeId, focus = null) {
         fetch(`/api/changes/${encodeURIComponent(changeId)}/deploy-plan`).then(r => r.ok ? r.json() : null).catch(() => null),
         fetch(`/api/plugins/security_scan/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null),
         fetch(`/api/plugins/ansible_facts/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch(`/api/plugins/c3x/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null)
-    ]).then(([fetchedChange, deployments, approvals, deployPlan, security, facts, cost]) => {
+        fetch(`/api/plugins/c3x/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch(`/api/plugins/tfdriftcheck/changes/${encodeURIComponent(changeId)}`).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]).then(([fetchedChange, deployments, approvals, deployPlan, security, facts, cost, drift]) => {
         const factsByDeployment = Object.fromEntries(((facts && facts.deployments) || []).map(f => [f.deployment_id, f]));
         const factsPlanButton = facts
             ? `<button class="btn-sm" onclick="showFactsPage('${escJs(changeId)}',null,'plan')">Expected changes</button>` : '';
@@ -1288,6 +1293,7 @@ function showChangeDetails(changeId, focus = null) {
                 ${approvalHtml}
                 ${securityHtml(changeId, security)}
                 ${costHtml(changeId, cost)}
+                ${driftHtml(changeId, drift)}
                 ${targetsHtml(changeId, targets, deployments, isAuthor, approvals ? approvals.decisions : [])}
                 ${isReleaseChange(change) ? releaseDetailsHtml(change) : ''}
                 <div class="deployments-section">
@@ -1312,9 +1318,10 @@ function showChangeDetails(changeId, focus = null) {
             ${governance}
             ${securityHtml(changeId, security)}
             ${costHtml(changeId, cost)}
+            ${driftHtml(changeId, drift)}
             ${isReleaseChange(change) ? releaseDetailsHtml(change) : ''}
             <div class="change-actions">
-                ${mayDeploy ? `<button class="btn-primary" onclick="openDeploymentModal('${escJs(changeId)}')">
+                ${drift && drift.is_drift_change ? '<span style="color:var(--text-muted);">A drift change is accepted by approving it; it is not deployed.</span>' : mayDeploy ? `<button class="btn-primary" onclick="openDeploymentModal('${escJs(changeId)}')">
                     Deploy Change
                 </button>` : `<span style="color:var(--text-muted);">${esc(deployPlan.deny_reason)}</span>`}
             </div>
@@ -1328,8 +1335,8 @@ function showChangeDetails(changeId, focus = null) {
 }
 
 function focusChangeDetail(focus) {
-    if (focus !== 'security') return;
-    const el = document.querySelector('#change-details .security-section');
+    if (focus !== 'security' && focus !== 'drift') return;
+    const el = document.querySelector(focus === 'drift' ? '#change-drift' : '#change-details .security-section:not(.drift-section)');
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const details = el.querySelector('details');
@@ -1780,6 +1787,83 @@ async function loadSecuritySummaries() {
     ((data && data.changes) || []).forEach(c => { securitySummaries[c.change_id] = c; });
     if (document.getElementById('changes-list')) renderChangesList();
     return data;
+}
+
+// --- Drift (tfdriftcheck plugin) ---------------------------------------------------
+// Unresolved drift per repository and environment, from /api/plugins/tfdriftcheck/status.
+let driftByRepoEnv = null;
+
+async function loadDriftSummaries() {
+    const data = await fetch('/api/plugins/tfdriftcheck/status').then(r => r.ok ? r.json() : null).catch(() => null);
+    const card = document.getElementById('stat-card-drift');
+    if (card) card.style.display = data ? '' : 'none';
+    driftByRepoEnv = data ? {} : null;
+    ((data && data.targets) || []).filter(t => t.state === 'drift').forEach(t => {
+        const key = `${t.repository}|${(t.environment || '').toLowerCase()}`;
+        (driftByRepoEnv[key] = driftByRepoEnv[key] || []).push(t);
+    });
+    if (loadedChangesData && document.getElementById('stat-drift')) updateStats(loadedChangesData);
+    if (document.getElementById('changes-list')) renderChangesList();
+    return data;
+}
+
+// 'change' for a drift change, 'workspace' for a change of a drifted workspace, else null.
+function driftOf(change) {
+    if (!driftByRepoEnv) return null;
+    if (change.payload && change.payload.type === 'drift') return 'change';
+    return driftByRepoEnv[`${change.repository}|${(change.environment || '').toLowerCase()}`] ? 'workspace' : null;
+}
+
+function driftBadge(change) {
+    const kind = driftOf(change);
+    if (!kind) return '';
+    const targets = driftByRepoEnv[`${change.repository}|${(change.environment || '').toLowerCase()}`] || [];
+    const title = kind === 'change' ? 'Drift found by the hourly check: approve to accept it'
+        : `Unresolved drift in ${targets.map(t => t.name).join(', ')}: +25 risk until it is resolved or accepted`;
+    return `<button type="button" class="security-badge level-elevated drift-badge" title="${esc(title)}"
+        onclick="event.stopPropagation(); showChangeDetails('${escJs(change.id)}', 'drift')"><svg class="icon sm" aria-hidden="true"><use href="#i-layers"/></svg>${kind === 'change' ? 'drift' : 'workspace drifted'}</button>`;
+}
+
+// Values come as text already (JSON for maps and lists); others as JSON.
+function driftValue(v) { return typeof v === 'string' ? v : JSON.stringify(v); }
+
+function driftFindingsHtml(check) {
+    if (!check) return '';
+    const rows = (check.findings || []).map(f => `
+        <tr><td><code>${esc(f.address)}</code></td><td>${esc((f.actions || []).join(', '))}</td>
+            <td>${esc(f.summary)}${(f.changed || []).length ? `<div class="approval-detail">${f.changed.map(c =>
+                `<code>${esc(c.attribute)}</code>: ${esc(driftValue(c.before))} → ${esc(driftValue(c.after))}`).join('<br>')}</div>` : ''}</td></tr>`).join('');
+    const outside = (check.unmanaged || []).map(u => `<tr><td><code>${esc(u.type)}</code></td><td colspan="2"><code>${esc(u.id)}</code> exists, but no known state manages it</td></tr>`).join('');
+    return `${rows ? `<table class="security-table"><thead><tr><th>Resource</th><th>Action</th><th>Outside OpenTofu</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+        ${outside ? `<p class="approval-detail" style="margin-top:8px;"><strong>Out of state</strong> (inventory: ${esc((check.inventory_kinds || []).join(', '))})</p>
+            <table class="security-table"><tbody>${outside}</tbody></table>` : ''}
+        ${check.inventory_error ? `<p class="approval-detail rejected">Inventory failed: ${esc(check.inventory_error.slice(-300))}</p>` : ''}`;
+}
+
+function driftHtml(changeId, drift) {
+    if (!drift) return '';
+    if (drift.is_drift_change) {
+        const check = (drift.checks || [])[0];
+        const t = drift.target || {};
+        const state = { drift: 'still drifted', accepted: 'accepted (this change was approved)', in_sync: 'resolved: in sync again' }[drift.state] || drift.state;
+        return `<div class="security-section drift-section" id="change-drift">
+            <div class="security-head"><h3 style="margin:0;">Drift</h3>
+                <span class="security-badge level-${drift.state === 'drift' ? 'elevated' : 'normal'}">${esc(state)}</span>
+                <span class="approval-detail">${esc(t.name || '')} · workspace <code>${esc(t.workspace || 'default')}</code> · ${esc(t.config === 'repository' ? 'commit ' + (t.commit_sha || '').slice(0, 10) : 'executor configuration')} · executor ${esc(t.executor_id || 'default')}</span></div>
+            <div class="security-advice"><strong>Approving this change accepts the drift</strong> (two approvers, like any change). To undo it instead, apply the approved configuration again.
+                Until then, changes to ${esc(t.repository || '')} ${esc(t.environment || '')} get +25 risk.</div>
+            ${driftFindingsHtml(check)}
+            <p class="approval-detail">First seen ${drift.seen && drift.seen.first ? esc(utcDate(drift.seen.first).toLocaleString()) : '–'},
+                last ${drift.seen && drift.seen.last ? esc(utcDate(drift.seen.last).toLocaleString()) : '–'} (${esc((drift.seen || {}).checks || 0)} check(s)).
+                <a href="#" onclick="showSection('drift'); return false;">Drift page</a></p>
+        </div>`;
+    }
+    if (!(drift.unresolved || []).length) return '';
+    return `<div class="security-section drift-section" id="change-drift">
+        <div class="security-head"><h3 style="margin:0;">Drift</h3><span class="security-badge level-elevated">workspace drifted</span></div>
+        <div class="security-advice"><strong>${drift.unresolved.map(t => esc(t.name)).join(', ')} drifted</strong>: this change gets +25 risk until the drift is resolved or its drift change
+            (${drift.unresolved.map(t => `<a href="#" onclick="showChangeDetails('${escJs(t.change_id)}'); return false;">${esc(t.change_id)}</a>`).join(', ')}) is approved.</div>
+    </div>`;
 }
 
 function securityCountsText(s) {
