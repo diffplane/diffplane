@@ -24,7 +24,7 @@ echo "🔑 Creating test secrets..."
 
 # Database credentials
 curl -X POST -H "X-Vault-Token: $VAULT_TOKEN" \
-    -d '{"data": {"username": "dbuser", "password": "SecureDBPassword123!", "host": "postgres.prod.example.com", "port": "5432"}}' \
+    -d '{"data": {"username": "dbuser", "password": "SecureDBPassword123!", "host": "postgres.production.example.com", "port": "5432"}}' \
     $VAULT_ADDR/v1/secret/data/myapp/db-password
 
 curl -X POST -H "X-Vault-Token: $VAULT_TOKEN" \
@@ -55,7 +55,7 @@ curl -X POST -H "X-Vault-Token: $VAULT_TOKEN" \
     $VAULT_ADDR/v1/secret/data/ecommerce/redis/password
 
 curl -X POST -H "X-Vault-Token: $VAULT_TOKEN" \
-    -d '{"data": {"api_key": "shipping_api_key_prod_xxxx"}}' \
+    -d '{"data": {"api_key": "shipping_api_key_production_xxxx"}}' \
     $VAULT_ADDR/v1/secret/data/ecommerce/api/shipping-key
 
 echo ""

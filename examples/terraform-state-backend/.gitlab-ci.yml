@@ -1,0 +1,130 @@
+# OpenTofu with its state kept by Diffplane (tfstate_backend plugin).
+#
+#   merge request   validate, plan (read-only token, no lock)
+#   default branch  validate, plan  ->  apply (manual): opens a Diffplane transaction
+#                   for exactly what the reviewed plan changes, applies that plan
+#                   through it, commits on success, aborts on failure
+#
+# Why a transaction rather than the plain whole-state lock:
+#   * the apply can only change what the plan said it would. A write that reaches
+#     anything else is refused (403) and the live state is untouched;
+#   * applies on other parts of the same state, from other pipelines or projects,
+#     run at the same time, and a reviewed plan stays applicable while others change
+#     other resources. Only overlapping scopes wait for each other, so there is no
+#     `resource_group:` here to serialize every pipeline;
+#   * every version records the pipeline that wrote it (State Backend -> Versions).
+#
+# CI/CD variables (Settings -> CI/CD -> Variables). Create the tokens in Diffplane:
+# State Backend -> Tokens (admin), limited to this project's workspace(s).
+#
+#   DIFFPLANE_URL               https://diffplane.example.com       visible
+#   TFSTATE_WORKSPACE           production-net                            visible
+#   TFSTATE_READ_TOKEN_ID       tfb_...   (read)                    masked
+#   TFSTATE_READ_TOKEN_SECRET   ...                                 masked
+#   TFSTATE_WRITE_TOKEN_ID      tfb_...   (write)                   masked, protected
+#   TFSTATE_WRITE_TOKEN_SECRET  ...                                 masked, protected
+#
+# The write token is protected, so it reaches pipelines of protected branches only:
+# a merge request can read the state to plan, but never write it. Keep the default
+# branch protected.
+#
+# Several environments: one Diffplane workspace each, e.g. by setting
+# TFSTATE_WORKSPACE (and the tokens) per GitLab environment scope, or with
+# `parallel: matrix:` over the plan and apply jobs.
+
+stages:
+  - validate
+  - plan
+  - apply
+
+variables:
+  TF_ROOT: ${CI_PROJECT_DIR}                 # the directory holding the configuration
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TF_PLUGIN_CACHE_DIR: ${CI_PROJECT_DIR}/.tofu-plugins
+
+default:
+  image:
+    name: ghcr.io/opentofu/opentofu:1.11      # or hashicorp/terraform:1.x: the same flow works
+    entrypoint: [""]
+  before_script:
+    - apk add --no-cache curl jq >/dev/null
+    - mkdir -p "$TF_PLUGIN_CACHE_DIR"
+    - cd "$TF_ROOT"
+  cache:
+    key: tofu-plugins
+    paths:
+      - .tofu-plugins/
+
+validate:
+  stage: validate
+  script:
+    - tofu fmt -check -recursive
+    - tofu init -backend=false
+    - tofu validate
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# Reads the state with the read-only token. -lock=false: planning writes nothing,
+# and a read token may not lock.
+.plan:
+  stage: plan
+  script:
+    - eval "$(sh "$CI_PROJECT_DIR/ci/tfstate.sh" env read)"
+    - tofu init
+    - tofu plan -lock=false -out=plan.out
+    - tofu show -json plan.out > plan.json
+    - >
+      jq -r '"Would change: " + ([.resource_changes[]? | select(.mode != "data")
+      | select((.change.actions - ["no-op","read"]) | length > 0)
+      | "\(.address) (\(.change.actions | join("/")))"] | if length == 0 then "nothing" else join(", ") end)' plan.json
+
+plan:mr:
+  extends: .plan
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+plan:
+  extends: .plan
+  artifacts:
+    # plan.out and plan.json hold every new attribute value, secrets included:
+    # keep them from non-members and short-lived.
+    access: developer
+    expire_in: 1 day
+    paths:
+      - plan.out
+      - plan.json
+      - .terraform.lock.hcl
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+apply:
+  stage: apply
+  needs: [plan]
+  environment:
+    name: production
+  script:
+    # init reads the state, so the read token is enough here.
+    - eval "$(sh "$CI_PROJECT_DIR/ci/tfstate.sh" env read)"
+    - tofu init
+    # Opens the transaction from the reviewed plan, with the write token, and writes
+    # .tfstate-tx.env: the transaction's own address and credentials. They work only
+    # at that address and only until the transaction ends. The transaction is pinned
+    # to the state the plan was made from, so applies by other pipelines to OTHER
+    # resources since then do not make this plan stale. If something this plan
+    # changes was changed since, Diffplane refuses (409) before OpenTofu starts:
+    # run the pipeline again.
+    - sh "$CI_PROJECT_DIR/ci/tfstate.sh" open plan.json plan.out
+    - . ./.tfstate-tx.env
+    # Applies exactly the reviewed plan; what it writes is merged per resource with
+    # what others wrote meanwhile. -lock-timeout: wait while an overlapping
+    # transaction holds its lock.
+    - if [ -z "${TFSTATE_SKIP_APPLY:-}" ]; then tofu apply -lock-timeout=10m plan.out; fi
+  after_script:
+    # A new shell: runs on success, failure and cancellation.
+    - command -v jq >/dev/null || apk add --no-cache curl jq >/dev/null
+    - cd "$TF_ROOT" && sh "$CI_PROJECT_DIR/ci/tfstate.sh" close
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual

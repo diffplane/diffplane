@@ -242,8 +242,8 @@ def env(monkeypatch):
     from plugins.terraform_executor import plugin as tf
     tf.TerraformExecutor.__table__.create(engine)
     db.add(tf.TerraformExecutor(executor_id="ex1", executor_name="Ex 1", address="ex1:8080", status="active"))
-    db.add(DriftTarget(key="manual:ex1|prod|.", kind="manual", name="payments prod", repository="acme/payments",
-                       environment="production", workspace="prod", working_dir=".", executor_id="ex1",
+    db.add(DriftTarget(key="manual:ex1|production|.", kind="manual", name="payments production", repository="acme/payments",
+                       environment="production", workspace="production", working_dir=".", executor_id="ex1",
                        inventory=["aws_instance"], ignore=[], enabled=True, created_by="admin",
                        created_at=datetime.utcnow()))
     db.add(Change(id="CHG-1", repository="acme/payments", environment="Production", status="pending_review",
@@ -278,7 +278,7 @@ def test_exit_2_opens_a_drift_change_audits_and_sets_drift_detected(env):
     assert payload["type"] == "drift" and change.author == "drift-check" and change.status == "pending_review"
     assert ("success", "drift.detected") in _actions()
     request = FakeAsyncClient.requests[0]
-    assert request["json"]["command"] == "drift" and request["json"]["workspace"] == "prod"
+    assert request["json"]["command"] == "drift" and request["json"]["workspace"] == "production"
     assert 'data "aws_instances"' in request["json"]["inventory_hcl"]
     assert request["headers"] == {"Authorization": "Bearer exec-token"}
     # Every change of that repository and environment carries drift_detected now.

@@ -127,7 +127,7 @@ def test_commit_must_look_like_a_sha():
 
 # --- datacenters in deploy settings -------------------------------------------
 
-ANSIBLE = {"playbook": "site.yml", "inventory": "inventories/prod.ini", "extra_vars": {"app": "payments"},
+ANSIBLE = {"playbook": "site.yml", "inventory": "inventories/production.ini", "extra_vars": {"app": "payments"},
            "datacenters": {"dc1": {"target_node_id": "receptor-dc1", "inventory": "inventories/dc1.ini"},
                            "dc2": {"target_node_id": "receptor-dc2", "extra_vars": {"region": "fra"}}}}
 

@@ -1,4 +1,4 @@
-"""DIFFPLANE_ENV: PROD turns development features off, anything else (or unset) is
+"""DIFFPLANE_ENV: PRODUCTION turns development features off, anything else (or unset) is
 development mode, and a database that has run in production never accepts it."""
 
 import pytest
@@ -18,20 +18,29 @@ def test_unset_is_development():
     assert not environment.is_production() and environment.dev_features()
 
 
-@pytest.mark.parametrize("raw", ["PROD", "prod", " Prod ", "PRODUCTION", "production"])
-def test_prod_is_production(monkeypatch, raw):
+@pytest.mark.parametrize("raw", ["PRODUCTION", "production", " Production "])
+def test_production_is_production(monkeypatch, raw):
     monkeypatch.setenv("DIFFPLANE_ENV", raw)
     assert environment.is_production() and not environment.dev_features()
 
 
-@pytest.mark.parametrize("raw,expected", [("DEV", "dev"), ("STG", "stg"), ("test", "test"), ("qa", "qa")])
+@pytest.mark.parametrize("raw,expected", [("DEV", "dev"), ("STAGING", "staging"), ("test", "test"), ("qa", "qa")])
 def test_anything_else_is_development_mode(monkeypatch, raw, expected):
     monkeypatch.setenv("DIFFPLANE_ENV", raw)
     assert environment.current() == expected and environment.dev_features()
 
 
+@pytest.mark.parametrize("raw", ["PROD", "prod", " Prod "])
+def test_the_retired_short_spelling_refuses_to_start(monkeypatch, raw):
+    """Never development mode by accident: an installation still configured with the
+    old value stops, with the value to use instead."""
+    monkeypatch.setenv("DIFFPLANE_ENV", raw)
+    with pytest.raises(EnvironmentNotAllowed, match="DIFFPLANE_ENV=PRODUCTION"):
+        environment.check_settings()
+
+
 def test_production_refuses_unsigned_governance(monkeypatch):
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     monkeypatch.setenv("REQUIRE_GOVERNANCE_SIGNATURES", "false")
     with pytest.raises(EnvironmentNotAllowed, match="production"):
         environment.check_settings()
@@ -96,7 +105,7 @@ def audit(monkeypatch):
 
 
 def test_first_start_is_recorded_and_audited(audit, monkeypatch):
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     db = FakeDB()
     assert environment.lock(db) == "production"
     assert [r.environment for r in db.added] == ["production"]
@@ -120,7 +129,7 @@ def test_a_production_database_never_starts_in_dev_mode(audit, monkeypatch, env)
 
 
 def test_a_development_database_may_be_promoted(audit, monkeypatch):
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     db = FakeDB("development")
     assert environment.lock(db) == "production"
     assert [r.environment for r in db.added] == ["production"]
@@ -135,7 +144,7 @@ def test_a_throwaway_sqlite_database_is_not_locked_outside_production(audit, mon
 
 
 def test_production_records_even_on_another_database(audit, monkeypatch):
-    monkeypatch.setenv("DIFFPLANE_ENV", "PROD")
+    monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     db = FakeDB()
     db.dialect = "sqlite"
     environment.lock(db)

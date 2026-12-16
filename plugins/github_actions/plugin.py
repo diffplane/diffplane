@@ -481,7 +481,7 @@ class GitHubActionsPlugin(BasePlugin):
             if opa_client:
                 input_data = {
                     "change": {
-                        "environment": "production" if "prod" in (run.head_branch or "").lower() else "staging",
+                        "environment": "production" if "production" in (run.head_branch or "").lower() else "staging",
                         "risk_level": "medium"
                     },
                     "approved_by": {

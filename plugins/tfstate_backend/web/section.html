@@ -1,0 +1,100 @@
+<!-- Terraform State Backend (plugins/tfstate_backend) -->
+<div class="tfb-tabs">
+    <button id="tfb-tab-workspaces" class="btn-primary-small" onclick="tfbTab('workspaces')">Workspaces</button>
+    <button id="tfb-tab-transactions" class="btn-secondary-small" onclick="tfbTab('transactions')">Transactions</button>
+    <button id="tfb-tab-tokens" class="btn-secondary-small" onclick="tfbTab('tokens')">Tokens</button>
+</div>
+
+<!-- Workspaces -->
+<div id="tfb-workspaces-panel">
+    <div class="tfb-layout">
+        <div class="card">
+            <div class="card-header">
+                <h2>Workspaces</h2>
+                <button class="btn-secondary-small tfb-admin" onclick="tfbNewWorkspace()">New</button>
+            </div>
+            <div class="card-body">
+                <div id="tfb-ws-list" class="tfb-list">Loading…</div>
+            </div>
+        </div>
+
+        <div class="card" id="tfb-ws-detail">
+            <div class="card-body tfb-empty">Pick a workspace.</div>
+        </div>
+    </div>
+</div>
+
+<!-- Transactions -->
+<div id="tfb-transactions-panel" style="display:none">
+    <div class="tfb-layout">
+        <div class="card">
+            <div class="card-header"><h2>Open a transaction</h2></div>
+            <div class="card-body">
+                <p class="tfb-help">Declare which resources a piece of work may change. Its lock only waits for
+                    transactions whose resources overlap; its writes are checked against the scope and merged with
+                    what others wrote meanwhile.</p>
+                <div class="form-group">
+                    <label for="tfb-tx-ws">Workspace</label>
+                    <select id="tfb-tx-ws" class="filter-select"></select>
+                </div>
+                <div class="form-group">
+                    <label for="tfb-tx-scope">Scope: address patterns, one per line</label>
+                    <textarea id="tfb-tx-scope" rows="4" placeholder="module.network&#10;aws_instance.web&#10;module.*.aws_s3_bucket.logs"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="tfb-tx-plan">…or a plan: <code>terraform show -json plan.out</code></label>
+                    <input type="file" id="tfb-tx-plan" accept=".json">
+                </div>
+                <div class="form-group">
+                    <label for="tfb-tx-change">Change (needed for protected resources)</label>
+                    <input type="text" id="tfb-tx-change" placeholder="CHG-123">
+                </div>
+                <label class="tfb-check"><input type="checkbox" id="tfb-tx-deps" checked> Include dependents
+                    (what Terraform changes when it replaces something in scope)</label>
+                <div class="form-group">
+                    <label for="tfb-tx-note">Note</label>
+                    <input type="text" id="tfb-tx-note">
+                </div>
+                <button class="btn-primary" onclick="tfbOpenTx()">Open</button>
+                <div id="tfb-tx-result"></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Transactions</h2>
+                <select id="tfb-tx-filter" class="filter-select" onchange="tfbLoadTxs()">
+                    <option value="open">Open</option>
+                    <option value="">All</option>
+                    <option value="committed">Committed</option>
+                    <option value="aborted">Aborted</option>
+                    <option value="expired">Expired</option>
+                </select>
+            </div>
+            <div class="card-body"><div id="tfb-tx-list">Loading…</div></div>
+        </div>
+    </div>
+</div>
+
+<!-- Tokens -->
+<div id="tfb-tokens-panel" style="display:none">
+    <div class="card">
+        <div class="card-header"><h2>Tokens for Terraform</h2></div>
+        <div class="card-body">
+            <p class="tfb-help">The http backend's username and password (<code>TF_HTTP_USERNAME</code>,
+                <code>TF_HTTP_PASSWORD</code>). Transactions get their own, valid only while they are open.</p>
+            <div class="tfb-row tfb-admin">
+                <input type="text" id="tfb-tok-name" placeholder="name, e.g. gitlab-ci">
+                <input type="text" id="tfb-tok-ws" placeholder="workspaces, e.g. production-*,staging" value="*">
+                <select id="tfb-tok-perm" class="filter-select">
+                    <option value="read">read</option>
+                    <option value="write">write</option>
+                </select>
+                <input type="number" id="tfb-tok-days" placeholder="expires in days" min="1">
+                <button class="btn-primary-small" onclick="tfbNewToken()">Create</button>
+            </div>
+            <div id="tfb-tok-new"></div>
+            <div id="tfb-tok-list"></div>
+        </div>
+    </div>
+</div>

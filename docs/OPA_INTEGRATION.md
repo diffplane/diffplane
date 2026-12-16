@@ -120,7 +120,7 @@ curl -X POST -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data
 Location: `policies/risk_assessment.rego`
 
 **Scoring factors:**
-- Environment (prod=30, staging=15, dev=5)
+- Environment (production=30, staging=15, dev=5)
 - Destructive changes (20 points per resource)
 - Replacements (15 points per resource)
 - Drift detection (25 points; set by the `tfdriftcheck` plugin)

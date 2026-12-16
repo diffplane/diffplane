@@ -8,8 +8,8 @@ PAYLOAD = {
     "branch_url": "https://gitlab.com/acme/platform/ansible/-/tree/release/v2.4.1",
     "tags": ["v2.4.1-hf4", "v2.4.1-hf3", "v2.4.1"],
     "merge_requests": [
-        {"iid": 1118, "title": "OPS-2247_web-proxy-timeouts-in-prod",
-         "source_branch": "OPS-2247_web-proxy-timeouts-in-prod", "target_branch": "release/v2.4.1",
+        {"iid": 1118, "title": "OPS-2247_web-proxy-timeouts-in-production",
+         "source_branch": "OPS-2247_web-proxy-timeouts-in-production", "target_branch": "release/v2.4.1",
          "web_url": "https://gitlab.com/acme/platform/ansible/-/merge_requests/1118"},
         {"iid": 1052, "title": "Draft: OPS-2208 / OPS-2225: parallelize shutdown scripts",
          "source_branch": "OPS-2208-2225-patch-rel241", "target_branch": "release/v2.4.1",
@@ -25,7 +25,7 @@ def test_branch_and_mr_references():
     assert matches(PAYLOAD, "!1118")
     assert matches(PAYLOAD, "1052")
     assert matches(PAYLOAD, "https://gitlab.com/acme/platform/ansible/-/merge_requests/1118")
-    assert matches(PAYLOAD, "OPS-2247_web-proxy-timeouts-in-prod")
+    assert matches(PAYLOAD, "OPS-2247_web-proxy-timeouts-in-production")
     assert matches(PAYLOAD, "ops-2225")  # ticket key in the title
 
 

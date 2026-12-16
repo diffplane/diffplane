@@ -449,7 +449,7 @@ async def send_smart_notification(change, notifier):
 ```python
 # Different Slack channels per environment
 SLACK_CHANNELS = {
-    "production": "#prod-changes",
+    "production": "#production-changes",
     "staging": "#staging-changes",
     "development": "#dev-changes"
 }

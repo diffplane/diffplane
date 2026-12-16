@@ -10,8 +10,8 @@ Diffplane runs in one of two modes, set by the `DIFFPLANE_ENV` variable:
 
 | `DIFFPLANE_ENV` | Mode |
 |---|---|
-| `PROD` (or `PRODUCTION`, any case) | **Production.** Every tamper protection is on. |
-| anything else (`DEV`, `STG`, `TEST`, ...), or not set | **Development mode.** Some protections are off, so local stacks and automated tests can work with data written straight into the database. |
+| `PRODUCTION` (any case) | **Production.** Every tamper protection is on. |
+| anything else (`DEV`, `STAGING`, `TEST`, ...), or not set | **Development mode.** Some protections are off, so local stacks and automated tests can work with data written straight into the database. |
 
 ## How to tell which mode you are in
 
@@ -46,7 +46,7 @@ key is configured.
 
 ## Running in production
 
-1. Set `DIFFPLANE_ENV=PROD`. The Helm chart does this by default; the
+1. Set `DIFFPLANE_ENV=PRODUCTION`. The Helm chart does this by default; the
    `docker-compose` files set `DEV`.
 2. Replace every development secret and demo password, and configure a governance
    signing key ([Installing with Helm](HELP_INSTALL_HELM.md) shows how).
@@ -54,24 +54,24 @@ key is configured.
    problem.
 
 Records stored unsigned while in development mode stop counting and stop running once
-you switch to `PROD`: re-approve any change that is waiting to deploy.
+you switch to `PRODUCTION`: re-approve any change that is waiting to deploy.
 
 ## The production lock
 
-Once a database has run with `PROD`, Diffplane refuses to start against it in
+Once a database has run with `PRODUCTION`, Diffplane refuses to start against it in
 development mode:
 
 ```
 This database has run in production; it cannot be started with DIFFPLANE_ENV=dev.
 ```
 
-This is deliberate. Without it, someone could restart production without `PROD` for
+This is deliberate. Without it, someone could restart production without `PRODUCTION` for
 a minute, slip an unsigned deployment through, and switch back; or an upgrade that
 forgot the variable would quietly accept unsigned work. The history is kept in an
 append-only table, and every change of mode is written to the audit log
 (`system.environment`).
 
-The lock only protects a database that has run with `PROD` at least once, so set it
+The lock only protects a database that has run with `PRODUCTION` at least once, so set it
 from the very first start of a production installation.
 
 ## Messages
@@ -79,7 +79,7 @@ from the very first start of a production installation.
 | Message | Meaning | What to do |
 |---|---|---|
 | `Refusing to start with an insecure configuration: ...` | Production mode, and a secret, password or key is missing or is a published development value | Fix each listed item |
-| `This database has run in production; it cannot be started with DIFFPLANE_ENV=...` | The production lock | Set `DIFFPLANE_ENV=PROD`. To develop, use a copy that has never run in production |
+| `This database has run in production; it cannot be started with DIFFPLANE_ENV=...` | The production lock | Set `DIFFPLANE_ENV=PRODUCTION`. To develop, use a copy that has never run in production |
 | `REQUIRE_GOVERNANCE_SIGNATURES=false is a development feature and is refused in production` | That switch only exists outside production | Remove it; re-approve changes whose approvals predate signing |
 
 **Reference:** [Tamper-evident ledger, section 10](TAMPER_EVIDENT_LEDGER.md#10-environments-development-features-and-the-production-lock).

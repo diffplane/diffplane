@@ -228,7 +228,7 @@ vault kv put secret/myapp/new-secret \
 vault kv put secret/myapp/db-password \
   username="dbuser" \
   password="NewPassword123!" \
-  host="postgres.prod.example.com" \
+  host="postgres.production.example.com" \
   port="5432"
 ```
 

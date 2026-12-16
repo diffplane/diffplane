@@ -1,7 +1,7 @@
 """decisions per deploy target
 
 change_approvals.environment: the target a decision is for. Release Changes of a
-repository with release targets (e.g. PIT and PROD) are approved for each target
+repository with release targets (e.g. STAGING and PRODUCTION) are approved for each target
 separately, so one person holds one decision per change and target. Existing
 decisions are for their change's environment.
 

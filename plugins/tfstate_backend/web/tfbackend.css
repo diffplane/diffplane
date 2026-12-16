@@ -1,0 +1,36 @@
+/* Terraform State Backend page (plugins/tfstate_backend) */
+.tfb-tabs { display: flex; gap: 12px; margin-bottom: 20px; border-bottom: 1px solid var(--color-border); padding-bottom: 10px; }
+.tfb-layout { display: grid; grid-template-columns: minmax(280px, 1fr) 2.4fr; gap: 20px; align-items: start; }
+.tfb-help { font-size: 12.5px; color: var(--color-text-secondary); margin: 0 0 12px; line-height: 1.45; }
+.tfb-empty { color: var(--color-text-muted); }
+.tfb-list { display: flex; flex-direction: column; gap: 6px; }
+.tfb-ws { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; }
+.tfb-ws:hover, .tfb-ws.sel { border-color: var(--color-primary); }
+.tfb-ws b { display: block; }
+.tfb-meta { font-size: 12px; color: var(--color-text-muted); }
+.tfb-pill { display: inline-block; padding: 1px 8px; margin-right: 4px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: var(--color-surface-elevated); border: 1px solid var(--color-border); }
+.tfb-pill.lock, .tfb-pill.frozen, .tfb-pill.aborted, .tfb-pill.expired { background: #dc262620; color: #b91c1c; border-color: transparent; }
+.tfb-pill.open, .tfb-pill.merge { background: #2563eb20; color: #1d4ed8; border-color: transparent; }
+.tfb-pill.committed, .tfb-pill.create { background: #16a34a26; color: #15803d; border-color: transparent; }
+.tfb-pill.update, .tfb-pill.rollback { background: #d9770626; color: #b45309; border-color: transparent; }
+.tfb-pill.delete { background: #dc262626; color: #b91c1c; border-color: transparent; }
+.tfb-sub { display: flex; gap: 8px; margin: 4px 0 14px; flex-wrap: wrap; }
+.tfb-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.tfb-row input[type=text], .tfb-row input[type=number] { min-width: 160px; }
+.tfb-check { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; margin: 4px 0 12px; color: var(--color-text-secondary); }
+.tfb-table { width: 100%; font-size: 12.5px; }
+.tfb-table td, .tfb-table th { padding: 6px 8px; vertical-align: top; }
+.tfb-table code, .tfb-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.tfb-scroll { max-height: 520px; overflow: auto; }
+.tfb-pre { margin: 0; padding: 10px; border-radius: var(--radius-md); background: var(--color-surface-elevated);
+    border: 1px solid var(--color-border); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
+    white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow: auto; }
+.tfb-secret { border: 1px solid #d97706; border-radius: var(--radius-md); padding: 10px; margin: 10px 0; }
+.tfb-error { color: #dc2626; font-size: 12.5px; margin-top: 8px; }
+.tfb-ok { color: #16a34a; font-size: 12.5px; margin-top: 8px; }
+.tfb-graph { overflow: auto; max-height: 560px; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 8px; }
+.tfb-kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 12.5px; margin-bottom: 14px; }
+.tfb-kv span:nth-child(odd) { color: var(--color-text-muted); }
+@media (max-width: 1100px) { .tfb-layout { grid-template-columns: 1fr; } }
+.tfb-bad { color: #dc2626; max-width: 320px; }

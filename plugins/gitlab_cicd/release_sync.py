@@ -26,7 +26,7 @@ take it skips the round.
 Per project, `project_metadata` may override the defaults:
   release_branch_prefix  (default "release/")
   release_environment    (default "production" -- the strictest approval policy)
-  release_targets        (e.g. ["pit", "production"]: deploy targets in promotion
+  release_targets        (e.g. ["staging", "production"]: deploy targets in promotion
                           order, each approved separately; overrides release_environment.
                           Set with PUT /projects/{id}/release-settings.)
 """

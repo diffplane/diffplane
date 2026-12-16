@@ -2,11 +2,11 @@
 """Send an `ansible-playbook --check --diff` run to Diffplane, to be drawn with the change.
 
     # the console log, as CI prints it (a file, or - for stdin)
-    ansible-playbook -i inventory/prod site.yml --check --diff | tee check.log
-    python3 scripts/push_check_run.py --change REL-42 --environment prod check.log
+    ansible-playbook -i inventory/production site.yml --check --diff | tee check.log
+    python3 scripts/push_check_run.py --change REL-42 --environment production check.log
 
-    ansible-playbook -i inventory/prod site.yml --check --diff \
-      | python3 scripts/push_check_run.py --change REL-42 --environment prod -
+    ansible-playbook -i inventory/production site.yml --check --diff \
+      | python3 scripts/push_check_run.py --change REL-42 --environment production -
 
     # also accepted: the json stdout callback, or an ansible-runner artifacts dir
     ANSIBLE_STDOUT_CALLBACK=json ansible-playbook ... --check --diff > check.json

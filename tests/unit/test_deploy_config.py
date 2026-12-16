@@ -34,8 +34,8 @@ def test_invalid_settings_are_refused(executor, settings):
 
 def test_override_with_same_executor_changes_only_its_fields():
     default = ("ansible", {"playbook": "site.yml", "inventory": "inv/staging"})
-    assert merge(default, ("ansible", {"inventory": "inv/prod"})) == (
-        "ansible", {"playbook": "site.yml", "inventory": "inv/prod"})
+    assert merge(default, ("ansible", {"inventory": "inv/production"})) == (
+        "ansible", {"playbook": "site.yml", "inventory": "inv/production"})
 
 
 def test_override_with_another_executor_stands_alone():
@@ -170,7 +170,7 @@ def test_permission_input_cleans_users_and_refuses_viewer_role():
 # --- Taskfile executor ------------------------------------------------------------
 
 def test_task_settings_defaults():
-    s = validate("task", {"task": "deploy-keycloak-prod"})
+    s = validate("task", {"task": "deploy-keycloak-production"})
     assert s["taskfile"] == "Taskfile.yml" and s["dir"] == "." and s["assume_yes"] is True
 
 
@@ -194,6 +194,6 @@ def test_task_vars_become_strings():
 
 
 def test_environment_names_are_case_insensitive():
-    assert DeployConfigInput(repository="r", environment=" PIT ", executor="task").environment == "pit"
+    assert DeployConfigInput(repository="r", environment=" STAGING ", executor="task").environment == "staging"
     assert DeployConfigInput(repository="r", environment="*", executor="task").environment == "*"
     assert DeployPermissionInput(repository="r", environment="Production").environment == "production"

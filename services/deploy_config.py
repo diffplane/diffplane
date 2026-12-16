@@ -106,7 +106,7 @@ class AnsibleSettings(BaseModel):
 
 class TaskSettings(BaseModel):
     """A Taskfile (https://taskfile.dev) task, run on a Receptor node."""
-    task: str = Field(..., description="Task to run, e.g. deploy-keycloak-prod")
+    task: str = Field(..., description="Task to run, e.g. deploy-keycloak-production")
     taskfile: str = Field("Taskfile.yml", description="Taskfile path in the repository")
     dir: str = Field(".", description="Directory to run in, inside the repository")
     vars: Dict[str, Any] = Field({}, description="Task variables, passed as NAME=value")
@@ -147,16 +147,34 @@ class TaskSettings(BaseModel):
         return {k: str(val) for k, val in v.items()}
 
 
+class TerraformStateSettings(BaseModel):
+    """Keep the state in Diffplane (the optional tfstate_backend plugin). Each
+    deployment opens a transaction on `workspace`, tied to its approved change,
+    that may change only `scope`; the executor points Terraform's http backend at it."""
+    workspace: str = Field(..., description="State workspace in Diffplane's state store")
+    scope: List[str] = Field(default_factory=lambda: ["*"],
+                             description="Resource address patterns this repository's deployments may change")
+
+    @field_validator("workspace")
+    @classmethod
+    def workspace_name(cls, v: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", v or ""):
+            raise ValueError("letters, digits, '.', '_' and '-'")
+        return v
+
+
 class TerraformSettings(BaseModel):
     working_dir: str = "."
     command: Literal["plan", "apply"] = "apply"
     workspace: Optional[str] = None
     variables: Dict[str, Any] = {}
     executor_id: Optional[str] = Field(None, description="Registered Terraform executor; default if empty")
+    # State kept by Diffplane (tfstate_backend plugin) instead of the configuration's own backend.
+    state: Optional[TerraformStateSettings] = None
     # e.g. {"dc1": {"executor_id": "tf-dc1", "workspace": "dc1"}}: each datacenter's
     # executor holds that datacenter's credentials.
     datacenters: Dict[str, Dict[str, Any]] = {}
-    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"executor_id", "workspace", "variables", "working_dir"})
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"executor_id", "workspace", "variables", "working_dir", "state"})
 
     @field_validator("datacenters")
     @classmethod
@@ -241,7 +259,7 @@ def _row(config) -> Tuple[str, Dict]:
 
 
 def env_key(environment: str) -> str:
-    """Environment names are case-insensitive: "PIT" and "pit" are one environment."""
+    """Environment names are case-insensitive: "STAGING" and "staging" are one environment."""
     return environment if environment == DEFAULT_ENVIRONMENT else environment.strip().lower()
 
 

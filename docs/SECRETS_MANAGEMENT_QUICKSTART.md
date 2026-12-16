@@ -57,7 +57,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "aws-prod",
+    "backend_name": "aws-production",
     "backend_type": "aws",
     "config": {
       "region": "eu-west-1",

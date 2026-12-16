@@ -1,6 +1,6 @@
 """environment names are case-insensitive in deploy settings and permissions
 
-Deploy targets are lowercase ("pit", "production"); settings saved for "PIT" were
+Deploy targets are lowercase ("staging", "production"); settings saved for "STAGING" were
 never found for them. Names are now stored lowercase. A row is left as it is when
 its lowercase name already exists for the repository.
 

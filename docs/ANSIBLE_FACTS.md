@@ -212,19 +212,19 @@ ways to send one.
 **From CI:**
 
 ```bash
-ansible-playbook -i inventory/prod site.yml --check --diff | tee check.log
-python3 scripts/push_check_run.py --change REL-42 --environment prod check.log
+ansible-playbook -i inventory/production site.yml --check --diff | tee check.log
+python3 scripts/push_check_run.py --change REL-42 --environment production check.log
 
 # or straight from the pipe (the log is echoed, so the job still shows it)
-ansible-playbook -i inventory/prod site.yml --check --diff \
-  | python3 scripts/push_check_run.py --change REL-42 --environment prod -
+ansible-playbook -i inventory/production site.yml --check --diff \
+  | python3 scripts/push_check_run.py --change REL-42 --environment production -
 ```
 
 **With curl:** the raw log is the request body.
 
 ```bash
 curl --data-binary @check.log -H 'Content-Type: text/plain' -H "Authorization: Bearer $TOKEN" \
-     "$DIFFPLANE/api/plugins/ansible_facts/changes/REL-42/check-runs/log?environment=prod&commit_sha=$CI_COMMIT_SHA"
+     "$DIFFPLANE/api/plugins/ansible_facts/changes/REL-42/check-runs/log?environment=production&commit_sha=$CI_COMMIT_SHA"
 ```
 
 **From the UI:** in **Check run**, choose the log file, type the environment, and

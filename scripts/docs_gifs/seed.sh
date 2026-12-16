@@ -17,6 +17,9 @@ sha() { stack exec -T fake-gitlab python /demo/fake_gitlab.py sha "$1"; }
 echo "== changes, plans, scans, approvals, states"
 python3 "$here/seed_changes.py" "$BASE"
 
+echo "== Terraform state backend: signed history, and a version forged in the database"
+python3 "$here/seed_tfstate.py" "$BASE"
+
 echo "== GitLab, executors, deploy settings, approved datacenter changes"
 DIFFPLANE_URL=$BASE python3 "$repo/examples/gitlab-ci-datacenters/demo/setup_demo.py" \
     "$(sha acme/payments-infra)" "$(sha acme/network-infra)" "$(sha acme/dns-infra)"

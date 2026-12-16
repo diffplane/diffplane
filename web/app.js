@@ -308,7 +308,7 @@ function closeRiskModal() {
 }
 
 // Short names for deploy targets (services.targets.LABELS).
-const TARGET_LABELS = { production: 'PROD', prod: 'PROD', pit: 'PIT', staging: 'STAGING', development: 'DEV', dev: 'DEV' };
+const TARGET_LABELS = { production: 'PRODUCTION', staging: 'STAGING', development: 'DEV', dev: 'DEV' };
 function targetLabel(env) {
     return TARGET_LABELS[env] || String(env || '').toUpperCase();
 }
@@ -464,8 +464,7 @@ function displayChanges(changes) {
 // What each dashboard card counts; clicking a card lists those changes below.
 const STAT_FILTERS = {
     total: { label: 'All', test: () => true },
-    // Release Changes use 'production'; older ones 'prod'.
-    prod: { label: 'Production', test: c => ['prod', 'production'].includes(c.environment) },
+    production: { label: 'Production', test: c => c.environment === 'production' },
     // Bands as core.security.RISK_BANDS: medium 30-59, high 60 and up (critical included).
     medium: { label: 'Medium risk', test: c => c.risk_score >= 30 && c.risk_score < 60 },
     high: { label: 'High risk', test: c => c.risk_score >= 60 },
@@ -474,7 +473,7 @@ const STAT_FILTERS = {
     // tfdriftcheck plugin: drift changes and changes of a drifted workspace.
     drift: { label: 'Drift', test: c => !!driftOf(c) },
 };
-const STAT_IDS = { total: 'stat-total', prod: 'stat-prod', medium: 'stat-medium-risk', high: 'stat-high-risk', blocked: 'stat-blocked', drift: 'stat-drift' };
+const STAT_IDS = { total: 'stat-total', production: 'stat-production', medium: 'stat-medium-risk', high: 'stat-high-risk', blocked: 'stat-blocked', drift: 'stat-drift' };
 let activeStatFilter = 'total';
 
 // Update statistics (always over all loaded changes, whatever the card filter)
@@ -2011,7 +2010,7 @@ function approverHtml(name, decisions, environment) {
     return `${esc(name)} <span class="approval-source" title="${esc(d.comment || d.source)}">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${tag}</a>` : tag}</span>`;
 }
 
-// One row per deploy target (PIT, PROD): approved separately, deployed in order.
+// One row per deploy target (STAGING, PRODUCTION): approved separately, deployed in order.
 function targetsHtml(changeId, targets, deployments, isAuthor, decisions) {
     return `<div class="target-list">${targets.map(t => {
         const a = t.approvals;
@@ -2669,7 +2668,7 @@ function setupRoleBasedUI(userRole) {
 }
 
 // Initialize when DOM is ready
-// Without DIFFPLANE_ENV=PROD the installation is in development mode: unsigned
+// Without DIFFPLANE_ENV=PRODUCTION the installation is in development mode: unsigned
 // approvals and deployment orders are accepted. Say so on every page, linking to what
 // is switched off, so it is never mistaken for production.
 async function showEnvironmentBanner() {
@@ -3081,7 +3080,7 @@ const DEPLOY_FIELDS = {
         ['extra_vars', 'Extra variables (JSON)', 'json', '{"key": "value"}'],
     ],
     task: [
-        ['task', 'Task *', 'text', 'deploy-keycloak-prod'],
+        ['task', 'Task *', 'text', 'deploy-keycloak-production'],
         ['taskfile', 'Taskfile (path in the repository)', 'text', 'Taskfile.yml'],
         ['dir', 'Run in directory', 'text', '.'],
         ['vars', 'Task variables (JSON, passed as NAME=value)', 'json', '{"INVENTORY": "inventories/servers"}'],
@@ -3824,7 +3823,7 @@ function renderReleaseTargets() {
     rows.innerHTML = releaseTargetsDraft.map((t, i) => `
         <div class="release-target-row">
             <span class="release-target-index">${i + 1}</span>
-            <input class="filter-select" value="${esc(t.environment)}" placeholder="e.g. pit"
+            <input class="filter-select" value="${esc(t.environment)}" placeholder="e.g. staging"
                    aria-label="Environment ${i + 1}" onchange="setReleaseTarget(${i}, 'environment', this.value)">
             <select class="filter-select" aria-label="Wait for" onchange="setReleaseTarget(${i}, 'after', this.value)">
                 <option value="">no wait</option>

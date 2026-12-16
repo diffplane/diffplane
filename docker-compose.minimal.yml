@@ -63,9 +63,9 @@ services:
       LEDGER_HMAC_KEY: local-development-ledger-key-do-not-use-in-production
       ATTESTATION_SIGNING_KEY: "UAYXcpYOI5JLtz0trDXJR7hEw3kqZI3XV/Wyy+dP0DA="
       COOKIE_SECURE: "false"
-      # Every secret in this file is public. Anything but PROD is development mode:
+      # Every secret in this file is public. Anything but PRODUCTION is development mode:
       # the app starts with them (warnings only) and accepts unsigned approvals and
-      # deployment orders, so tests can write them directly. PROD allows neither.
+      # deployment orders, so tests can write them directly. PRODUCTION allows neither.
       DIFFPLANE_ENV: DEV
       # Signs approvals, deployment orders and audit checkpoints (core.signer). Dev key;
       # in production use SIGNER_BACKEND=vault-transit so the app never holds it.

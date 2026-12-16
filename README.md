@@ -111,7 +111,7 @@ Then open **http://localhost:8080** and sign in.
 | `viewer` | `viewpass` | viewer |
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
-only. The compose files set `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PROD` the app
+only. The compose files set `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PRODUCTION` the app
 refuses to start with these passwords or any other secret published in this
 repository. See [Configuration](#configuration) before deploying anywhere else.
 
@@ -129,7 +129,7 @@ stop the app from starting, or quietly weaken it, are:
 | `SESSION_SECRET` | **yes** | Signs the session cookie (HMAC-SHA256). Must be identical across replicas and stable across restarts. |
 | `LEDGER_HMAC_KEY` | **yes** | Keys the audit and attestation hash chains. |
 | `GOVERNANCE_SIGNING_KEY` or `SIGNER_BACKEND=vault-transit` | **yes** | Signs approvals, deployment orders and audit checkpoints. Rows without a valid signature do not count and do not run. |
-| `DIFFPLANE_ENV` | **yes, `PROD`, in production** | `PROD` turns development features off. Any other value (`DEV`, `STG`, `TEST`, ...) or none is development mode: unsigned approvals and deployment orders and the published development secrets are accepted, and the UI shows a banner. A database that has run as `PROD` refuses every other value. The Helm chart sets `PROD`. |
+| `DIFFPLANE_ENV` | **yes, `PRODUCTION`, in production** | `PRODUCTION` turns development features off. Any other value (`DEV`, `STAGING`, `TEST`, ...) or none is development mode: unsigned approvals and deployment orders and the published development secrets are accepted, and the UI shows a banner. A database that has run as `PRODUCTION` refuses every other value. The Helm chart sets `PRODUCTION`. |
 | `BASIC_AUTH_USERS` | no | Local users. There are no built-in ones any more; local login is off with `AUTH_MODE=keycloak`. |
 | `COOKIE_SECURE` | no (default `true`) | Only set `false` for local plaintext HTTP. |
 | `GITLAB_WEBHOOK_SECRET`<br>`GITHUB_WEBHOOK_SECRET`<br>`FLUX_WEBHOOK_SECRET`<br>`RENOVATE_WEBHOOK_SECRET` | in practice | Inbound webhooks are verified. With no secret configured and `WEBHOOK_REQUIRE_SIGNATURE=true` (the default), they are rejected. |
@@ -243,7 +243,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Start here
 * **[Quick Start](docs/product_manual_and_dev_guide.md#-quick-start)** — first run, verification, common failures
 * **[UI walkthroughs](docs/UI_WALKTHROUGHS.md)** — animated GIFs of every UI workflow: Ansible and OpenTofu executors, Tofu State Viz, the compliance tools
-* **[Help](docs/HELP.md)** — task guides: development mode, approvals, deploying, audit verification, secret rotation, Receptor nodes, Helm install
+* **[Help](docs/HELP.md)** — task guides: development mode, approvals, deploying, audit verification, tamper-proof Terraform state, secret rotation, Receptor nodes, Helm install
 * **[Product Manual & Developer Guide](docs/product_manual_and_dev_guide.md)** — what the stack contains, feature status, API reference
 * **[Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md)** — components, plugins, data model, what is and is not implemented
 
@@ -265,6 +265,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 * **[Security Scan](docs/SECURITY_SCAN.md)** — CI and Trivy results vs CISA KEV, Exploit-DB, EPSS, OSV; elevated results ask for a third approver; reads Veracode, Snyk, Checkov, Semgrep, Grype, Gitleaks and SBOMs; mitigations decided by security approvers; fix deadlines per severity; signed SBOM digest and license policy
 * **[Tofu Cost Estimation](docs/TOFU_COST_ESTIMATION.md)** — the monthly cost of each OpenTofu/Terraform change, priced from the plan by [c3x](https://c3x.dev) (no API key); a rise above the threshold of the workspace's cost rule (changed at runtime, four-eyes) asks for a third approver and adds risk; "cost unavailable" is shown, never read as zero
 * **[Ansible Facts](docs/ANSIBLE_FACTS.md)** — every host's facts before and after each deployment, in a separate Postgres; Mermaid graphs of applied, to-apply and revert changes, and LLDP topology
+* **[Terraform State Backend](docs/TFSTATE_BACKEND.md)** — optional plugin: OpenTofu/Terraform state in a separate Postgres, stored per resource; transactions that lock and change only what they declare, merged per resource (Stategraph's approach), protected resources behind approved changes, versions and rollback ([GitLab CI example](examples/terraform-state-backend/))
 * **[Plugin APIs](docs/PLUGIN_APIS.md)** — each plugin's own API: OpenAPI document and Swagger docs at `/api/plugins/<name>/openapi.json` and `/docs`, listed at `GET /api/apis`
 * **[Signed Release Notes](docs/RELEASE_NOTES_SIGNING.md)** — SOX release notes signed with hardware security keys (YubiKey, FIDO2) and exported to PDF
 

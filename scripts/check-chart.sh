@@ -41,7 +41,7 @@ helm template diffplane "$CHART" --set existingSecret=x --set migrations.existin
 refuses --set existingSecret=x --set 'config.CORS_ALLOW_ORIGINS=*' || fail "wildcard CORS rendered"
 refuses --set existingSecret=x --set config.REQUIRE_GOVERNANCE_SIGNATURES=false \
   || fail "unsigned governance rendered for production"
-helm template diffplane "$CHART" --set existingSecret=x --set config.DIFFPLANE_ENV=STG \
+helm template diffplane "$CHART" --set existingSecret=x --set config.DIFFPLANE_ENV=STAGING \
   --set config.REQUIRE_GOVERNANCE_SIGNATURES=false >/dev/null || fail "staging could not relax signatures"
 refuses --set existingSecret=x --set config.POLICY_IMPORT_ENABLED=true || fail "policy import rendered"
 

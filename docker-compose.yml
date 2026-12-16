@@ -88,9 +88,9 @@ services:
       # This stack serves plain HTTP on localhost, so the Secure flag would stop
       # the browser from ever sending the cookie back. Must be true in production.
       COOKIE_SECURE: "false"
-      # Every secret in this file is public. Anything but PROD is development mode:
+      # Every secret in this file is public. Anything but PRODUCTION is development mode:
       # the app starts with them (warnings only) and accepts unsigned approvals and
-      # deployment orders, so tests can write them directly. PROD allows neither.
+      # deployment orders, so tests can write them directly. PRODUCTION allows neither.
       DIFFPLANE_ENV: DEV
       # Signs approvals, deployment orders and audit checkpoints (core.signer). Dev key;
       # in production use SIGNER_BACKEND=vault-transit so the app never holds it.
@@ -166,6 +166,11 @@ services:
       # the executor needs to reach pricing.c3x.dev (or C3X_PRICING_ENDPOINT).
       C3X_CURRENCY: ${C3X_CURRENCY:-USD}
       C3X_PRICING_ENDPOINT: ${C3X_PRICING_ENDPOINT:-}
+      # Terraform state backend plugin (docs/TFSTATE_BACKEND.md): its own Postgres.
+      TFSTATE_DATABASE_URL: postgresql://tfstate:tfstate@tfstate-db:5432/tfstate
+      TFSTATE_PUBLIC_URL: http://localhost:8080
+      TFSTATE_EXECUTOR_URL: http://app:8080
+      TFSTATE_AUTOCREATE_WORKSPACES: "true"
     ports:
       - "8080:8080"
     # The image runs as a non-root user. Receptor's control socket is owned by
@@ -196,6 +201,8 @@ services:
       terraform-executor:
         condition: service_healthy
       facts-db:
+        condition: service_healthy
+      tfstate-db:
         condition: service_healthy
 
   # Trivy scanner for the security_scan plugin: scans the code of a governed commit
@@ -268,6 +275,24 @@ services:
       - facts_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U facts -d facts"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Terraform state for the tfstate_backend plugin (docs/TFSTATE_BACKEND.md). A Postgres
+  # instance of its own: a state holds every secret the infrastructure has, so it is
+  # kept out of Diffplane's database, its dumps and its access. The app migrates it.
+  tfstate-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tfstate
+      POSTGRES_PASSWORD: tfstate
+      POSTGRES_DB: tfstate
+    volumes:
+      - tfstate_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tfstate -d tfstate"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -444,4 +469,5 @@ volumes:
   terraform_state:
   trivy_cache:
   facts_data:
+  tfstate_data:
 

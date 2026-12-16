@@ -338,7 +338,7 @@ class ReleaseSettings(BaseModel):
     """Where a project's release Changes deploy, in order. Each target is approved
     separately; `after` names an earlier target that must deploy the commit
     successfully first (empty: no wait). Plain names form a chain, e.g.
-    ["pit", "production"]."""
+    ["staging", "production"]."""
     release_targets: List[Union[str, Dict[str, Optional[str]]]]
     # Targets that approvals given on the release's GitLab merge request count for
     # (mr_approvals), from release_targets. Omitted: unchanged. []: off.
@@ -1297,7 +1297,7 @@ class GitLabCICDPlugin(BasePlugin):
             if opa_client:
                 input_data = {
                     "change": {
-                        "environment": "production" if "prod" in (pipeline.ref or "").lower() else "staging",
+                        "environment": "production" if "production" in (pipeline.ref or "").lower() else "staging",
                         "risk_level": "medium"
                     },
                     "approved_by": {

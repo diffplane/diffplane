@@ -60,7 +60,7 @@ OpenTofu will perform the following actions:
 
   # aws_db_instance.payments will be updated in-place
   ~ resource "aws_db_instance" "payments" {
-        id                      = "payments-prod"
+        id                      = "payments-production"
       ~ instance_class          = "db.r6g.large" -> "db.r6g.xlarge"
       ~ backup_retention_period = 7 -> 14
         # (41 unchanged attributes hidden)
@@ -68,7 +68,7 @@ OpenTofu will perform the following actions:
 
   # aws_cloudwatch_metric_alarm.payments_cpu will be created
   + resource "aws_cloudwatch_metric_alarm" "payments_cpu" {
-      + alarm_name          = "payments-prod-cpu-high"
+      + alarm_name          = "payments-production-cpu-high"
       + comparison_operator = "GreaterThanThreshold"
       + threshold           = 80
     }

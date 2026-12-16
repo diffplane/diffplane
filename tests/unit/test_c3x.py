@@ -172,15 +172,15 @@ def test_built_in_defaults_match_the_policy():
 
 
 def test_no_rules_gives_the_built_in_defaults():
-    policy = rules.resolve(["payments-prod"], [], [], _ok, False)
+    policy = rules.resolve(["payments-production"], [], [], _ok, False)
     assert policy["scope"] == "built-in" and policy["extra_approver_threshold"] == 500
-    assert policy["workspace_without_rule"] == "payments-prod"
+    assert policy["workspace_without_rule"] == "payments-production"
 
 
 def test_workspace_rule_wins_over_global():
-    proposals = [_proposal(1, None, 500), _proposal(2, "payments-prod", 100)]
+    proposals = [_proposal(1, None, 500), _proposal(2, "payments-production", 100)]
     decisions = [_decision(1, 1), _decision(2, 2)]
-    policy = rules.resolve(["payments-prod"], proposals, decisions, _ok, False)
+    policy = rules.resolve(["payments-production"], proposals, decisions, _ok, False)
     assert (policy["scope"], policy["rule_id"], policy["extra_approver_threshold"]) == ("workspace", 2, 100)
     assert rules.resolve(["sandbox"], proposals, decisions, _ok, False)["rule_id"] == 1
 
@@ -234,5 +234,5 @@ def test_invalid_rules_are_refused(values):
 
 
 def test_valid_rule_is_normalised():
-    v = rules.validate({"workspace": " payments-prod ", "extra_approver_threshold": 250, "far_multiplier": 3})
-    assert v["workspace"] == "payments-prod" and str(v["extra_approver_threshold"]) == "250.00"
+    v = rules.validate({"workspace": " payments-production ", "extra_approver_threshold": 250, "far_multiplier": 3})
+    assert v["workspace"] == "payments-production" and str(v["extra_approver_threshold"]) == "250.00"

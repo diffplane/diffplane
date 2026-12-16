@@ -15,24 +15,24 @@
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "vault-k8s-prod",
+    "backend_name": "vault-k8s-production",
     "backend_type": "vault",
     "config": {
-      "vault_addr": "https://vault.prod.example.com:8200",
+      "vault_addr": "https://vault.production.example.com:8200",
       "vault_token": "hvs.CAESILxxx...",
       "mount_point": "secret",
-      "namespace": "kubernetes/prod"
+      "namespace": "kubernetes/production"
     },
     "backend_metadata": {
       "environment": "production",
-      "cluster": "prod-us-east-1"
+      "cluster": "production-us-east-1"
     }
   }'
 
 # Response:
 {
   "id": 1,
-  "backend_name": "vault-k8s-prod",
+  "backend_name": "vault-k8s-production",
   "backend_type": "vault",
   "is_active": true,
   "created_at": "2026-05-28T10:00:00Z"
@@ -46,7 +46,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 ```yaml
 # Database configuration
 database:
-  host: postgres.prod.svc.cluster.local
+  host: postgres.production.svc.cluster.local
   port: 5432
   username: ecommerce_user
   # Secret stored in Vault
@@ -55,7 +55,7 @@ database:
     
 # Redis cache
 redis:
-  host: redis.prod.svc.cluster.local
+  host: redis.production.svc.cluster.local
   password:
     vault: secret/data/ecommerce/redis/password
 
@@ -181,12 +181,12 @@ After rotation, update the database user password:
 
 ```bash
 # Option 1: Update PostgreSQL user password manually
-psql -h postgres.prod.svc.cluster.local -U postgres -c \
+psql -h postgres.production.svc.cluster.local -U postgres -c \
   "ALTER USER ecommerce_user WITH PASSWORD 'NEW_PASSWORD_FROM_VAULT';"
 
 # Option 2: Use automated script that reads from Vault
 vault kv get -field=value secret/ecommerce/database/password | \
-  psql -h postgres.prod.svc.cluster.local -U postgres -c \
+  psql -h postgres.production.svc.cluster.local -U postgres -c \
   "ALTER USER ecommerce_user WITH PASSWORD '$(cat)';"
 ```
 
@@ -194,7 +194,7 @@ vault kv get -field=value secret/ecommerce/database/password | \
 
 ```bash
 # Trigger ArgoCD sync to restart pods and pull new secrets
-curl -X POST http://localhost:8080/api/plugins/argocd/applications/ecommerce-prod/sync \
+curl -X POST http://localhost:8080/api/plugins/argocd/applications/ecommerce-production/sync \
   -H "Content-Type: application/json" \
   -d '{
     "prune": false,
@@ -245,7 +245,7 @@ curl "http://localhost:8080/api/plugins/secrets_manager/rotations?secret_path=se
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "aws-prod",
+    "backend_name": "aws-production",
     "backend_type": "aws",
     "config": {
       "region": "us-east-1",
@@ -259,10 +259,10 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "azure-prod",
+    "backend_name": "azure-production",
     "backend_type": "azure",
     "config": {
-      "vault_url": "https://prod-keyvault.vault.azure.net/"
+      "vault_url": "https://production-keyvault.vault.azure.net/"
     }
   }'
 # Returns: {"id": 3, ...}
@@ -271,7 +271,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
   -H "Content-Type: application/json" \
   -d '{
-    "backend_name": "gcp-prod",
+    "backend_name": "gcp-production",
     "backend_type": "gcp",
     "config": {
       "project_id": "my-production-project"
@@ -287,7 +287,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
 ```hcl
 # AWS RDS with Secrets Manager
 data "aws_secretsmanager_secret" "rds_master_password" {
-  name = "prod/rds/master-password"
+  name = "production/rds/master-password"
 }
 
 data "aws_secretsmanager_secret_version" "rds_master_password" {
@@ -295,7 +295,7 @@ data "aws_secretsmanager_secret_version" "rds_master_password" {
 }
 
 resource "aws_db_instance" "production" {
-  identifier           = "prod-database"
+  identifier           = "production-database"
   engine              = "postgres"
   engine_version      = "14.7"
   instance_class      = "db.t3.large"
@@ -308,19 +308,19 @@ resource "aws_db_instance" "production" {
 }
 
 # Azure Storage with Key Vault
-data "azurerm_key_vault" "prod" {
-  name                = "prod-keyvault"
+data "azurerm_key_vault" "production" {
+  name                = "production-keyvault"
   resource_group_name = "production-rg"
 }
 
 data "azurerm_key_vault_secret" "storage_key" {
   name         = "storage-account-key"
-  key_vault_id = data.azurerm_key_vault.prod.id
+  key_vault_id = data.azurerm_key_vault.production.id
 }
 
-resource "azurerm_storage_account" "prod" {
+resource "azurerm_storage_account" "production" {
   name                     = "prodstorageaccount"
-  resource_group_name      = azurerm_resource_group.prod.name
+  resource_group_name      = azurerm_resource_group.production.name
   location                 = "eastus"
   account_tier            = "Standard"
   account_replication_type = "GRS"
@@ -333,8 +333,8 @@ data "google_secret_manager_secret" "db_password" {
   secret_id = "cloudsql-root-password"
 }
 
-resource "google_sql_database_instance" "prod" {
-  name             = "prod-db-instance"
+resource "google_sql_database_instance" "production" {
+  name             = "production-db-instance"
   database_version = "POSTGRES_14"
   region           = "us-central1"
   
@@ -345,7 +345,7 @@ resource "google_sql_database_instance" "prod" {
 
 resource "google_sql_user" "root" {
   name     = "root"
-  instance = google_sql_database_instance.prod.name
+  instance = google_sql_database_instance.production.name
   # Password managed via Secret Manager
   # (set manually or via separate rotation process)
 }
@@ -367,7 +367,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
   "secrets": [
     {
       "secret_type": "aws",
-      "secret_path": "prod/rds/master-password",
+      "secret_path": "production/rds/master-password",
       "source_file": "main.tf",
       "line_number": 2
     },
@@ -394,7 +394,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
 curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
   -H "Content-Type: application/json" \
   -d '{
-    "secret_path": "prod/rds/master-password",
+    "secret_path": "production/rds/master-password",
     "backend_id": 2,
     "new_value": "{\"username\": \"admin\", \"password\": \"NewSecurePassword123!@#\"}",
     "metadata": {
@@ -433,7 +433,7 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
 curl -X POST http://localhost:8080/api/plugins/terraform_executor/execute \
   -H "Content-Type: application/json" \
   -d '{
-    "executor_id": "prod-executor-1",
+    "executor_id": "production-executor-1",
     "command": "apply",
     "workspace": "production",
     "auto_approve": false
@@ -461,7 +461,7 @@ LOG_FILE="/var/log/secret-rotation-$(date +%Y%m).log"
 echo "Starting monthly secret rotation - $(date)" | tee -a $LOG_FILE
 
 # Get list of secrets to rotate
-SECRETS=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/backends/$BACKEND_ID/secrets?path_prefix=prod/" \
+SECRETS=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/backends/$BACKEND_ID/secrets?path_prefix=production/" \
   | jq -r '.secrets[]')
 
 echo "Found $(echo "$SECRETS" | wc -l) secrets to rotate" | tee -a $LOG_FILE
@@ -614,7 +614,7 @@ rotate-production-secrets:
         -H "Content-Type: application/json" \
         -H "Authorization: Bearer $DIFFPLANE_TOKEN" \
         -d '{
-          "secret_path": "secret/data/prod/api/external-service-key",
+          "secret_path": "secret/data/production/api/external-service-key",
           "backend_id": 1,
           "metadata": {
             "trigger": "pre-deployment",

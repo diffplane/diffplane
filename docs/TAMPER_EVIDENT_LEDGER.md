@@ -332,12 +332,12 @@ ever exercised on untampered data proves nothing.
 
 ## 10. Environments: development features and the production lock
 
-`DIFFPLANE_ENV=PROD` (or `PRODUCTION`, any case) turns development features off.
+`DIFFPLANE_ENV=PRODUCTION` (any case) turns development features off.
 **Any other value, or none, is development mode** -- so every production
-installation must set `PROD`. The Helm chart does by default; the compose files set
+installation must set `PRODUCTION`. The Helm chart does by default; the compose files set
 `DEV`.
 
-| | `PROD` | anything else, or unset |
+| | `PRODUCTION` | anything else, or unset |
 |---|---|---|
 | Unsigned approval decisions | never count | count (a decision about a different subject still never does) |
 | Unsigned deployment orders (e.g. rows written by tests) | refused by the worker | run |
@@ -357,13 +357,25 @@ as production, the application refuses to start against it with any other value:
 This database has run in production; it cannot be started with DIFFPLANE_ENV=dev.
 ```
 
-So the cheap attack -- restart a production installation without `PROD` for a
+So the cheap attack -- restart a production installation without `PRODUCTION` for a
 minute, queue an unsigned deployment, switch back -- does not work, and neither does
 forgetting the variable on a later upgrade. A development database may be promoted to
-`PROD`; its unsigned records then stop counting and stop running. The lock only
-protects a database that has run as `PROD` once, so set it from the first start.
+`PRODUCTION`; its unsigned records then stop counting and stop running. The lock only
+protects a database that has run as `PRODUCTION` once, so set it from the first start.
 
 The setting replaces `DIFFPLANE_ALLOW_INSECURE_DEV_DEFAULTS`, which is no longer read.
+
+## 11. Terraform state
+
+The optional `tfstate_backend` plugin applies the same mechanisms to the Terraform
+state it keeps in its own database:
+* state versions are chained and signed;
+* transactions, tokens and workspace settings are signed;
+* history is append-only, with the same owner/application role split;
+* the same production lock applies;
+* each version's hash is anchored in this audit log.
+
+See [TFSTATE_BACKEND.md](TFSTATE_BACKEND.md#tamper-protection-the-state-ledger).
 
 ## See also
 

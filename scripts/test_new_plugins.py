@@ -93,14 +93,14 @@ class TestNewPlugins(unittest.TestCase):
         
         # 2. Register a connection
         conn_payload = {
-            "connection_name": "prod-cluster",
-            "cluster_name": "kubernetes-prod",
-            "api_url": "https://k8s.prod.example.com",
+            "connection_name": "production-cluster",
+            "cluster_name": "kubernetes-production",
+            "api_url": "https://k8s.production.example.com",
             "is_active": True
         }
         res = self.client.post("/api/plugins/fluxcd/connections", json=conn_payload, cookies=self.cookies)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()["connection_name"], "prod-cluster")
+        self.assertEqual(res.json()["connection_name"], "production-cluster")
         
         # 3. List connections
         res = self.client.get("/api/plugins/fluxcd/connections", cookies=self.cookies)
@@ -109,7 +109,7 @@ class TestNewPlugins(unittest.TestCase):
         
         # 4. Ingest an alert via webhook
         alert_payload = {
-            "cluster": "prod-cluster",
+            "cluster": "production-cluster",
             "involvedObject": {
                 "kind": "Kustomization",
                 "name": "frontend-sync",
@@ -147,9 +147,9 @@ class TestNewPlugins(unittest.TestCase):
         # 1. Register executor
         exec_payload = {
             "executor_id": "pulumi-node-1",
-            "executor_name": "Pulumi Prod Runner",
+            "executor_name": "Pulumi Production Runner",
             "address": "localhost:8889",
-            "executor_metadata": {"env": "prod"}
+            "executor_metadata": {"env": "production"}
         }
         res = self.client.post("/api/plugins/pulumi_executor/executors", json=exec_payload, cookies=self.cookies)
         self.assertEqual(res.status_code, 200)
@@ -171,7 +171,7 @@ class TestNewPlugins(unittest.TestCase):
             "executor_id": "pulumi-node-1",
             "change_id": "change-001",
             "command": "preview",
-            "stack": "prod"
+            "stack": "production"
         }
         res = self.client.post("/api/plugins/pulumi_executor/execute", json=run_payload, cookies=self.cookies)
         self.assertEqual(res.status_code, 200)
@@ -183,7 +183,7 @@ class TestNewPlugins(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(len(res.json()) >= 1)
         self.assertEqual(res.json()[0]["command"], "preview")
-        self.assertEqual(res.json()[0]["stack"], "prod")
+        self.assertEqual(res.json()[0]["stack"], "production")
         
         # 6. Fetch execution by ID
         exec_id = res.json()[0]["execution_id"]

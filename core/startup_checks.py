@@ -4,7 +4,7 @@ Development stacks (docker-compose*.yml) ship fixed secrets and demo users so th
 work out of the box. Those values are public -- they are in this repository -- so a
 deployment that inherits any of them has no real session signing, no real audit
 chain key and an admin password anyone can read. Previously each degraded with a log
-line; now the application stops in production (DIFFPLANE_ENV=PROD). In development
+line; now the application stops in production (DIFFPLANE_ENV=PRODUCTION). In development
 mode -- any other value, or none -- they are allowed, with a warning (core.environment).
 
 Every process that serves or runs deployments calls `startup()`: the web app (main.py)
@@ -71,7 +71,7 @@ def enforce() -> None:
     if found:
         raise InsecureConfiguration(
             "Refusing to start with an insecure configuration:\n  - " + "\n  - ".join(found)
-            + "\nFix these: DIFFPLANE_ENV=PROD allows none of them."
+            + "\nFix these: DIFFPLANE_ENV=PRODUCTION allows none of them."
         )
 
 

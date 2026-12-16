@@ -231,7 +231,7 @@ async def queue_deployment(
              status=change.status)
 
     # Promotion: a later target deploys a commit only after the target before it
-    # deployed that same commit successfully (PIT before PROD).
+    # deployed that same commit successfully (STAGING before PRODUCTION).
     previous = targets_service.previous_target(change, environment)
     if previous:
         commit = change_commit(change)

@@ -10,6 +10,7 @@ after a UI change.
 | `stack.sh` | `up` / `down` / any `docker compose` command, for the stack with both files |
 | `seed.sh` | All demo data: `seed_changes.py`, the datacenter demo's `setup_demo.py`, Receptor nodes, real `--check --diff` runs |
 | `record.js` | One function per clip; Playwright drives Chromium, frames come from the Chrome screencast, ffmpeg makes the GIF |
+| `seed_tfstate.py` | The state backend's demo (run by `seed.sh`): two workspaces written through Terraform's http backend, one with a forged version appended in the database |
 | `states/` | The state file uploaded by the `tfstate-ingest-history` clip |
 
 ```sh
