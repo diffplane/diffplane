@@ -285,10 +285,29 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 with open(os.path.join(run_dir, "diffplane.auto.tfvars.json"), "w") as f:
                     json.dump(variables, f)
 
+            # State kept by Diffplane (tfstate_backend plugin): Terraform's http backend
+            # at a state transaction. An override file replaces whatever backend the
+            # configuration declares; the address and credentials go in the environment,
+            # never in a file.
+            backend = req.get('backend') or None
+            env = dict(os.environ)
+            if backend:
+                if backend.get('type') != 'http' or not backend.get('address'):
+                    return self._reply(400, {"status": "failed", "output": "backend: only type 'http' with an address"})
+                with open(os.path.join(run_dir, "zz_diffplane_backend_override.tf"), "w") as f:
+                    f.write('terraform {\n  backend "http" {}\n}\n')
+                env.update({
+                    "TF_HTTP_ADDRESS": backend['address'],
+                    "TF_HTTP_LOCK_ADDRESS": backend['address'],
+                    "TF_HTTP_UNLOCK_ADDRESS": backend['address'],
+                    "TF_HTTP_USERNAME": backend.get('username', ''),
+                    "TF_HTTP_PASSWORD": backend.get('password', ''),
+                })
+
             output = []
 
             def run(args, log=True):
-                res = subprocess.run(args, cwd=run_dir, capture_output=True, text=True)
+                res = subprocess.run(args, cwd=run_dir, capture_output=True, text=True, env=env)
                 # `show -json` output is the plan with its values: returned parsed and
                 # masked (drift_document), never logged.
                 output.append(f"$ {' '.join(args)}\n" + (f"{res.stdout}{res.stderr}" if log else res.stderr))
@@ -299,7 +318,8 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
 
             if not step([TF_BINARY, "init", "-input=false", "-no-color"]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
-            if req.get('workspace') and not step([TF_BINARY, "workspace", "select", "-or-create", req['workspace']]):
+            # The http backend has no workspaces: Diffplane's workspace is in the address.
+            if req.get('workspace') and not backend and not step([TF_BINARY, "workspace", "select", "-or-create", req['workspace']]):
                 return self._reply(400, {"status": "failed", "output": "\n".join(output)})
 
             if command == 'drift':
@@ -314,6 +334,9 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 cmd_args.append("-auto-approve")
             if pricing is not None:
                 cmd_args.append("-out=tfplan")
+            if backend:
+                # Wait while a transaction whose resources overlap holds the lock.
+                cmd_args.append(f"-lock-timeout={os.getenv('TF_LOCK_TIMEOUT', '10m')}")
             ok = step(cmd_args)
             body = {"status": "completed" if ok else "failed"}
             if ok and pricing is not None:

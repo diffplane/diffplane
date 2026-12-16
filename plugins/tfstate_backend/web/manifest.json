@@ -1,0 +1,13 @@
+{
+  "section": "tfbackend",
+  "nav": {
+    "label": "State Backend",
+    "icon": "i-key",
+    "group": "Infrastructure",
+    "title": "Terraform State Backend",
+    "subtitle": "OpenTofu / Terraform state kept by Diffplane: per-resource transactions and locks, versions, rollback"
+  },
+  "html": "section.html",
+  "scripts": ["tfbackend.js"],
+  "styles": ["tfbackend.css"]
+}

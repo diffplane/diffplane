@@ -206,7 +206,48 @@ def _terraform_address(executor_id: Optional[str], db) -> str:
     return os.getenv("TERRAFORM_EXECUTOR_ADDRESS", "terraform-executor:8080")
 
 
+def _state_backend():
+    """The tfstate_backend plugin, when it is loaded. It is optional: nothing here
+    imports it, it is reached through the plugin registry."""
+    return plugin_registry.get_plugin("tfstate_backend")
+
+
 async def run_terraform(deployment, config: Dict[str, Any], db) -> Outcome:
+    s = config["settings"]
+    if s.get("state"):
+        backend = _state_backend()
+        if backend is None:
+            return Outcome("failed", error="These deploy settings keep the Terraform state in Diffplane "
+                                           "(settings.state), but the tfstate_backend plugin is not enabled")
+        try:
+            tx = await asyncio.to_thread(
+                backend.open_for_deployment, workspace=s["state"]["workspace"], scope=s["state"].get("scope"),
+                change_id=deployment.change_id, environment=deployment.environment,
+                deployment_id=deployment.deployment_id, triggered_by=deployment.triggered_by or "diffplane")
+        except Exception as e:
+            return Outcome("failed", error=f"Could not open a state transaction on "
+                                           f"{s['state']['workspace']!r}: {getattr(e, 'message', e)}")
+        outcome = None
+        try:
+            outcome = await _run_terraform(deployment, config, db, backend={
+                "type": "http", "address": tx["address"], "username": tx["username"], "password": tx["password"]})
+            return Outcome(outcome.state, outcome.logs, outcome.error,
+                           {**(outcome.summary or {}), "state_workspace": s["state"]["workspace"],
+                            "state_transaction": tx["tx_id"]})
+        finally:
+            # A lost lease leaves it open: the worker taking over runs the deployment
+            # again, and the transaction expires on its own.
+            if outcome is not None:
+                try:
+                    await asyncio.to_thread(backend.close_for_deployment, tx["tx_id"],
+                                            succeeded=outcome.state == "succeeded",
+                                            by=deployment.triggered_by or "diffplane")
+                except Exception as e:
+                    logger.error("Could not close state transaction %s: %s", tx["tx_id"], e)
+    return await _run_terraform(deployment, config, db)
+
+
+async def _run_terraform(deployment, config: Dict[str, Any], db, backend: Optional[Dict[str, str]] = None) -> Outcome:
     s = config["settings"]
     address = _terraform_address(s.get("executor_id"), db)
     url = address if address.startswith("http") else f"http://{address}"
@@ -218,6 +259,9 @@ async def run_terraform(deployment, config: Dict[str, Any], db) -> Outcome:
         "variables": s.get("variables", {}),
         "archive_b64": base64.b64encode(archive).decode(),
     }
+    if backend:
+        # Terraform's http backend at a state transaction (examples/terraform/terraform_server.py).
+        request["backend"] = backend
 
     async def call():
         async with httpx.AsyncClient(timeout=settings.deployment_timeout_seconds) as client:

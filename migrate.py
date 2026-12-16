@@ -22,6 +22,8 @@ would fail partway and leave it in an unknown state.
 The ansible_facts plugin keeps its facts in a database of its own
 (FACTS_DATABASE_URL), with its own Alembic history in
 plugins/ansible_facts/migrations. It is upgraded after Diffplane's, when configured.
+The tfstate_backend plugin does the same with Terraform state (TFSTATE_DATABASE_URL,
+plugins/tfstate_backend/migrations).
 
 **Two database roles.** Migrations run as the role that owns the schema, given by
 MIGRATION_DATABASE_URL (falling back to DATABASE_URL). The application should
@@ -169,6 +171,27 @@ def upgrade_facts() -> int:
     return 0
 
 
+def _tfstate_config():
+    """The Terraform state store's migrations, or None when it is not in use."""
+    from plugins import is_plugin_enabled
+    if not os.getenv("TFSTATE_DATABASE_URL") or not is_plugin_enabled("tfstate_backend"):
+        return None
+    location = os.path.join(ROOT, "plugins", "tfstate_backend", "migrations")
+    cfg = Config(os.path.join(location, "alembic.ini"))
+    cfg.set_main_option("script_location", location)
+    return cfg
+
+
+def upgrade_tfstate() -> int:
+    cfg = _tfstate_config()
+    if cfg is None:
+        print("Terraform state store not configured (TFSTATE_DATABASE_URL) or plugin disabled; skipping.")
+        return 0
+    print("Upgrading the Terraform state store to head ...")
+    command.upgrade(cfg, "head")
+    return 0
+
+
 def _app_role() -> str:
     role = os.getenv("DIFFPLANE_APP_DB_ROLE", "diffplane_app").strip()
     if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", role):
@@ -239,12 +262,15 @@ def main() -> int:
         if _facts_config() is not None:
             print("facts store:")
             command.current(_facts_config())
+        if _tfstate_config() is not None:
+            print("terraform state store:")
+            command.current(_tfstate_config())
         return rc
     if "--rebaseline" in sys.argv:
         return rebaseline()
     if "--grants" in sys.argv:
         return apply_grants()
-    return upgrade() or apply_grants() or upgrade_facts()
+    return upgrade() or apply_grants() or upgrade_facts() or upgrade_tfstate()
 
 
 if __name__ == "__main__":
