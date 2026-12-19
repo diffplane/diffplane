@@ -201,6 +201,17 @@ audit_logger.log_failure(
         "error_log": "..."
     }
 )
+
+# A finished deployment's ledger record was sealed (services/deployment_records.py).
+# Its hash is here so the audit checkpoints also cover the deployment records.
+audit_logger.log_success(
+    actor="diffplane",
+    action=AuditAction.DEPLOYMENT_RECORD_SEALED,
+    actor_role="system",
+    resource_type="deployment",
+    resource_id="dep-123",
+    details={"record_id": 42, "record_hash": "9b03e3...", "status": "succeeded", "signed": True}
+)
 ```
 
 ### Policy Evaluations

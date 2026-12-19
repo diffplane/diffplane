@@ -300,15 +300,20 @@ transaction and which change. In the UI: **State Backend → Workspaces → Vers
   version live again as a new version. It is refused while anything holds a lock. If
   it would change protected resources, it needs `change_id`. It repairs a wrong
   state; it does not touch the infrastructure.
-* `GET …/versions/<id>/state` (admin, audited) downloads a whole version, secrets included.
+* `GET …/versions/<id>/state` (admin or auditor, audited) downloads a whole version.
+  Admins get it as stored, secrets included. Auditors get it with every secret masked as
+  `***`: what Terraform marks sensitive, sensitive outputs, provider private data, and
+  every field named like a secret. The exact rules are in
+  [Roles and permissions](ROLES_AND_PERMISSIONS.md#terraform-state).
 
 Workspaces can be **frozen** (nothing may write) or set to **transactions only**.
 
 ## Reading it
 
 * **Resources:** one row per instance. Sensitive values (`sensitive_attributes`) are
-  redacted, and attributes are shown to editors and admins only, because providers
-  do not mark every secret as sensitive.
+  redacted, and attributes are shown to editors, admins and auditors only, because
+  providers do not mark every secret as sensitive. Auditors get the stricter masking of
+  downloads: fields named like a secret are masked as well.
 * **Graph:** resources and the dependencies Terraform recorded, per module.
 * **SQL:** the store has views that leave attributes out:
 

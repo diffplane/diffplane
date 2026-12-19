@@ -22,7 +22,8 @@ import os
 import signal
 from typing import Optional
 
-from services import queue
+from core.db import SessionLocal
+from services import deployment_records, queue
 from services.deployment import execute_deployment
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = float(os.getenv("WORKER_POLL_INTERVAL_SECONDS", "3"))
 # How many deployments this worker will run at once.
 CONCURRENCY = int(os.getenv("WORKER_CONCURRENCY", "2"))
+RECORD_SWEEP_SECONDS = 60
 
 
 class DeploymentWorker:
@@ -38,6 +40,7 @@ class DeploymentWorker:
         self.poll_interval = poll_interval
         self._running: set = set()
         self._stop = asyncio.Event()
+        self._last_sweep = float("-inf")
 
     def request_stop(self) -> None:
         self._stop.set()
@@ -53,6 +56,23 @@ class DeploymentWorker:
             queue.release(deployment_id)
             self._running.discard(deployment_id)
 
+    async def _sweep_records(self) -> None:
+        """Seal ledger records that are missing: deployments the queue abandoned, or
+        whose worker died after recording the result. At most once a minute."""
+        now = asyncio.get_running_loop().time()
+        if now - self._last_sweep < RECORD_SWEEP_SECONDS:
+            return
+        self._last_sweep = now
+        db = SessionLocal()
+        try:
+            sealed = await deployment_records.seal_missing(db)
+            if sealed:
+                logger.info("Sealed %d missing deployment record(s)", sealed)
+        except Exception as e:
+            logger.error("Deployment record sweep failed: %s", e)
+        finally:
+            db.close()
+
     async def run(self) -> None:
         logger.info(
             "Deployment worker %s started (concurrency=%d, poll=%.1fs, lease=%ds)",
@@ -67,6 +87,7 @@ class DeploymentWorker:
                     self._running.add(deployment_id)
                     asyncio.create_task(self._run_one(deployment_id))
 
+                await self._sweep_records()
                 try:
                     await asyncio.wait_for(self._stop.wait(), timeout=self.poll_interval)
                 except asyncio.TimeoutError:

@@ -101,6 +101,20 @@ Open **http://localhost:8080**.
 | `approver` | `approverpass` | editor |
 | `viewer` | `viewpass` | viewer |
 
+### Roles
+
+| Role | Can |
+|---|---|
+| `viewer` | Read changes, deployments, the audit log and plugin pages |
+| `auditor` | Read and export **everything an admin can read**: verify the audit log and the deployment ledger, export deployment records as PDF, read the settings pages (nodes, executors, repositories, notifications with credentials masked), verify Terraform state and download it with every secret masked as `***`. Changes nothing: for anything else an auditor is a viewer |
+| `editor` | A viewer's rights, plus approve, deploy (where deploy permissions allow) and ingest plans |
+| `admin` | Everything, including settings |
+
+Give a local account a role in `BASIC_AUTH_USERS` (`name:hash:auditor`), or a Keycloak user the
+realm or client role of the same name. Someone with several roles gets the most powerful one, so
+an auditor who is also an editor can approve: keep auditors in the auditor role only.
+The exact rules, routes and masking are in [Roles and permissions](ROLES_AND_PERMISSIONS.md).
+
 Every change needs two approvers other than its author, so approving one locally takes two of `admin`, `editor`, `reviewer` and `approver`. A production change whose commit has no security scan result yet needs a third.
 
 These come from `BASIC_AUTH_USERS` in the compose file; the application itself has
@@ -212,7 +226,7 @@ Diffplane comes with a complete stack:
 | **Plugin Architecture** | Auto-discovery and dynamic route mounting | ✅ Active |
 | **Modern Web UI** | Single-page application with role-based features | ✅ Active |
 | **Cookie-based Authentication** | HMAC-SHA256 signed session cookie with a server-side expiry, keyed on `SESSION_SECRET` | ✅ Active |
-| **RBAC Roles** | Three roles: viewer, editor, admin | ✅ Active |
+| **RBAC Roles** | Four roles: viewer, auditor, editor, admin (see [Roles](#roles)) | ✅ Active |
 | **Change Management & Governance**| Approval, rejection, and deletion workflows | ✅ Active |
 | **Audit Logging** | Comprehensive audit trail for compliance with web UI | ✅ Active |
 | **Notifications Configuration** | Dynamic Slack, Teams, and Email alert notification channels | ✅ Active |

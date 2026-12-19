@@ -362,8 +362,25 @@ async def admin_endpoint(user = Depends(require_role("admin"))):
 
 Available roles (in order of privilege):
 - `"viewer"`: Read-only access
+- `"auditor"`: Reads everything an admin reads, changes nothing (same level as viewer)
 - `"editor"`: Can modify resources
 - `"admin"`: Full access
+
+A route that only **reads** something admins may see uses `require_read("admin")`,
+which admits admins and auditors. Routes that change anything use `require_role`, which
+an auditor never passes above viewer. If what you return holds secrets, mask them for
+auditors (`is_auditor(user)`). See [Roles and permissions](ROLES_AND_PERMISSIONS.md).
+
+```python
+from core import is_auditor, require_read
+
+@self.router.get("/settings")
+async def settings_view(user = Depends(require_read("admin"))):
+    data = load_settings()
+    if is_auditor(user):
+        data["api_key"] = "********"
+    return data
+```
 
 ### Database Access
 

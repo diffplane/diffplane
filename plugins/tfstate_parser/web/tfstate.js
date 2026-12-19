@@ -6,6 +6,9 @@
 registerPluginPage('tfstate', { show: () => switchTFStateTab(currentTFStateTab) });
 document.addEventListener('diffplane:theme', () => tfRedrawForTheme());
 
+// Stored timestamps are UTC without a zone suffix (core helper utcDate).
+const tfsWhen = t => t ? utcDate(t).toLocaleString() : '';
+
 let currentTFStateTab = 'history';
 let activeCompareFilters = { added: true, modified: true, removed: true };
 let lastComparisonData = null;
@@ -142,7 +145,7 @@ async function loadTFStates() {
         `;
         
         states.forEach(s => {
-            const created = new Date(s.created_at).toLocaleString();
+            const created = tfsWhen(s.created_at);
             html += `
                 <tr style="border-bottom:1px solid var(--border); font-size:0.9rem;">
                     <td style="padding:10px 12px; font-weight:bold;">${esc(s.id)}</td>
@@ -369,7 +372,7 @@ async function refreshViewerDropdown() {
             states.forEach(s => {
                 const opt = document.createElement('option');
                 opt.value = s.id;
-                opt.textContent = `[${esc(s.workspace)}] ID: ${esc(s.id)} - Serial: #${esc(s.serial)} (${new Date(s.created_at).toLocaleDateString()})`;
+                opt.textContent = `[${esc(s.workspace)}] ID: ${esc(s.id)} - Serial: #${esc(s.serial)} (${utcDate(s.created_at).toLocaleDateString()})`;
                 select.appendChild(opt);
             });
             
@@ -1327,7 +1330,7 @@ async function tfeRefreshSources() {
         const states = await response.json();
         const current = tfeBase ? String(tfeBase.id) : '';
         select.innerHTML = '<option value="">— a file or pasted state —</option>' + states.map(s =>
-            `<option value="${esc(s.id)}">[${esc(s.workspace)}] ID ${esc(s.id)} · serial #${esc(s.serial)} (${esc(new Date(s.created_at).toLocaleString())})</option>`).join('');
+            `<option value="${esc(s.id)}">[${esc(s.workspace)}] ID ${esc(s.id)} · serial #${esc(s.serial)} (${esc(tfsWhen(s.created_at))})</option>`).join('');
         select.value = current;
     } catch (e) {
         document.getElementById('tfe-status').textContent = `Could not list snapshots: ${e.message}`;

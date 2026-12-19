@@ -256,8 +256,11 @@ def test_repository_deploy_settings():
             tar.add(os.path.join(app_root, folder), arcname=f"repo-{sha}-{sha}")
         return buf.getvalue()
 
+    ran = []
+
     def run_configured(executor, settings, folder=None):
         deployment_id = f"dep-smoke-{executor}-{int(time.time() * 1000) % 10**9}"
+        ran.append(deployment_id)
         config = {"executor": executor, "settings": settings, "from": ["*"],
                   "source": {"platform": "gitlab", "project_id": 999999}, "commit_sha": sha}
         db = SessionLocal()
@@ -326,6 +329,27 @@ def test_repository_deploy_settings():
         print_result("Argo CD syncs the application to the commit",
                      result.get("status") == "succeeded" and sha in (result.get("log_data") or ""),
                      f"{result.get('status')}: {result.get('error_message')}")
+
+        # Every run sealed its ledger record (services.deployment_records), which
+        # verifies and says what ran: the play recap for Ansible.
+        records = {d: session.get(f"{BASE_URL}/api/deployments/{d}/record") for d in ran}
+        bodies = {d: r.json() for d, r in records.items() if r.status_code == 200}
+        tools = {b["record"]["execution"].get("tool") for b in bodies.values()}
+        ansible_hosts = (bodies.get(ran[0]) or {}).get("record", {}).get("execution", {}).get("play_recap") or []
+        print_result("Every finished deployment has a verified, signed ledger record",
+                     len(bodies) == len(ran) and all(b["verification"]["valid"] for b in bodies.values())
+                     and {"ansible", "opentofu", "argocd"} <= tools and bool(ansible_hosts),
+                     "; ".join(f"{d}: HTTP {r.status_code} {r.text[:120]}" for d, r in records.items()
+                               if r.status_code != 200 or not r.json()["verification"]["valid"])
+                     or f"tools={sorted(t for t in tools if t)} hosts={len(ansible_hosts)}")
+        pdf = session.get(f"{BASE_URL}/api/deployments/{ran[0]}/record.pdf")
+        ledger = session.get(f"{BASE_URL}/api/deployment-records/verify").json()
+        print_result("A deployment record exports as PDF, and no record in the ledger is broken",
+                     # Not ledger["valid"]: other steps insert finished deployments directly,
+                     # and the worker's sweep seals those up to a minute later.
+                     pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and ledger.get("checked", 0) >= len(ran)
+                     and not ledger.get("invalid_records") and not ledger.get("audit_problems"),
+                     f"PDF HTTP {pdf.status_code}; ledger {json.dumps(ledger)[:300]}")
 
         r = session.post(f"{BASE_URL}/api/changes/{change_id}/rollback")
         rb = r.json() if r.status_code == 200 else {}

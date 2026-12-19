@@ -180,7 +180,7 @@ function releaseDetailsHtml(change) {
             </div>
             <div style="font-size:0.85rem; margin-top:4px;"><strong>Head:</strong>
                 <code>${esc((p.head_sha || '').slice(0, 8))}</code> ${esc(p.head_title || '')}
-                <span style="color:var(--text-muted);">${p.head_committed_at ? new Date(p.head_committed_at).toLocaleString() : ''}</span>
+                <span style="color:var(--text-muted);">${p.head_committed_at ? utcDate(p.head_committed_at).toLocaleString() : ''}</span>
             </div>
             <div style="font-size:0.85rem; margin-top:4px;"><strong>Latest pipeline:</strong> ${pipelineBadge(p.latest_pipeline)}</div>
             <div style="font-size:0.85rem; margin-top:4px;"><strong>Open merge requests:</strong>
@@ -315,7 +315,9 @@ function targetLabel(env) {
 
 // The API's timestamps are UTC without a zone suffix; read them as UTC.
 function utcDate(value) {
-    return new Date(/Z$|[+-]\d\d:\d\d$/.test(value) ? value : value + 'Z');
+    if (value instanceof Date || typeof value === 'number') return new Date(value);
+    const text = String(value || '');
+    return new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(text) ? text : text + 'Z');
 }
 
 // Display changes in the list (the API orders them: unapproved first, newest-opened first)
@@ -736,8 +738,8 @@ function deploymentMeta(dep) {
     } else {
         parts.push(`<span><strong>Requested by:</strong> ${esc(dep.triggered_by)}</span>`);
     }
-    parts.push(`<span><strong>Queued:</strong> ${new Date(dep.triggered_at).toLocaleString()}</span>`);
-    if (dep.completed_at) parts.push(`<span><strong>Finished:</strong> ${new Date(dep.completed_at).toLocaleString()}</span>`);
+    parts.push(`<span><strong>Queued:</strong> ${utcDate(dep.triggered_at).toLocaleString()}</span>`);
+    if (dep.completed_at) parts.push(`<span><strong>Finished:</strong> ${utcDate(dep.completed_at).toLocaleString()}</span>`);
     if (dep.error_message) parts.push(`<span style="color:#dc2626;"><strong>Error:</strong> ${esc(dep.error_message)}</span>`);
     return parts.join('');
 }
@@ -775,6 +777,7 @@ async function refreshDeploymentLogs() {
         
         const details = document.getElementById('deployment-log-details');
         if (details) details.innerHTML = `<div class="deployment-meta">${deploymentMeta(deployment)}</div>`;
+        showDeploymentRecord(deployment);
 
         // Update status badge
         const statusBadge = document.getElementById('deployment-log-status');
@@ -811,6 +814,131 @@ async function refreshDeploymentLogs() {
         if (logsContent) {
             logsContent.textContent = `Error loading logs: ${error.message}`;
         }
+    }
+}
+
+// The ledger record of a finished deployment: whether it verifies, and downloads.
+let deploymentRecordShown = null;
+async function showDeploymentRecord(deployment) {
+    const box = document.getElementById('deployment-log-record');
+    if (!box) return;
+    const finished = ['succeeded', 'failed', 'timeout'].includes(deployment.status);
+    if (!finished) { box.style.display = 'none'; deploymentRecordShown = null; return; }
+    if (deploymentRecordShown === deployment.deployment_id) return;
+    const id = encodeURIComponent(deployment.deployment_id);
+    try {
+        const res = await fetch(`/api/deployments/${id}/record`, { credentials: 'include' });
+        box.style.display = '';
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            box.innerHTML = `<span style="color:var(--text-muted);"><strong>Ledger record:</strong> ${esc(err.detail || `HTTP ${res.status}`)}</span>`;
+            return;
+        }
+        const r = await res.json();
+        const v = r.verification || {};
+        const mark = v.valid
+            ? `<span style="color:#16a34a;font-weight:600;">✓ verified${v.signature_valid ? ', signed' : ''}</span>`
+            : `<span style="color:#dc2626;font-weight:600;">✗ does not verify: ${esc((v.problems || []).join('; '))}</span>`;
+        const drift = (v.live_differences || []).length
+            ? `<div style="color:#d97706;">Changed since sealing: ${esc(v.live_differences.join('; '))}</div>` : '';
+        box.innerHTML = `<strong>Ledger record #${esc(r.record_id)}</strong> ${mark}
+            <code style="font-size:0.75rem;margin-left:6px;" title="Record hash">${esc(r.record_hash.slice(0, 16))}…</code>
+            <a class="btn-secondary btn-sm" style="margin-left:8px;" href="/api/deployments/${id}/record.pdf">PDF</a>
+            <a class="btn-secondary btn-sm" href="/api/deployments/${id}/record.json" title="The record exactly as signed">JSON</a>${drift}`;
+        deploymentRecordShown = deployment.deployment_id;
+    } catch (e) {
+        box.style.display = '';
+        box.innerHTML = `<span style="color:#dc2626;">Could not load the ledger record: ${esc(e.message)}</span>`;
+    }
+}
+
+// --- Deployment ledger (Audit Log page) ---
+function ledgerQuery() {
+    const p = new URLSearchParams();
+    const start = document.getElementById('ledger-start')?.value;
+    const end = document.getElementById('ledger-end')?.value;
+    const env = document.getElementById('ledger-environment')?.value.trim();
+    if (start) p.set('start', start);
+    if (end) p.set('end', end);
+    if (env) p.set('environment', env);
+    return p;
+}
+
+async function loadDeploymentLedger() {
+    const list = document.getElementById('ledger-list');
+    if (!list) return;
+    list.innerHTML = '<p style="color:var(--text-muted)">Loading...</p>';
+    try {
+        const p = ledgerQuery();
+        p.set('limit', '200');
+        const res = await fetch(`/api/deployment-records?${p}`, { credentials: 'include' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data.records.length) { list.innerHTML = '<p style="color:var(--text-muted)">No deployment records in the period.</p>'; return; }
+        list.innerHTML = `<p style="font-size:0.8rem;color:var(--text-muted);">${esc(data.total)} record(s)${data.total > data.records.length ? `, newest ${data.records.length} shown` : ''}.</p>
+            <table style="width:100%;border-collapse:collapse;font-size:0.82rem;"><thead><tr style="text-align:left;border-bottom:1px solid var(--border);">
+            <th>Finished</th><th>Deployment</th><th>Where</th><th>Change</th><th>Commit</th><th>Approved by</th><th>Result</th><th></th></tr></thead><tbody>
+            ${data.records.map(r => `<tr style="border-bottom:1px solid var(--border);">
+                <td>${r.completed_at ? utcDate(r.completed_at).toLocaleString() : '—'}</td>
+                <td><a href="#" onclick="openDeploymentLogsModal('${escJs(r.deployment_id)}');return false;">${esc(r.deployment_id)}</a></td>
+                <td>${esc(targetLabel(r.environment))}</td><td>${esc(r.change_id)}</td>
+                <td><code>${esc((r.commit_sha || '').slice(0, 8))}</code></td>
+                <td>${esc((r.approvers || []).join(', ') || '—')}</td>
+                <td><span class="status-badge status-${esc(r.status)}">${esc(r.status)}</span></td>
+                <td><a class="btn-secondary btn-sm" href="/api/deployments/${encodeURIComponent(r.deployment_id)}/record.pdf">PDF</a></td>
+            </tr>`).join('')}</tbody></table>`;
+    } catch (e) {
+        list.innerHTML = `<p style="color:#dc2626">Could not load the deployment ledger: ${esc(e.message)}</p>`;
+    }
+}
+
+async function verifyDeploymentLedger() {
+    const box = document.getElementById('ledger-result');
+    if (!box) return;
+    box.style.display = '';
+    box.innerHTML = '<p style="color:var(--text-muted)">Verifying every record...</p>';
+    try {
+        const p = ledgerQuery();
+        p.delete('environment');
+        const res = await fetch(`/api/deployment-records/verify?${p}`, { credentials: 'include' });
+        if (!res.ok) throw new Error(res.status === 403 ? 'Only admins can verify the deployment ledger.' : `HTTP ${res.status}`);
+        const v = await res.json();
+        const color = v.valid ? '#16a34a' : '#dc2626';
+        const problems = [
+            ...v.invalid_records.flatMap(r => r.problems.map(x => `record #${r.record_id} (${r.deployment_id}): ${x}`)),
+            ...v.audit_problems,
+            ...v.missing_records.map(d => `${d}: finished, but has no record`),
+        ];
+        box.innerHTML = `<div style="border:1px solid ${color};border-left-width:4px;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:0.85rem;">
+            <div style="font-weight:700;color:${color};margin-bottom:6px;">${v.valid ? '✓ The deployment ledger is intact' : '✗ The deployment ledger does not verify'}</div>
+            <div>${esc(v.checked)} record(s) in the chain checked; ${esc(v.in_period)} in the period.</div>
+            ${problems.length ? `<ul style="margin:6px 0 0 18px;">${problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+            ${v.live_differences ? `<div style="color:#d97706;margin-top:6px;">${esc(v.live_differences)} record(s) differ from the deployment as stored now; open one to see what changed.</div>` : ''}
+        </div>`;
+    } catch (e) {
+        box.innerHTML = `<p style="color:#dc2626">Could not verify: ${esc(e.message)}</p>`;
+    }
+}
+
+async function exportDeploymentLedger() {
+    const box = document.getElementById('ledger-result');
+    try {
+        const res = await fetch(`/api/deployment-records/export.pdf?${ledgerQuery()}`, { credentials: 'include' });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(res.status === 403 ? 'Only admins can export the deployment ledger.' : (err.detail || `HTTP ${res.status}`));
+        }
+        const blob = await res.blob();
+        const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name ? name[1] : 'deployment-ledger.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) {
+        if (box) { box.style.display = ''; box.innerHTML = `<p style="color:#dc2626">Could not export: ${esc(e.message)}</p>`; }
     }
 }
 
@@ -926,7 +1054,7 @@ async function loadAuditLog() {
                 <tbody>
                     ${records.map(r => `
                     <tr class="audit-row" style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="toggleAuditRecord(this)" title="Show details and hashes">
-                        <td style="padding:8px 12px;color:var(--text-muted);">${new Date(r.timestamp).toLocaleString()}</td>
+                        <td style="padding:8px 12px;color:var(--text-muted);">${utcDate(r.timestamp).toLocaleString()}</td>
                         <td style="padding:8px 12px;"><strong>${esc(r.actor)}</strong>${r.actor_role ? ` <span style="font-size:0.75rem;color:var(--text-muted);">(${esc(r.actor_role)})</span>` : ''}</td>
                         <td style="padding:8px 12px;font-family:monospace;">${esc(r.action)}</td>
                         <td style="padding:8px 12px;color:var(--text-muted);">${r.resource_type ? `${esc(r.resource_type)}:${esc(r.resource_id || '')}` : '—'}</td>
@@ -1179,7 +1307,7 @@ async function loadPlans() {
                         <td style="padding:8px 12px;color:#d97706;">~${esc(p.resources_changed)}</td>
                         <td style="padding:8px 12px;color:#dc2626;">-${esc(p.resources_destroyed)}</td>
                         <td style="padding:8px 12px;">${esc(p.ingested_by)}</td>
-                        <td style="padding:8px 12px;color:var(--text-muted);">${new Date(p.created_at).toLocaleString()}</td>
+                        <td style="padding:8px 12px;color:var(--text-muted);">${utcDate(p.created_at).toLocaleString()}</td>
                         <td style="padding:8px 12px;">${p.plan_type === 'ansible'
                             ? `<button class="btn-sm" onclick="showFactsPage('${escJs(p.change_id)}',null,'check')">Visualize</button>` : ''}</td>
                     </tr>`).join('')}
@@ -2392,7 +2520,7 @@ function displayTerraformExecutors(executors) {
                 <div class="node-name">${esc(executor.executor_name)}</div>
                 <div class="node-meta">
                     <span>${esc(executor.address)}</span>
-                    <span>Added: ${new Date(executor.created_at).toLocaleString()}</span>
+                    <span>Added: ${utcDate(executor.created_at).toLocaleString()}</span>
                 </div>
             </div>
             <div class="node-actions">
@@ -2434,7 +2562,7 @@ function displayTerraformExecutions(executions) {
                 <span>Command: ${esc(exec.command)}</span>
                 <span>Executor: ${esc(exec.executor_id)}</span>
                 ${exec.workspace ? `<span>Workspace: ${esc(exec.workspace)}</span>` : ''}
-                <span>${new Date(exec.created_at).toLocaleString()}</span>
+                <span>${utcDate(exec.created_at).toLocaleString()}</span>
             </div>
         </div>
     `).join('');
@@ -2557,6 +2685,7 @@ function showSection(sectionName) {
                 loadTerraformExecutions();
             } else if (sectionName === 'audit-log') {
                 loadAuditLog();
+                loadDeploymentLedger();
             } else if (sectionName === 'ingest') {
                 loadPlans();
             } else if (sectionName === 'apis') {
@@ -2653,6 +2782,17 @@ function setupRoleBasedUI(userRole) {
         if (navNotifications) navNotifications.style.display = 'flex';
         
         console.log('✅ Admin nav items should now be visible');
+    } else if (userRole === 'auditor') {
+        // Auditors read everything admins read and change nothing: the admin pages
+        // are shown, their buttons that change something are hidden (styles.css,
+        // body.role-auditor), and the notification settings are read-only.
+        ['nav-nodes', 'nav-terraform', 'nav-repositories', 'nav-notifications'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'flex';
+        });
+        document.body.classList.add('role-auditor');
+        document.querySelectorAll('#notifications-section input, #notifications-section select')
+            .forEach(el => { el.disabled = true; });
     } else if (userRole === 'editor') {
         const navIngest = document.getElementById('nav-ingest');
         console.log('🔧 Editor: navIngest found:', !!navIngest);
@@ -3526,7 +3666,7 @@ async function loadMRTracking() {
                             <td style="padding:8px;">${esc(mr.title)}</td>
                             <td style="padding:8px; font-family:monospace; font-size:0.8rem;">${esc(mr.source_branch)} → ${esc(mr.target_branch)}</td>
                             <td style="padding:8px;">${esc(mr.author || '')}</td>
-                            <td style="padding:8px; color:var(--text-muted);">${mr.updated_at_gitlab ? new Date(mr.updated_at_gitlab + 'Z').toLocaleString() : ''}</td>
+                            <td style="padding:8px; color:var(--text-muted);">${mr.updated_at_gitlab ? utcDate(mr.updated_at_gitlab).toLocaleString() : ''}</td>
                         </tr>`).join('')}
                 </tbody>
             </table>`}
@@ -4945,7 +5085,7 @@ async function loadCheckRuns(selectId) {
     const r = await fetch(`/api/plugins/ansible_facts/changes/${encodeURIComponent(factsModal.changeId)}/check-runs`);
     const runs = r.ok ? await r.json() : [];
     const sel = document.getElementById('facts-check');
-    sel.innerHTML = runs.map(c => `<option value="${esc(c.id)}">#${esc(c.id)} · ${esc(c.environment)} · ${esc(c.source)} · ${new Date(c.recorded_at).toLocaleString()}</option>`).join('');
+    sel.innerHTML = runs.map(c => `<option value="${esc(c.id)}">#${esc(c.id)} · ${esc(c.environment)} · ${esc(c.source)} · ${utcDate(c.recorded_at).toLocaleString()}</option>`).join('');
     if (selectId) sel.value = String(selectId);
 }
 

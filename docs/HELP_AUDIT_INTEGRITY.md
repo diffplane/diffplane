@@ -11,7 +11,7 @@ regularly writes a **signed checkpoint** of the chain's newest record. Verificat
 walks the whole chain and checks it against those checkpoints. Changing, inserting
 or deleting any record, even directly in the database, is detected.
 
-## Verify from Diffplane (admins)
+## Verify from Diffplane (admins and auditors)
 
 On the **Audit Log** page:
 
@@ -20,7 +20,7 @@ On the **Audit Log** page:
   records chained, the newest record, and how many checkpoints were checked (and how
   many of them came from the exported copy). A red panel, *Tampering detected*, names
   the first record that fails and why; see [Reading a failed result](#reading-a-failed-result).
-* **Checkpoint now** writes a signed checkpoint of the newest record immediately,
+* **Checkpoint now** (admins only) writes a signed checkpoint of the newest record immediately,
   instead of waiting for the next scheduled one, and exports it (see below).
 * Click any record for its details and its place in the chain: its number, the hash of
   the record before it (`prev_hash`) and its own (`record_hash`).

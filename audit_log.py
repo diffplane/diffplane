@@ -77,6 +77,8 @@ class AuditAction(str, Enum):
     DEPLOYMENT_START = "deployment.start"
     DEPLOYMENT_SUCCESS = "deployment.success"
     DEPLOYMENT_FAILED = "deployment.failed"
+    # A finished deployment's ledger record was sealed (services.deployment_records)
+    DEPLOYMENT_RECORD_SEALED = "deployment.record.sealed"
     DEPLOYMENT_ROLLBACK = "deployment.rollback"
     
     # Plans

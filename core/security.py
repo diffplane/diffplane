@@ -39,7 +39,28 @@ AUTH_COOKIE_NAME = "diffplane_auth"
 
 # Role ordering, shared by the cookie validator and the RBAC dependency so the
 # two can never disagree about which role names are legitimate.
-ROLE_LEVELS: Dict[str, int] = {"viewer": 1, "editor": 2, "admin": 3}
+ROLE_LEVELS: Dict[str, int] = {"viewer": 1, "auditor": 1, "editor": 2, "admin": 3}
+
+# An auditor reads everything an admin can read -- the audit log and its
+# verification, deployment records and their exports, settings -- and changes
+# nothing: for anything but reading it has a viewer's level. Read-only routes that
+# admins may use declare it with require_read("admin"); require_role never lets an
+# auditor through above viewer.
+AUDITOR = "auditor"
+
+
+def role_from_names(names) -> str:
+    """Diffplane's role from Keycloak (or other directory) role names. The most
+    powerful wins: someone who is both an editor and an auditor can edit."""
+    normalized = {str(r).lower() for r in names}
+    for role in ("admin", "editor", AUDITOR):
+        if role in normalized:
+            return role
+    return "viewer"
+
+
+def is_auditor(user: Optional[Dict[str, Any]]) -> bool:
+    return bool(user) and user.get("role") == AUDITOR
 
 # Risk score bands. These MUST match policies/risk_assessment.rego, which scores
 # 0-100 (low <30, medium <60, high <90, critical >=90). The UI previously used
@@ -289,14 +310,7 @@ def verify_keycloak_token(token: str) -> Optional[Dict[str, Any]]:
     roles = list(payload.get("realm_access", {}).get("roles", []) or [])
     client_access = payload.get("resource_access", {}).get(settings.keycloak_client_id, {})
     roles.extend(client_access.get("roles", []) or [])
-    normalized = {str(r).lower() for r in roles}
-
-    if "admin" in normalized:
-        role = "admin"
-    elif "editor" in normalized:
-        role = "editor"
-    else:
-        role = "viewer"
+    role = role_from_names(roles)
 
     claim = settings.keycloak_username_claim or "preferred_username"
     username = payload.get(claim)
@@ -360,3 +374,15 @@ def require_role(required_role: str):
         return user
 
     return role_checker
+
+
+def require_read(required_role: str):
+    """For routes that only read: `required_role`, or an auditor."""
+    check = require_role(required_role)
+
+    def reader_checker(user: Dict = Depends(require_auth)):
+        if is_auditor(user):
+            return user
+        return check(user)
+
+    return reader_checker

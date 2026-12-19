@@ -2147,3 +2147,12 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 .environment-banner a:focus {
     text-decoration-thickness: 2px;
 }
+
+/* Auditors (role "auditor") see the admin pages read-only: every button there is
+   hidden except those that only read -- refresh, load, close, opening the deploy
+   settings to read them -- so a button added later is hidden from auditors until
+   it is known to be read-only. The API refuses auditors any change regardless. */
+body.role-auditor :is(#receptor-nodes-section, #terraform-executor-section, #repo-config-section,
+    #notifications-section, #deploy-config-modal) button:not(.modal-close):not(.read-only-ok):not([onclick^="close"]):not([onclick^="load"]):not([onclick^="refresh"]):not([onclick^="openDeployConfigModal"]) {
+    display: none !important;
+}

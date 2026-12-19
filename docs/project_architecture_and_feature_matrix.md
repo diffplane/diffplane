@@ -108,7 +108,7 @@ request
 |---|---|---|
 | Signed session cookies | `core/security.py` | unit + integration |
 | Keycloak JWT verification (sig/exp/iss/aud) | `core/security.py` | unit |
-| RBAC — viewer / editor / admin | `core/security.py` | integration |
+| RBAC — viewer / auditor / editor / admin ([roles](ROLES_AND_PERMISSIONS.md)) | `core/security.py` | integration |
 | Change CRUD, approve, reject, delete | `main.py` | integration + UI |
 | Deployment rollback | `main.py` | integration |
 | Plan ingestion | `main.py` | integration |

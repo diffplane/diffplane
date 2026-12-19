@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, text
 
 from core import get_db, require_role
-from core.security import ROLE_LEVELS, get_current_user_from_cookie
+from core.security import ROLE_LEVELS, get_current_user_from_cookie, is_auditor, require_read
 from plugins.base import BasePlugin
 
 from . import db as state_db
@@ -260,12 +260,17 @@ def _tx_view(tx: Transaction) -> Dict[str, Any]:
             "closed_at": tx.closed_at, "closed_by": tx.closed_by}
 
 
-def _instance_view(r: ResourceInstance, with_attributes: bool) -> Dict[str, Any]:
+def _instance_view(r: ResourceInstance, with_attributes: bool, masked: bool = False) -> Dict[str, Any]:
     out = {"address": r.address, "resource_address": r.resource_address, "module": r.module, "mode": r.mode,
            "type": r.type, "name": r.name, "provider": r.provider, "index_key": r.index_key, "status": r.status,
            "deposed": r.deposed, "dependencies": r.dependencies or [], "version_id": r.version_id,
            "updated_at": r.updated_at}
-    if with_attributes:
+    if with_attributes and masked:
+        # Auditors: marked values and every field named like a secret, as ***.
+        attrs, count = sm.mask_attributes(r.attributes, r.sensitive_attributes)
+        out["attributes"] = attrs
+        out["attributes_redacted"] = count > 0
+    elif with_attributes:
         attrs, partial = sm.redact(r.attributes, r.sensitive_attributes)
         out["attributes"] = attrs
         out["attributes_redacted"] = partial
@@ -384,6 +389,42 @@ def close_for_deployment(tx_id: str, *, succeeded: bool, by: str) -> None:
         db.close()
 
 
+def deployment_state_record(tx_id: str) -> Optional[Dict[str, Any]]:
+    """What a deployment's transaction did to the state, for its ledger record
+    (services.deployment_records): the live version when it opened, every version it
+    wrote, and the live version now. Each version is named by serial, content hash
+    and its own ledger hash, so the deployment record points into the state ledger."""
+    db = state_db.session()
+    try:
+        tx = db.get(Transaction, tx_id)
+        if tx is None:
+            return None
+
+        def version(v: Optional[StateVersion]) -> Optional[Dict[str, Any]]:
+            if v is None:
+                return None
+            return {"id": v.id, "serial": v.serial, "sha256": v.sha256, "record_hash": v.record_hash,
+                    "source": v.source, "created_at": v.created_at, "created_by": v.created_by}
+
+        before = db.get(StateVersion, tx.opened_version_id) if tx.opened_version_id else None
+        written = (db.query(StateVersion).filter(StateVersion.tx_id == tx.id)
+                   .order_by(StateVersion.id).all())
+        ws = db.get(Workspace, tx.workspace)
+        live = db.get(StateVersion, ws.current_version_id) if ws and ws.current_version_id else None
+        return {
+            "workspace": tx.workspace,
+            "transaction": {"id": tx.id, "status": tx.status, "scope": tx.scope, "approved": tx.approved,
+                            "change_id": tx.change_id, "environment": tx.environment,
+                            "created_at": tx.created_at, "closed_at": tx.closed_at, "closed_by": tx.closed_by},
+            "before": version(before),
+            "written": [version(v) for v in written],
+            "after": version(written[-1]) if written else version(before),
+            "live_now": version(live),
+        }
+    finally:
+        db.close()
+
+
 # --- plugin ----------------------------------------------------------------------------
 
 class TerraformStateBackendPlugin(BasePlugin):
@@ -412,6 +453,9 @@ class TerraformStateBackendPlugin(BasePlugin):
 
     def close_for_deployment(self, tx_id: str, *, succeeded: bool, by: str) -> None:
         close_for_deployment(tx_id, succeeded=succeeded, by=by)
+
+    def deployment_state_record(self, tx_id: str) -> Optional[Dict[str, Any]]:
+        return deployment_state_record(tx_id)
 
     def health_check(self) -> Dict[str, Any]:
         if not state_db.configured():
@@ -665,12 +709,20 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.get("/workspaces/{name}/versions/{version_id}/state")
         async def version_state(name: str, version_id: int, db=Depends(get_state_db),
-                                user=Depends(require_role("admin"))):
-            """The whole version as stored, secrets included: admins only, audited."""
+                                user=Depends(require_read("admin"))):
+            """The whole version as stored, audited. Admins get it as it is, secrets
+            included; auditors get it with secrets masked as *** (statemodel.mask_state)."""
             v = db.get(StateVersion, version_id)
             if v is None or v.workspace != name:
                 raise HTTPException(status_code=404, detail="Version not found")
             verified(db, v)
+            if is_auditor(user):
+                content, count = sm.mask_state(v.state)
+                governance.audit(user.get("username"), "TFSTATE_DOWNLOAD", resource_id=f"{name}@{v.serial}",
+                                 role=user.get("role"), details={"secrets_masked": count})
+                return JSONResponse(content=content, headers={
+                    "Content-Disposition": f'attachment; filename="{name}-{v.serial}.masked.tfstate"',
+                    "X-Diffplane-Secrets-Masked": str(count)})
             governance.audit(user.get("username"), "TFSTATE_DOWNLOAD", resource_id=f"{name}@{v.serial}",
                              role=user.get("role"))
             return JSONResponse(content=v.state, headers={
@@ -695,8 +747,9 @@ class TerraformStateBackendPlugin(BasePlugin):
             redacted) for editors and admins only: providers do not mark every secret
             as sensitive."""
             need(db, name)
-            if attributes and ROLE_LEVELS.get(user.get("role"), 0) < ROLE_LEVELS["editor"]:
-                raise HTTPException(status_code=403, detail="Attributes are shown to editors and admins")
+            if attributes and ROLE_LEVELS.get(user.get("role"), 0) < ROLE_LEVELS["editor"] \
+                    and not is_auditor(user):
+                raise HTTPException(status_code=403, detail="Attributes are shown to editors, admins and auditors")
             query = db.query(ResourceInstance).filter(ResourceInstance.workspace == name)
             if type:
                 query = query.filter(ResourceInstance.type == type)
@@ -705,7 +758,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             if q:
                 query = query.filter(ResourceInstance.address.contains(q))
             rows = query.order_by(ResourceInstance.address).limit(max(1, min(limit, 10000))).all()
-            return [_instance_view(r, attributes) for r in rows]
+            return [_instance_view(r, attributes, masked=is_auditor(user)) for r in rows]
 
         @router.get("/workspaces/{name}/history")
         async def history(name: str, address: str, db=Depends(get_state_db), user=Depends(require_role("viewer"))):
@@ -785,7 +838,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.get("/workspaces/{name}/verify")
         async def verify_workspace(name: str, db=Depends(get_state_db), main_db=Depends(get_db),
-                                   user=Depends(require_role("admin"))):
+                                   user=Depends(require_read("admin"))):
             """Walk the workspace's whole ledger: every version's content, chain and
             signature, its settings, and the version hashes in Diffplane's audit log.
             Changes nothing."""
@@ -797,7 +850,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.get("/verify")
         async def verify_store(db=Depends(get_state_db), main_db=Depends(get_db),
-                               user=Depends(require_role("admin"))):
+                               user=Depends(require_read("admin"))):
             """The whole store: every workspace, transaction and token, and whether the
             database keeps history append-only. Changes nothing."""
             report = integrity.verify_all(db, main_db)
@@ -951,7 +1004,7 @@ class TerraformStateBackendPlugin(BasePlugin):
         get_state_db = state_db.get_state_db
 
         @router.get("/tokens")
-        async def list_tokens(db=Depends(get_state_db), user=Depends(require_role("admin"))):
+        async def list_tokens(db=Depends(get_state_db), user=Depends(require_read("admin"))):
             return [{"id": t.id, "name": t.name, "workspaces": t.workspaces, "permission": t.permission,
                      "created_by": t.created_by, "created_at": t.created_at, "expires_at": t.expires_at,
                      "revoked_at": t.revoked_at, "last_used_at": t.last_used_at}

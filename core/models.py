@@ -170,6 +170,33 @@ class Deployment(Base):
     updated_at = Column(DateTime, default=datetime.utcnow)
 
 
+class DeploymentRecord(Base):
+    """The ledger record of one finished deployment (services.deployment_records).
+
+    Append-only (migration 0026 refuses UPDATE and DELETE). `body` is the record as
+    canonical JSON, exactly the bytes that were hashed and signed: stored as text so
+    nothing (JSONB key order, number formats) can change what verification reads.
+    Records form one hash chain in `id` order; each signature also covers the
+    previous record's hash, so a record cannot be moved in the chain.
+    """
+
+    __tablename__ = "deployment_records"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    deployment_id = Column(String, nullable=False, unique=True)
+    change_id = Column(String, nullable=False, index=True)
+    environment = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    # When the deployment finished and when the record was sealed (normally the same
+    # moment; later when a record is sealed by the sweep after a crash).
+    completed_at = Column(DateTime, nullable=True, index=True)
+    sealed_at = Column(DateTime, nullable=False, index=True)
+    body = Column(Text, nullable=False)
+    prev_hash = Column(String(64), nullable=True)
+    record_hash = Column(String(64), nullable=False)
+    signature = Column(Text, nullable=True)
+
+
 class DeployConfig(Base):
     """How changes to one repository are deployed (services.deploy_config).
 

@@ -539,6 +539,87 @@ def test_resources_hide_attributes_from_viewers(env):
     assert env.client.get(f"{tfb.PREFIX}/workspaces/production/versions/1/state").status_code == 403
 
 
+def test_auditors_read_like_admins_and_change_nothing(env):
+    secret = res("null_resource", "db", {"id": "x", "password": "hunter2"})
+    seed(env, st=state(1, secret))
+    env.user["role"] = "auditor"
+    get = lambda path, **kw: env.client.get(f"{tfb.PREFIX}{path}", **kw)  # noqa: E731
+    assert get("/workspaces/production/resources", params={"attributes": True}).status_code == 200
+    assert get("/workspaces/production/versions/1/state").status_code == 200   # audited download
+    assert get("/workspaces/production/verify").status_code == 200
+    assert get("/verify").status_code == 200
+    assert get("/tokens").status_code == 200
+    assert env.client.post(f"{tfb.PREFIX}/tokens", json={"name": "x", "workspaces": ["*"]}).status_code == 403
+    assert env.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"protected": []}).status_code == 403
+    assert env.client.post(f"{tfb.PREFIX}/transactions",
+                           json={"workspace": "production", "scope": ["*"]}).status_code == 403
+
+
+SECRETS = ("hunter2", "wJalrXUtnFEMI", "tok-123", "-----BEGIN", "provider-private", "out-secret",
+           "conn-pass")
+
+
+def secret_state(serial=1):
+    db = res("aws_db_instance", "main", {
+        "id": "db-1", "username": "admin", "password": "hunter2",       # marked sensitive by the provider
+        "master_user_secret_arn": "arn:aws:secretsmanager:eu-west-1:1:secret:db",   # names a secret: kept
+        "endpoint": "db.internal:5432", "port": 5432})
+    db["instances"][0]["sensitive_attributes"] = [[{"type": "get_attr", "value": "password"}]]
+    db["instances"][0]["private"] = "provider-private=="
+    key = res("aws_iam_access_key", "ci", {
+        "id": "AKIAEXAMPLE", "user": "ci", "secret": "wJalrXUtnFEMI",   # NOT marked: masked by its name
+        "status": "Active", "token_type": "bearer",
+        "config": {"nested": [{"api_token": "tok-123", "region": "eu-west-1"}]}})
+    tls = res("tls_private_key", "k", {"algorithm": "RSA", "private_key_pem": "-----BEGIN RSA PRIVATE KEY-----"})
+    return state(serial, db, key, tls, outputs={
+        "db_url": {"value": "postgres://app:out-secret@db", "type": "string", "sensitive": True},
+        "connection_string": {"value": "Server=x;Password=conn-pass", "type": "string"},
+        "endpoint": {"value": "db.internal:5432", "type": "string"}})
+
+
+def test_secret_names():
+    for name in ("password", "db_password", "secret", "client_secret", "api_token", "private_key_pem",
+                 "access_key", "connection_string", "kubeconfig_raw", "AWS_SECRET_ACCESS_KEY"):
+        assert sm.is_secret_name(name), name
+    for name in ("master_user_secret_arn", "secret_id", "kms_key_id", "token_type", "password_length",
+                 "secret_name", "private_key_algorithm", "endpoint", "username", "id"):
+        assert not sm.is_secret_name(name), name
+
+
+def test_auditors_download_state_with_secrets_masked(env):
+    seed(env, st=secret_state())
+    url = f"{tfb.PREFIX}/workspaces/production/versions/1/state"
+    env.user["role"] = "auditor"
+    r = env.client.get(url)
+    assert r.status_code == 200 and ".masked.tfstate" in r.headers["content-disposition"]
+    for secret in SECRETS:
+        assert secret not in r.text, secret
+    st = r.json()
+    db, key, tls = (x["instances"][0] for x in st["resources"])
+    assert db["attributes"]["password"] == "***" and db["private"] == "***"
+    assert db["attributes"]["master_user_secret_arn"].startswith("arn:aws:secretsmanager")
+    assert db["attributes"]["endpoint"] == "db.internal:5432" and db["attributes"]["username"] == "admin"
+    assert key["attributes"]["secret"] == "***"
+    assert key["attributes"]["id"] == "AKIAEXAMPLE"            # an access key id identifies, it is not a secret
+    assert key["attributes"]["config"]["nested"][0] == {"api_token": "***", "region": "eu-west-1"}
+    assert key["attributes"]["token_type"] == "bearer"
+    assert tls["attributes"] == {"algorithm": "RSA", "private_key_pem": "***"}
+    assert st["outputs"]["db_url"]["value"] == "***" and st["outputs"]["connection_string"]["value"] == "***"
+    assert st["outputs"]["endpoint"]["value"] == "db.internal:5432"
+    assert st["serial"] == 1 and st["lineage"] == LINEAGE       # still reads as a state file
+    assert int(r.headers["x-diffplane-secrets-masked"]) >= 7
+    download = [e for e in env.audit.events if e["action"] == "TFSTATE_DOWNLOAD"][-1]
+    assert download["details"]["secrets_masked"] >= 7
+
+    # The attributes view masks the same way for auditors ...
+    rows = env.client.get(f"{tfb.PREFIX}/workspaces/production/resources", params={"attributes": True})
+    for secret in ("hunter2", "wJalrXUtnFEMI", "tok-123", "-----BEGIN"):
+        assert secret not in rows.text, secret
+    # ... while admins still download the state as stored.
+    env.user["role"] = "admin"
+    assert "hunter2" in env.client.get(url).text
+
+
 def test_graph(env):
     app = res("null_resource", "web", {"id": "a"}, module="module.app", deps=["module.net.null_resource.vpc"])
     seed(env, st=state(1, NET, app))
@@ -671,6 +752,15 @@ def test_deployment_runs_in_an_approved_transaction(env, monkeypatch):
     tx = env.client.get(f"{tfb.PREFIX}/transactions/{out.summary['state_transaction']}").json()
     assert tx["status"] == "committed" and tx["approved"] and tx["change_id"] == "CHG-9"
     assert tx["versions"][0]["change_id"] == "CHG-9"
+
+    # What the deployment's ledger record (services.deployment_records) is told: the
+    # version live when it opened, the one it wrote, by their state-ledger hashes.
+    rec = plugin.deployment_state_record(out.summary["state_transaction"])
+    assert rec["workspace"] == "production" and rec["transaction"]["approved"] is True
+    assert rec["before"]["serial"] + 1 == rec["after"]["serial"] == rec["live_now"]["serial"]
+    assert [v["serial"] for v in rec["written"]] == [rec["after"]["serial"]]
+    assert rec["after"]["record_hash"] and rec["after"]["record_hash"] != rec["before"]["record_hash"]
+    assert plugin.deployment_state_record("no-such-transaction") is None
 
     # The wrong environment is refused before anything runs.
     other = _deployment()
