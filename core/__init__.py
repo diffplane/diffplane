@@ -15,7 +15,9 @@ from core.compliance import register_framework, submit_evidence
 from core.policy import get_opa_client
 from core.security import (
     ROLE_LEVELS,
+    is_auditor,
     require_auth,
+    require_read,
     require_role,
     risk_level_for_score,
 )
@@ -34,7 +36,9 @@ __all__ = [
     "submit_evidence",
     "get_opa_client",
     "ROLE_LEVELS",
+    "is_auditor",
     "require_auth",
+    "require_read",
     "require_role",
     "risk_level_for_score",
     "settings",

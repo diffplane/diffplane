@@ -17,7 +17,9 @@ used. Terraform is refused, and the attempt is recorded.
 
 ## What you see (admins and auditors)
 
-Open **State Backend** (Infrastructure) and select a workspace.
+Open **State Backend** (Infrastructure) and select a workspace. Auditors see the same,
+and their downloads have secrets masked as `***`
+([Roles and permissions](ROLES_AND_PERMISSIONS.md#terraform-state)).
 
 * **Versions**: the **Ledger** column has each version's status, as the server just
   checked it, and the start of its chain hash.

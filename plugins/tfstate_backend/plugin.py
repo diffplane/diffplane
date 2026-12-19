@@ -260,12 +260,17 @@ def _tx_view(tx: Transaction) -> Dict[str, Any]:
             "closed_at": tx.closed_at, "closed_by": tx.closed_by}
 
 
-def _instance_view(r: ResourceInstance, with_attributes: bool) -> Dict[str, Any]:
+def _instance_view(r: ResourceInstance, with_attributes: bool, masked: bool = False) -> Dict[str, Any]:
     out = {"address": r.address, "resource_address": r.resource_address, "module": r.module, "mode": r.mode,
            "type": r.type, "name": r.name, "provider": r.provider, "index_key": r.index_key, "status": r.status,
            "deposed": r.deposed, "dependencies": r.dependencies or [], "version_id": r.version_id,
            "updated_at": r.updated_at}
-    if with_attributes:
+    if with_attributes and masked:
+        # Auditors: marked values and every field named like a secret, as ***.
+        attrs, count = sm.mask_attributes(r.attributes, r.sensitive_attributes)
+        out["attributes"] = attrs
+        out["attributes_redacted"] = count > 0
+    elif with_attributes:
         attrs, partial = sm.redact(r.attributes, r.sensitive_attributes)
         out["attributes"] = attrs
         out["attributes_redacted"] = partial
@@ -705,11 +710,19 @@ class TerraformStateBackendPlugin(BasePlugin):
         @router.get("/workspaces/{name}/versions/{version_id}/state")
         async def version_state(name: str, version_id: int, db=Depends(get_state_db),
                                 user=Depends(require_read("admin"))):
-            """The whole version as stored, secrets included: admins only, audited."""
+            """The whole version as stored, audited. Admins get it as it is, secrets
+            included; auditors get it with secrets masked as *** (statemodel.mask_state)."""
             v = db.get(StateVersion, version_id)
             if v is None or v.workspace != name:
                 raise HTTPException(status_code=404, detail="Version not found")
             verified(db, v)
+            if is_auditor(user):
+                content, count = sm.mask_state(v.state)
+                governance.audit(user.get("username"), "TFSTATE_DOWNLOAD", resource_id=f"{name}@{v.serial}",
+                                 role=user.get("role"), details={"secrets_masked": count})
+                return JSONResponse(content=content, headers={
+                    "Content-Disposition": f'attachment; filename="{name}-{v.serial}.masked.tfstate"',
+                    "X-Diffplane-Secrets-Masked": str(count)})
             governance.audit(user.get("username"), "TFSTATE_DOWNLOAD", resource_id=f"{name}@{v.serial}",
                              role=user.get("role"))
             return JSONResponse(content=v.state, headers={
@@ -745,7 +758,7 @@ class TerraformStateBackendPlugin(BasePlugin):
             if q:
                 query = query.filter(ResourceInstance.address.contains(q))
             rows = query.order_by(ResourceInstance.address).limit(max(1, min(limit, 10000))).all()
-            return [_instance_view(r, attributes) for r in rows]
+            return [_instance_view(r, attributes, masked=is_auditor(user)) for r in rows]
 
         @router.get("/workspaces/{name}/history")
         async def history(name: str, address: str, db=Depends(get_state_db), user=Depends(require_role("viewer"))):

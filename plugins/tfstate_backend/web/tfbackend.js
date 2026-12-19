@@ -212,7 +212,7 @@ async function tfbVersions(name) {
                 <td>${sum(v.summary || {})}</td><td>${esc(v.created_by || '')}</td><td>${tfbWhen(v.created_at)}</td>
                 <td>${tfbLedgerCell(v)}</td>
                 <td>${tfbIsAdmin() && i > 0 ? `<button class="btn-secondary-small" onclick="tfbRollback('${escJs(name)}',${v.id},${v.serial})">Make live</button>` : ''}
-                    ${tfbCanReadAll() ? `<a class="btn-secondary-small" href="${TFB}/workspaces/${encodeURIComponent(name)}/versions/${v.id}/state">Download</a>` : ''}</td>
+                    ${tfbCanReadAll() ? `<a class="btn-secondary-small" href="${TFB}/workspaces/${encodeURIComponent(name)}/versions/${v.id}/state"${tfbIsAdmin() ? '' : ' title="Secrets are masked as ***"'}>${tfbIsAdmin() ? 'Download' : 'Download (secrets masked)'}</a>` : ''}</td>
             </tr>`).join('')}</tbody></table></div><div id="tfb-version-detail"></div>`;
     } catch (e) { el.innerHTML = tfbErr(e); }
 }

@@ -60,6 +60,13 @@ echo "Viewer Token: $TOKEN"
 
 ## Using Tokens with API Requests
 
+### Roles
+
+Diffplane reads the realm and client roles `admin`, `editor`, `auditor` and `viewer`
+(`scripts/setup-keycloak.sh` creates them). A user with several gets the most powerful.
+`auditor` reads everything an admin reads, with secrets masked, and changes nothing. See
+[Roles and permissions](ROLES_AND_PERMISSIONS.md).
+
 ### View Changes (viewer role required)
 
 ```bash

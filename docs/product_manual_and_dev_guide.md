@@ -106,13 +106,14 @@ Open **http://localhost:8080**.
 | Role | Can |
 |---|---|
 | `viewer` | Read changes, deployments, the audit log and plugin pages |
-| `auditor` | Read and export **everything an admin can read**: verify the audit log and the deployment ledger, export deployment records as PDF, read the settings pages (nodes, executors, repositories, notifications with credentials masked), verify and download Terraform state. Changes nothing: for anything else an auditor is a viewer |
+| `auditor` | Read and export **everything an admin can read**: verify the audit log and the deployment ledger, export deployment records as PDF, read the settings pages (nodes, executors, repositories, notifications with credentials masked), verify Terraform state and download it with every secret masked as `***`. Changes nothing: for anything else an auditor is a viewer |
 | `editor` | A viewer's rights, plus approve, deploy (where deploy permissions allow) and ingest plans |
 | `admin` | Everything, including settings |
 
 Give a local account a role in `BASIC_AUTH_USERS` (`name:hash:auditor`), or a Keycloak user the
 realm or client role of the same name. Someone with several roles gets the most powerful one, so
 an auditor who is also an editor can approve: keep auditors in the auditor role only.
+The exact rules, routes and masking are in [Roles and permissions](ROLES_AND_PERMISSIONS.md).
 
 Every change needs two approvers other than its author, so approving one locally takes two of `admin`, `editor`, `reviewer` and `approver`. A production change whose commit has no security scan result yet needs a third.
 

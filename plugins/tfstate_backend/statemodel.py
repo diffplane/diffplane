@@ -337,7 +337,7 @@ def _step_key(step: Any) -> Any:
     raise ValueError
 
 
-def redact(attributes: Any, sensitive_paths: Any) -> Tuple[Any, bool]:
+def redact(attributes: Any, sensitive_paths: Any, marker: str = REDACTED) -> Tuple[Any, bool]:
     """Attributes with the values Terraform marks sensitive replaced. When the paths
     cannot be understood, everything is hidden: returns (None, True)."""
     if not sensitive_paths:
@@ -354,9 +354,9 @@ def redact(attributes: Any, sensitive_paths: Any) -> Tuple[Any, bool]:
                 if node is None:
                     break
             if isinstance(node, dict) and keys[-1] in node:
-                node[keys[-1]] = REDACTED
+                node[keys[-1]] = marker
             elif isinstance(node, list) and isinstance(keys[-1], int) and 0 <= keys[-1] < len(node):
-                node[keys[-1]] = REDACTED
+                node[keys[-1]] = marker
     except (ValueError, KeyError, IndexError, TypeError):
         return None, True
     return result, True
@@ -365,3 +365,88 @@ def redact(attributes: Any, sensitive_paths: Any) -> Tuple[Any, bool]:
 def redact_outputs(outputs: Dict[str, Any]) -> Dict[str, Any]:
     return {name: ({**o, "value": REDACTED} if isinstance(o, dict) and o.get("sensitive") else o)
             for name, o in (outputs or {}).items()}
+
+
+# --- auditors: secrets masked ------------------------------------------------------------
+#
+# Auditors read state as admins do, but never its secrets. Terraform marks only what a
+# provider declares sensitive, and providers miss some, so for auditors a value is
+# also masked when its field's *name* says it is a secret. Over-masking an audit copy
+# is harmless; under-masking is not. The list is documented (TFSTATE_BACKEND.md).
+
+AUDIT_MASK = "***"
+SECRET_NAME = re.compile(
+    r"(password|passwd|passphrase|secret|token|private_key|privatekey|api_key|apikey|access_key|"
+    r"credential|connection_string|kubeconfig|client_key|key_material|private_data|signing_key)", re.I)
+# Fields that name or describe a secret without holding it: an ARN, id, name, type...
+NOT_SECRET_NAME = re.compile(
+    r"(_arn|_arns|_id|_ids|_name|_names|_type|_types|_version|_versions|_length|_count|_enabled|"
+    r"_ttl|_path|_paths|_url|_algorithm|_expiration|_expires|_rotation|_policy)$", re.I)
+
+
+def is_secret_name(key: Any) -> bool:
+    return isinstance(key, str) and bool(SECRET_NAME.search(key)) and not NOT_SECRET_NAME.search(key)
+
+
+def mask_named_secrets(value: Any) -> Tuple[Any, int]:
+    """`value` with every field named like a secret masked; and how many were."""
+    count = 0
+
+    def walk(node: Any) -> Any:
+        nonlocal count
+        if isinstance(node, dict):
+            out = {}
+            for k, v in node.items():
+                if is_secret_name(k) and v not in (None, "", [], {}, False, AUDIT_MASK):
+                    out[k] = AUDIT_MASK
+                    count += 1
+                else:
+                    out[k] = walk(v)
+            return out
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+
+    return walk(value), count
+
+
+def mask_attributes(attributes: Any, sensitive_paths: Any) -> Tuple[Any, int]:
+    """An instance's attributes for an auditor: what Terraform marks sensitive and
+    every field named like a secret, as ***. Unreadable marks hide everything."""
+    marked, _ = redact(attributes, sensitive_paths, marker=AUDIT_MASK)
+    if marked is None:
+        return AUDIT_MASK, 1
+    count = len(sensitive_paths or [])
+    masked, named = mask_named_secrets(marked)
+    return masked, count + named
+
+
+def mask_state(state: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
+    """A whole state document for an auditor, secrets masked with ***; and how many
+    values were masked. The shape is kept, so it reads like any state file."""
+    out = copy.deepcopy(state)
+    masked = 0
+    outputs = {}
+    for name, o in (out.get("outputs") or {}).items():
+        if isinstance(o, dict) and (o.get("sensitive") or is_secret_name(name)):
+            o = {**o, "value": AUDIT_MASK}
+            masked += 1
+        elif isinstance(o, dict):
+            value, n = mask_named_secrets(o.get("value"))
+            o = {**o, "value": value}
+            masked += n
+        outputs[name] = o
+    if "outputs" in out:
+        out["outputs"] = outputs
+    for resource in out.get("resources") or []:
+        for inst in resource.get("instances") or []:
+            if "attributes" in inst:
+                inst["attributes"], n = mask_attributes(inst.get("attributes"), inst.get("sensitive_attributes"))
+                masked += n
+            if "attributes_flat" in inst:  # states written by Terraform before 0.12
+                inst["attributes_flat"], n = mask_named_secrets(inst["attributes_flat"])
+                masked += n
+            if inst.get("private"):        # provider data, opaque and possibly secret
+                inst["private"] = AUDIT_MASK
+                masked += 1
+    return out, masked
