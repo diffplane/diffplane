@@ -1,10 +1,6 @@
 # Help: Approving a change
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/approvals.jpg"
-       aria-label="A production change with no security scan needs three approvers; after a new commit the earlier approval is listed but no longer counted">
-  <source src="https://diffplane.dev/assets/media/approvals.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/approvals.mp4" type="video/mp4">
-</video>
+![A production change with no security scan needs three approvers; after a new commit the earlier approval is listed but no longer counted](https://diffplane.dev/assets/media/approvals.gif)
 
 Every change needs approval from people other than its author before it can be
 deployed (four-eyes). Anyone with the **editor** role or above can approve or reject.

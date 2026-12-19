@@ -1,10 +1,6 @@
 # Help: Deploying from GitLab CI, per datacenter
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/gitlab-ci-deploy.jpg"
-       aria-label="Reviewing GitLab CI deployments in Diffplane: the deployments per datacenter, their logs, and the refused requests in the audit log">
-  <source src="https://diffplane.dev/assets/media/gitlab-ci-deploy.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/gitlab-ci-deploy.mp4" type="video/mp4">
-</video>
+![Reviewing GitLab CI deployments in Diffplane: the deployments per datacenter, their logs, and the refused requests in the audit log](https://diffplane.dev/assets/media/gitlab-ci-deploy.gif)
 
 A GitLab pipeline (GitLab Free is enough) can start deployments **without holding any
 production credential**. Its deploy job sends Diffplane the repository, the commit and
@@ -45,11 +41,7 @@ dc2 are deployed and recorded separately.
 
 ## The log in GitLab
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/gitlab-ci-job.jpg"
-       aria-label="Five GitLab deploy jobs: Ansible in dc2, OpenTofu in dc1, a closed window in dc2, a retried job refused as already deployed, and an unprotected branch refused">
-  <source src="https://diffplane.dev/assets/media/gitlab-ci-job.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/gitlab-ci-job.mp4" type="video/mp4">
-</video>
+![Five GitLab deploy jobs: Ansible in dc2, OpenTofu in dc1, a closed window in dc2, a retried job refused as already deployed, and an unprotected branch refused](https://diffplane.dev/assets/media/gitlab-ci-job.gif)
 
 The job polls `GET /api/ci/gitlab/deployments/{id}` and prints the log in a
 collapsible section, then exits 0 if the deployment succeeded and 1 if not. A

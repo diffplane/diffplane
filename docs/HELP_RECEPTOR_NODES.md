@@ -1,10 +1,6 @@
 # Help: Adding a Receptor execution node
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/receptor-node.jpg"
-       aria-label="Registering a Receptor node and issuing its install bundle: only the certificate serial and fingerprint are kept, and the issue is audited">
-  <source src="https://diffplane.dev/assets/media/receptor-node.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/receptor-node.mp4" type="video/mp4">
-</video>
+![Registering a Receptor node and issuing its install bundle: only the certificate serial and fingerprint are kept, and the issue is audited](https://diffplane.dev/assets/media/receptor-node.gif)
 
 Ansible deployments run on **Receptor execution nodes** in your datacenters. Because
 a node runs whatever work reaches it, a production mesh is locked down three ways:

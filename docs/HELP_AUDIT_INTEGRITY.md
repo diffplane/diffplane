@@ -1,10 +1,6 @@
 # Help: Checking the audit log is intact
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/ledger.jpg"
-       aria-label="The Audit Log page: a record with its hashes, a checkpoint written, the chain verified, then a record edited in the database and the verification catching it">
-  <source src="https://diffplane.dev/assets/media/ledger.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/ledger.mp4" type="video/mp4">
-</video>
+![The Audit Log page: a record with its hashes, a checkpoint written, the chain verified, then a record edited in the database and the verification catching it](https://diffplane.dev/assets/media/ledger.gif)
 
 Every audit record is chained to the one before it with a keyed hash, and Diffplane
 regularly writes a **signed checkpoint** of the chain's newest record. Verification
@@ -33,11 +29,7 @@ curl -s -b cookies.txt https://diffplane.example.com/api/audit-log/verify | pyth
 
 `"valid": true` means the chain is intact up to its newest record.
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/audit-verify.jpg"
-       aria-label="In a terminal: the chain verifies; the application login and the schema owner cannot edit a record; a superuser disables the trigger and edits one; verification names the record">
-  <source src="https://diffplane.dev/assets/media/audit-verify.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/audit-verify.mp4" type="video/mp4">
-</video>
+![In a terminal: the chain verifies; the application login and the schema owner cannot edit a record; a superuser disables the trigger and edits one; verification names the record](https://diffplane.dev/assets/media/audit-verify.gif)
 
 The database refuses to edit audit records: the application's login has no right to,
 and the `audit_log_append_only` trigger stops the schema owner. Only someone who can

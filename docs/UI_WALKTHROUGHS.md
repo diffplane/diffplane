@@ -254,8 +254,6 @@ Recorded as `admin`, then `admin2` for the approval.
 
 ![A change priced above its cost rule needs a third approver; a workspace rule proposed by one admin and approved by another](images/gifs/tofu-cost-estimation.gif)
 
-The same clip as a video: [tofu-cost-estimation.mp4](images/videos/tofu-cost-estimation.mp4).
-
 ---
 
 ## Drift check
@@ -268,8 +266,6 @@ them; the **Drift** page (Infrastructure) lists every workspace, its checks, and
 inventory lists and ignores. Reference: [Drift check](DRIFT_CHECK.md).
 
 ![The Drift card, the +25 risk on a change of a drifted workspace, the drift change and the Drift page](images/gifs/drift-check.gif)
-
-The same clip as a video: [drift-check.mp4](images/videos/drift-check.mp4).
 
 ---
 
@@ -284,5 +280,3 @@ again, and the forged row stays as evidence. The stack runs with
 [Keeping Terraform state tamper-proof](HELP_TFSTATE_INTEGRITY.md).
 
 ![A verified workspace; a forged version that does not verify, the refused Terraform read in the audit log, and the rollback](images/gifs/tfstate-ledger.gif)
-
-The same clip as a video: [tfstate-ledger.mp4](images/videos/tfstate-ledger.mp4).

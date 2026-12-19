@@ -1,10 +1,6 @@
 # Help: Development mode
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/dev-mode.jpg"
-       aria-label="The development banner on every page, and the page explaining what development mode allows">
-  <source src="https://diffplane.dev/assets/media/dev-mode.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/dev-mode.mp4" type="video/mp4">
-</video>
+![The development banner on every page, and the page explaining what development mode allows](https://diffplane.dev/assets/media/dev-mode.gif)
 
 Diffplane runs in one of two modes, set by the `DIFFPLANE_ENV` variable:
 

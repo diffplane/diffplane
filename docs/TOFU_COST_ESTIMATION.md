@@ -6,9 +6,7 @@ result to the policy engine. A change that raises the monthly bill by more than 
 threshold needs a third approver and scores higher risk, the same way an elevated
 security result does.
 
-<video controls muted playsinline preload="metadata" width="100%">
-  <source src="images/videos/tofu-cost-estimation.mp4" type="video/mp4">
-</video>
+![A change priced above its cost rule needs a third approver; a workspace rule proposed by one admin and approved by another](images/gifs/tofu-cost-estimation.gif)
 
 *A change priced above the threshold, a workspace rule proposed by one admin and approved by another, and a change under that rule (DEV stack).*
 

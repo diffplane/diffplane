@@ -2,8 +2,6 @@
 
 ![network-production verifies; dns-production has a forged version appended in the database: it does not verify, Terraform's read is refused and audited, an admin rolls back and verification keeps reporting the forged row](images/gifs/tfstate-ledger.gif)
 
-The same clip as a video: [tfstate-ledger.mp4](images/videos/tfstate-ledger.mp4).
-
 When Diffplane keeps your Terraform or OpenTofu state (the optional State Backend
 plugin), Terraform reads only what Diffplane wrote. The protections are the ones
 Diffplane uses for approvals and its audit log:

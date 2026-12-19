@@ -1,10 +1,6 @@
 # Help: Rotating a secret
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/secret-rotation.jpg"
-       aria-label="Rotating a secret in AWS Secrets Manager: the value is generated and never shown, a chosen value is refused, a missing secret is not created, all of it audited">
-  <source src="https://diffplane.dev/assets/media/secret-rotation.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/secret-rotation.mp4" type="video/mp4">
-</video>
+![Rotating a secret in AWS Secrets Manager: the value is generated and never shown, a chosen value is refused, a missing secret is not created, all of it audited](https://diffplane.dev/assets/media/secret-rotation.gif)
 
 Diffplane can rotate secrets in Vault, AWS Secrets Manager, Azure Key Vault and GCP
 Secret Manager **without anyone ever seeing the new value**: not the person who

@@ -6,9 +6,7 @@ New drift opens a change of type `drift`, is written to the audit log and notifi
 raises the risk of every change for that workspace by 25 until it is resolved or
 accepted.
 
-<video controls muted playsinline preload="metadata" width="100%">
-  <source src="images/videos/drift-check.mp4" type="video/mp4">
-</video>
+![The Drift card, the +25 risk on a change of a drifted workspace, the drift change and the Drift page](images/gifs/drift-check.gif)
 
 *A workspace that drifted (a tag changed by hand, an instance created outside OpenTofu):
 the dashboard's Drift filter, the +25 risk on a change of that workspace, the drift

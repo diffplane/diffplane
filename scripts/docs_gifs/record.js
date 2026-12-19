@@ -20,9 +20,6 @@ const ROOT = path.resolve(__dirname, '../..');
 const OUT = path.resolve(ROOT, process.env.OUT || 'docs/images/gifs');
 const W = 1440, H = 900;
 const GIF_WIDTH = 1100, GIF_FPS = 10;
-// Clips also encoded as MP4 into docs/images/videos (embedded with <video> in the docs).
-const VIDEO_CLIPS = ['tofu-cost-estimation', 'drift-check', 'tfstate-ledger'];
-const VIDEO_OUT = path.resolve(ROOT, process.env.VIDEO_OUT || 'docs/images/videos');
 
 // Cursor, click ripple and caption bar. The DEVELOPMENT MODE! banner stays visible:
 // the clips are recorded on a development stack and should say so.
@@ -808,12 +805,6 @@ function encode(frames, clip) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf',
     `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192:stats_mode=diff[p];` +
     '[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', gif], { stdio: 'inherit' });
-  if (VIDEO_CLIPS.includes(clip)) {
-    fs.mkdirSync(VIDEO_OUT, { recursive: true });
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf',
-      'fps=25,scale=1280:-2:flags=lanczos', '-c:v', 'libx264', '-preset', 'slow', '-crf', '26',
-      '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', path.join(VIDEO_OUT, `${clip}.mp4`)], { stdio: 'inherit' });
-  }
   fs.rmSync(dir, { recursive: true, force: true });
   return gif;
 }

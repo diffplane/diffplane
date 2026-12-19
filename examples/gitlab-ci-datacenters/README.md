@@ -21,10 +21,10 @@ datacenter keys live only on the executors in that datacenter. Editing
 `.gitlab-ci.yml`, rerunning a job, or approving in GitLab cannot deploy anything by
 itself: the job can only ask.
 
-[![Reviewing GitLab CI deployments in Diffplane: who asked, where it ran, the logs, and the refusals in the audit log](../../docs/images/gitlab-ci-deploy.gif)](https://diffplane.dev/assets/media/gitlab-ci-deploy.mp4)
+[![Reviewing GitLab CI deployments in Diffplane: who asked, where it ran, the logs, and the refusals in the audit log](../../docs/images/gitlab-ci-deploy.gif)](https://diffplane.dev/assets/media/gitlab-ci-deploy.gif)
 
 *Reviewing what GitLab CI did, in Diffplane's web interface (recorded from this demo).
-[The jobs themselves](https://diffplane.dev/assets/media/gitlab-ci-job.mp4), as their GitLab
+[The jobs themselves](https://diffplane.dev/assets/media/gitlab-ci-job.gif), as their GitLab
 logs show them.*
 
 ## Files

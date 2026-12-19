@@ -1,10 +1,6 @@
 # Help: Deploying an approved change
 
-<video controls muted playsinline preload="none" poster="https://diffplane.dev/assets/media/deploy.jpg"
-       aria-label="Deploying an approved OpenTofu change: the plan, a datacenter whose window is closed refused in the dialog, then the other datacenter deployed with its log">
-  <source src="https://diffplane.dev/assets/media/deploy.webm" type="video/webm">
-  <source src="https://diffplane.dev/assets/media/deploy.mp4" type="video/mp4">
-</video>
+![Deploying an approved OpenTofu change: the plan, a datacenter whose window is closed refused in the dialog, then the other datacenter deployed with its log](https://diffplane.dev/assets/media/deploy.gif)
 
 Diffplane runs **exactly what was approved**: the same commit, the same playbook or
 settings, on the environment it was approved for. Nothing about the run can be chosen
