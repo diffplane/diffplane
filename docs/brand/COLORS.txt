@@ -1,0 +1,59 @@
+DIFFPLANE LOGO COLOURS
+======================
+
+LIGHT MODE
+Part           HEX       RGB
+Top plane      #123072   18, 48, 114
+Lower plane    #4DB5F7   77, 181, 247
+Gate           #FF542B   255, 84, 43
+Wordmark       #123072   18, 48, 114
+Background     #F5F9FE   245, 249, 254
+
+DARK MODE
+Part           HEX       RGB
+Top plane      #7CCBFF   124, 203, 255
+Lower plane    #2B62DB   43, 98, 219
+Gate           #FF542B   255, 84, 43
+Wordmark       #E3F0FF   227, 240, 255
+Background     #0F172A   15, 23, 42
+
+ONE COLOUR
+Navy symbol    #123072   18, 48, 114
+
+
+CSS VARIABLES
+-------------
+:root {
+  --dp-plane-top: #123072;
+  --dp-plane-low: #4DB5F7;
+  --dp-gate: #FF542B;
+  --dp-wordmark: #123072;
+  --dp-bg: #F5F9FE;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dp-plane-top: #7CCBFF;
+    --dp-plane-low: #2B62DB;
+    --dp-wordmark: #E3F0FF;
+    --dp-bg: #0F172A;
+  }
+}
+
+
+FILES
+-----
+logo-light.svg          Symbol + wordmark, for light backgrounds
+logo-dark.svg           Symbol + wordmark, for dark backgrounds
+symbol-light.svg        Symbol only, for light backgrounds
+symbol-dark.svg         Symbol only, for dark backgrounds
+symbol-small-light.svg  Simplified symbol for 32 px and below, light
+symbol-small-dark.svg   Simplified symbol for 32 px and below, dark
+symbol-mono-navy.svg    One-colour symbol
+icon-light.svg          App icon, light tile
+icon-dark.svg           App icon, dark tile
+favicon.svg             Follows the browser's light or dark theme
+favicon.ico             16, 32 and 48 px, light-mode colours
+png/                    Avatar, touch icon, logos and favicons as PNG
+
+All logo backgrounds are transparent except the icon tiles.

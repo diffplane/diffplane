@@ -1,5 +1,10 @@
 # Brand assets
 
+> **Superseded.** The current logo set is the blue brand kit in `docs/brand/`
+> (colours in `docs/brand/COLORS.txt`), copied into `web/` as `icon.svg`,
+> `icon-dark.svg`, `favicon.svg`, `logo.svg`, `logo-dark.svg` and `icon.png`.
+> `gen.py` below produces the previous violet-to-cyan design; do not run it over `web/`.
+
 `gen.py` generates the Diffplane logo set: two stacked isometric planes, the
 check cut out of the top one, violet -> blue -> cyan gradients. The wordmark is
 Space Grotesk 600 as outlines (`diff.d`, `plane.d`).

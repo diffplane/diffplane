@@ -16,7 +16,7 @@
     --color-text-secondary: #475569;
     --color-text-muted: #64748b;
 
-    /* Primary/accent colors: indigo sits between the violet and cyan of the logo (web/icon.svg) */
+    /* Primary/accent colors */
     --color-brand: #4F46E5;          /* Diffplane indigo: header title */
     --color-primary: #4F46E5;        /* Diffplane indigo: the one accent colour */
     --color-primary-hover: #4338CA;
@@ -27,8 +27,8 @@
     /* Formerly teal-to-purple gradients; now the solid accent. */
     --gradient-primary: var(--color-primary);
     --gradient-accent: var(--color-primary);
-    /* The logo gradient (violet -> blue -> cyan); used only for the login card's top bar. */
-    --gradient-brand: linear-gradient(90deg, #7C3AED 0%, #4F7BF7 55%, #19C3FB 100%);
+    /* The logo colours (navy -> sky, docs/brand/COLORS.txt); used only for the login card's top bar. */
+    --gradient-brand: linear-gradient(90deg, #123072 0%, #4DB5F7 100%);
 
     /* Status colors */
     --color-success: #15803d;
