@@ -163,6 +163,17 @@ config:
   # policies/cost.rego. A self-hosted pricing API's token goes in the Secret.
   C3X_CURRENCY: "USD"
   C3X_PRICING_ENDPOINT: ""          # self-hosted pricing API; empty: pricing.c3x.dev
+  # Governed runners (docs/GOVERNED_RUNNERS.md): OpenTofu containers Diffplane starts per
+  # deployment on ECS or EKS, with the AWS role of this chart's service account (see
+  # serviceAccount.annotations below). GOVERNED_RUNNER_URL is how those containers reach
+  # Diffplane: a private address (Direct Connect, VPN, the VPC), never the internet.
+  GOVERNED_RUNNER_URL: ""
+  # sts:SourceIdentity = the person who asked for the deployment, in the launcher
+  # role's CloudTrail (its trust policy must allow sts:SetSourceIdentity).
+  GOVERNED_RUNNER_SOURCE_IDENTITY: "true"
+  # "true": OpenTofu, Ansible and Taskfile deploy settings must name an approved runner
+  # (settings.runner_id); the older executor_id / target_node_id paths are refused.
+  DEPLOY_REQUIRE_GOVERNED_RUNNER: "false"
   DEPLOYMENT_TIMEOUT_SECONDS: "1800"
   DEPLOYMENT_POLL_INTERVAL_SECONDS: "2"
   DEFAULT_PAGE_SIZE: "100"
@@ -299,6 +310,12 @@ securityContext:
 serviceAccount:
   create: true
   name: ""
+  # Diffplane's own AWS identity, for governed runners (docs/GOVERNED_RUNNERS.md) and
+  # AWS Secrets Manager. With IRSA:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/diffplane
+  # With EKS Pod Identity, associate the role with this service account instead
+  # (aws eks create-pod-identity-association) and leave this empty. That role may only
+  # sts:AssumeRole the launcher role of each runner account (docs/iam/).
   annotations: {}
   automountServiceAccountToken: false   # the app makes no Kubernetes API calls
 

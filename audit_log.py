@@ -114,6 +114,13 @@ class AuditAction(str, Enum):
     # Cost rules per workspace, changed four-eyes (plugins/c3x/rules.py)
     COST_POLICY_PROPOSE = "cost.policy.propose"
     COST_POLICY_DECIDE = "cost.policy.decide"
+    # Governed runners, defined four-eyes and started per deployment (plugins/governed_runner)
+    RUNNER_PROPOSE = "runner.propose"
+    RUNNER_DECIDE = "runner.decide"
+    RUNNER_ACCESS_TEST = "runner.access.test"
+    RUNNER_LAUNCH = "runner.launch"
+    RUNNER_JOB = "runner.job"
+    RUNNER_FINISH = "runner.finish"
     POLICY_OVERRIDE = "policy.override"
     
     # Evidence

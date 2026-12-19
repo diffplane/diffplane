@@ -1,0 +1,44 @@
+# What the launcher role may do inside the runner cluster: Jobs and their Pods in one
+# namespace, nothing else. Bound to the Kubernetes group of the launcher role's EKS
+# access entry (docs/GOVERNED_RUNNERS.md, "EKS").
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: diffplane-runners
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: diffplane-launcher
+  namespace: diffplane-runners
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: diffplane-launcher
+  namespace: diffplane-runners
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: diffplane-launcher
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: diffplane-launchers
+---
+# The identity the job deploys with: its IAM role is the runner's deploy role
+# (EKS Pod Identity association, or the IRSA annotation below).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gitlab-runner
+  namespace: diffplane-runners
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::ACCOUNT_ID:role/gitlab-runner-task-role

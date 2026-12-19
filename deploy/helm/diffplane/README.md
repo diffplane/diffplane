@@ -174,6 +174,34 @@ The controller is a single replica on purpose (Receptor keeps work-unit state in
 datadir, a PVC), with `Recreate` so two controllers never share a node ID. See
 [RECEPTOR_INTEGRATION.md](../../../docs/RECEPTOR_INTEGRATION.md#securing-the-mesh).
 
+## Governed runners: Diffplane's AWS role
+
+Governed runners ([docs/GOVERNED_RUNNERS.md](../../../docs/GOVERNED_RUNNERS.md)) start
+OpenTofu containers on ECS or EKS in your AWS accounts. Diffplane holds no AWS keys for
+that: its identity is this chart's service account. Give it a role with IRSA
+
+```yaml
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/diffplane
+```
+
+or with an EKS Pod Identity association (leave the annotation out). The web pods and
+the standalone workers share the service account. That role's only permission is
+`sts:AssumeRole` on the launcher role of each runner account; the policies are in
+`docs/iam/` and explained in the guide. Then set where runners reach Diffplane, over a
+private network:
+
+```yaml
+config:
+  GOVERNED_RUNNER_URL: https://diffplane.internal.example.com
+  DEPLOY_REQUIRE_GOVERNED_RUNNER: "true"
+```
+
+`automountServiceAccountToken` stays `false`: IRSA and Pod Identity inject their own
+token, and the app makes no Kubernetes API calls in its own cluster. A runner on EKS
+is started through the runner cluster's API, authenticated as the launcher role.
+
 ## Guards
 
 The chart fails to render, rather than deploying something that misbehaves:

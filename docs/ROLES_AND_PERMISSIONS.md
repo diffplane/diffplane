@@ -52,7 +52,14 @@ Auditors also read the resource attributes of the state backend
 (`GET …/workspaces/{name}/resources?attributes=true`), which viewers may not, with the
 same masking as downloads.
 
-Every other read is open to viewers, and therefore to auditors.
+Every other read is open to viewers, and therefore to auditors. That includes the
+governed runners (`GET /api/plugins/governed_runner/runners` and
+`GET /api/plugins/governed_runner/launches/{id}`): every runner version, who proposed
+and approved it, and every launch with its log (secrets removed before it is stored).
+Runner definitions hold no secrets, so nothing there is masked
+([Governed runners](GOVERNED_RUNNERS.md#secrets)). Proposing, approving, testing AWS
+access and pinning images are admin-only; a runner version takes effect only when an
+admin other than its proposer approves it.
 
 ## What auditors see in place of secrets
 

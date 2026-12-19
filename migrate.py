@@ -66,6 +66,8 @@ APPEND_ONLY_TABLES = (
     "drift_checks",
     # One signed, chained record per finished deployment (migration 0026).
     "deployment_records",
+    # Runner definitions and their four-eyes decisions (plugins/governed_runner, migration 0027).
+    "runner_proposals", "runner_decisions",
 )
 
 ROOT = os.path.dirname(os.path.abspath(__file__))

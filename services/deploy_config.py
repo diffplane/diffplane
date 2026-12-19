@@ -61,6 +61,9 @@ class AnsibleSettings(BaseModel):
     inventory: Optional[str] = Field(None, description="Inventory path in the repository")
     limit: Optional[str] = None
     target_node_id: Optional[str] = Field(None, description="Receptor node; default node if empty")
+    # A governed runner (plugins/governed_runner): an approved definition of where
+    # this runs. Takes the place of target_node_id when set.
+    runner_id: Optional[str] = Field(None, description="Governed runner; see docs/GOVERNED_RUNNERS.md")
     extra_vars: Dict[str, Any] = {}
     galaxy_requirements: Optional[str] = Field(
         None, description="requirements.yml to install with ansible-galaxy before the run")
@@ -80,7 +83,7 @@ class AnsibleSettings(BaseModel):
     # Where to run per datacenter, e.g. {"dc1": {"target_node_id": "receptor-dc1",
     # "inventory": "inventories/dc1.ini"}}. The deployment names its datacenter.
     datacenters: Dict[str, Dict[str, Any]] = {}
-    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"target_node_id", "inventory", "limit", "extra_vars"})
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"target_node_id", "runner_id", "inventory", "limit", "extra_vars"})
 
     @field_validator("datacenters")
     @classmethod
@@ -114,10 +117,13 @@ class TaskSettings(BaseModel):
     # four-eyes approval is the confirmation, so they are answered yes by default.
     assume_yes: bool = True
     target_node_id: Optional[str] = Field(None, description="Receptor node; default node if empty")
+    # A governed runner (plugins/governed_runner): an approved definition of where
+    # this runs. Takes the place of target_node_id when set.
+    runner_id: Optional[str] = Field(None, description="Governed runner; see docs/GOVERNED_RUNNERS.md")
     galaxy_requirements: Optional[str] = Field(
         None, description="requirements.yml to install with ansible-galaxy before the run")
     datacenters: Dict[str, Dict[str, Any]] = {}
-    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"target_node_id", "vars"})
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"target_node_id", "runner_id", "vars"})
 
     @field_validator("datacenters")
     @classmethod
@@ -169,12 +175,15 @@ class TerraformSettings(BaseModel):
     workspace: Optional[str] = None
     variables: Dict[str, Any] = {}
     executor_id: Optional[str] = Field(None, description="Registered Terraform executor; default if empty")
+    # A governed runner (plugins/governed_runner): an approved definition of where
+    # this runs. Takes the place of executor_id when set.
+    runner_id: Optional[str] = Field(None, description="Governed runner; see docs/GOVERNED_RUNNERS.md")
     # State kept by Diffplane (tfstate_backend plugin) instead of the configuration's own backend.
     state: Optional[TerraformStateSettings] = None
     # e.g. {"dc1": {"executor_id": "tf-dc1", "workspace": "dc1"}}: each datacenter's
     # executor holds that datacenter's credentials.
     datacenters: Dict[str, Dict[str, Any]] = {}
-    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"executor_id", "workspace", "variables", "working_dir", "state"})
+    DATACENTER_KEYS: ClassVar[FrozenSet[str]] = frozenset({"executor_id", "runner_id", "workspace", "variables", "working_dir", "state"})
 
     @field_validator("datacenters")
     @classmethod

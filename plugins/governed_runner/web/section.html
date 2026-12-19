@@ -1,0 +1,125 @@
+<div class="card" style="margin-bottom:16px;">
+    <div class="card-header">
+        <h2>Runners in force</h2>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
+            A deploy setting names a runner (<code>runner_id</code>). Only the version another admin approved runs; a change to
+            the image, the role or the environment is a new version and needs approval again.
+            See <a href="https://diffplane.dev/docs/governed-runners.html" target="_blank" rel="noopener">Governed runners</a>.
+        </p>
+    </div>
+    <div class="card-body" id="runners-in-force">Loading…</div>
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+    <div class="card-header"><h2>Waiting for a second admin</h2></div>
+    <div class="card-body" id="runners-pending">Loading…</div>
+</div>
+
+<div class="card admin-only" id="runners-propose-card" style="margin-bottom:16px;">
+    <div class="card-header">
+        <h2>Add a runner, or a new version of one</h2>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
+            Secrets never go here: put them in the ECS task definition's <code>secrets</code> (Secrets Manager or SSM) or in a
+            Kubernetes Secret. Diffplane does not read or show them, and refuses variables whose names look like secrets.
+        </p>
+    </div>
+    <div class="card-body">
+        <div style="display:grid;grid-template-columns:repeat(3, minmax(160px, 1fr));gap:12px;">
+            <div class="form-group"><label for="runner-id">Runner id *</label>
+                <input type="text" id="runner-id" placeholder="tofu-prod-eu"></div>
+            <div class="form-group"><label for="runner-kind">Runs on *</label>
+                <select id="runner-kind" onchange="runnerKindChanged()">
+                    <option value="ecs">AWS ECS (Fargate) - OpenTofu</option>
+                    <option value="eks">AWS EKS (Kubernetes Job) - OpenTofu</option>
+                    <option value="receptor">Receptor node - Ansible</option>
+                </select></div>
+            <div class="form-group"><label for="runner-copy">Start from</label>
+                <select id="runner-copy" onchange="runnerCopyFrom()"><option value="">a blank form</option></select></div>
+        </div>
+
+        <fieldset class="runner-aws" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;">
+            <legend>AWS access</legend>
+            <div style="display:grid;grid-template-columns:repeat(4, minmax(140px, 1fr));gap:12px;">
+                <div class="form-group"><label for="runner-account">Account id *</label>
+                    <input type="text" id="runner-account" placeholder="123456789012"></div>
+                <div class="form-group"><label for="runner-region">Region *</label>
+                    <input type="text" id="runner-region" placeholder="eu-central-1"></div>
+                <div class="form-group"><label for="runner-role">Launcher role ARN</label>
+                    <input type="text" id="runner-role" placeholder="arn:aws:iam::123456789012:role/diffplane-launcher"></div>
+                <div class="form-group"><label for="runner-external-id">External id</label>
+                    <input type="text" id="runner-external-id" placeholder="as in the role's trust policy"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(4, minmax(140px, 1fr));gap:12px;">
+                <div class="form-group"><label for="runner-cluster">Cluster *</label>
+                    <input type="text" id="runner-cluster" placeholder="runners"></div>
+                <div class="form-group runner-ecs"><label for="runner-family">Task definition family</label>
+                    <input type="text" id="runner-family" value="gitlab-runner"></div>
+                <div class="form-group runner-ecs"><label for="runner-container">Container name</label>
+                    <input type="text" id="runner-container" value="runner"></div>
+                <div class="form-group runner-eks"><label for="runner-namespace">Namespace</label>
+                    <input type="text" id="runner-namespace" value="diffplane-runners"></div>
+                <div class="form-group runner-eks"><label for="runner-sa">Service account (its IAM role deploys)</label>
+                    <input type="text" id="runner-sa" value="gitlab-runner"></div>
+            </div>
+            <button class="btn-secondary btn-sm" onclick="testRunnerAccess(this)">Test access</button>
+            <span class="approval-detail">Leave the role empty to use Diffplane's own role (same account only).</span>
+            <div id="runner-access-result" style="margin-top:8px;"></div>
+        </fieldset>
+
+        <fieldset class="runner-aws" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;">
+            <legend>Container</legend>
+            <div style="display:grid;grid-template-columns:2fr 2fr 1fr;gap:12px;">
+                <div class="form-group"><label for="runner-image">Image (ECR or any registry) *</label>
+                    <input type="text" id="runner-image" placeholder="123456789012.dkr.ecr.eu-central-1.amazonaws.com/tofu:1.11"></div>
+                <div class="form-group"><label for="runner-digest">Pinned digest *</label>
+                    <input type="text" id="runner-digest" placeholder="sha256:…"></div>
+                <div class="form-group"><label>&nbsp;</label>
+                    <button class="btn-secondary btn-sm" onclick="resolveRunnerImage(this)">Check image</button></div>
+            </div>
+            <div id="runner-image-result" class="approval-detail" style="margin-bottom:8px;"></div>
+            <div class="form-group"><label for="runner-env">Environment variables (NAME=value, one per line; no secrets)</label>
+                <textarea id="runner-env" rows="4" placeholder="TF_PLUGIN_CACHE_DIR=/opt/tofu/plugin-cache&#10;AWS_ACCOUNT_ALIAS=prod"></textarea></div>
+            <div style="display:grid;grid-template-columns:repeat(4, minmax(140px, 1fr));gap:12px;">
+                <div class="form-group"><label for="runner-binary">Binary</label>
+                    <select id="runner-binary"><option>tofu</option><option>terraform</option></select></div>
+                <div class="form-group"><label for="runner-timeout">Timeout (minutes)</label>
+                    <input type="number" id="runner-timeout" min="1" max="1440" value="60"></div>
+                <div class="form-group runner-ecs"><label for="runner-subnets">Subnets</label>
+                    <input type="text" id="runner-subnets" placeholder="subnet-…, subnet-…"></div>
+                <div class="form-group runner-ecs"><label for="runner-sgs">Security groups</label>
+                    <input type="text" id="runner-sgs" placeholder="sg-…"></div>
+                <div class="form-group runner-ecs"><label for="runner-register" style="display:flex;gap:6px;align-items:center;">
+                    <input type="checkbox" id="runner-register" checked> Diffplane registers the task definition revision</label></div>
+                <div class="form-group runner-eks"><label for="runner-secret-refs">Kubernetes Secrets (names)</label>
+                    <input type="text" id="runner-secret-refs" placeholder="tofu-prod-env"></div>
+            </div>
+            <div class="form-group"><label for="runner-command">Command (JSON list; empty: Diffplane's bootstrap, needs sh, curl and tar)</label>
+                <input type="text" id="runner-command" placeholder='["/usr/local/bin/diffplane-runner"]'></div>
+        </fieldset>
+
+        <fieldset class="runner-receptor" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;display:none;">
+            <legend>Receptor</legend>
+            <div style="display:grid;grid-template-columns:repeat(2, minmax(160px, 1fr));gap:12px;">
+                <div class="form-group"><label for="runner-node">Receptor node id *</label>
+                    <input type="text" id="runner-node" placeholder="ansible-runner-dc1"></div>
+                <div class="form-group"><label for="runner-dc">Datacenter</label>
+                    <input type="text" id="runner-dc" placeholder="dc1"></div>
+            </div>
+        </fieldset>
+
+        <div class="form-group"><label for="runner-reason">Reason *</label>
+            <input type="text" id="runner-reason" placeholder="Why (shown to the approving admin and audited)"></div>
+        <button class="btn-primary" onclick="proposeRunner(this)">Propose</button>
+        <span id="runner-propose-result" class="approval-detail" style="margin-left:10px;"></span>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom:16px;">
+    <div class="card-header"><h2>Recent launches</h2></div>
+    <div class="card-body" id="runners-launches">Loading…</div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2>History</h2></div>
+    <div class="card-body" id="runners-history">Loading…</div>
+</div>

@@ -1,0 +1,63 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RunGitlabRunnerTaskOnly",
+      "Effect": "Allow",
+      "Action": "ecs:RunTask",
+      "Resource": "arn:aws:ecs:REGION:ACCOUNT_ID:task-definition/gitlab-runner:*",
+      "Condition": {
+        "ArnEquals": {
+          "ecs:cluster": "arn:aws:ecs:REGION:ACCOUNT_ID:cluster/ECS_CLUSTER"
+        }
+      }
+    },
+    {
+      "Sid": "ManageTasksInCluster",
+      "Effect": "Allow",
+      "Action": ["ecs:DescribeTasks", "ecs:StopTask"],
+      "Resource": "arn:aws:ecs:REGION:ACCOUNT_ID:task/ECS_CLUSTER/*"
+    },
+    {
+      "Sid": "ListTasksInCluster",
+      "Effect": "Allow",
+      "Action": "ecs:ListTasks",
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "ecs:cluster": "arn:aws:ecs:REGION:ACCOUNT_ID:cluster/ECS_CLUSTER"
+        }
+      }
+    },
+    {
+      "Sid": "PassTaskRolesToEcs",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": [
+        "arn:aws:iam::ACCOUNT_ID:role/gitlab-runner-task-role",
+        "arn:aws:iam::ACCOUNT_ID:role/gitlab-runner-execution-role"
+      ],
+      "Condition": {
+        "StringEquals": { "iam:PassedToService": "ecs-tasks.amazonaws.com" }
+      }
+    },
+    {
+      "Sid": "ReadTheRunnerTaskDefinition",
+      "Effect": "Allow",
+      "Action": "ecs:DescribeTaskDefinition",
+      "Resource": "*"
+    },
+    {
+      "Sid": "RegisterRevisionsWithTheApprovedImage",
+      "Effect": "Allow",
+      "Action": "ecs:RegisterTaskDefinition",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PinTheImageDigest",
+      "Effect": "Allow",
+      "Action": "ecr:DescribeImages",
+      "Resource": "arn:aws:ecr:REGION:ACCOUNT_ID:repository/RUNNER_IMAGE_REPOSITORY"
+    }
+  ]
+}

@@ -257,6 +257,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Integrations
 * **[GitLab CI/CD](docs/GITLAB_CICD_INTEGRATION.md)** · **[CI/CD Summary](docs/CICD_INTEGRATION_SUMMARY.md)** · **[CI/CD Quick Start](docs/CICD_QUICKSTART.md)**
 * **[Ansible Receptor](docs/RECEPTOR_INTEGRATION.md)** — distributed playbook execution
+* **[Governed runners](docs/GOVERNED_RUNNERS.md)** — deployments run only on runners two admins approved: an OpenTofu container Diffplane starts per deployment on ECS Fargate or EKS (image pinned by digest, assumed launcher role per account, no static AWS keys, private job channel, the platform's exit code decides), or a datacenter's Receptor node for Ansible; the IAM policies, EKS RBAC and SOC 2 control mapping
 * **[Deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md)** — pipelines ask, Diffplane deploys: per-datacenter executors and windows, no credentials in GitLab, the log back in the job ([example with dc1/dc2](examples/gitlab-ci-datacenters/README.md))
 * **[ArgoCD Setup](docs/argocd_setup_guide.md)** · **[ArgoCD Examples](examples/ARGOCD_INTEGRATION.md)**
 * **[Secrets Management](docs/SECRETS_MANAGEMENT.md)** · **[Quick Start](docs/SECRETS_MANAGEMENT_QUICKSTART.md)** · **[Vault (optional)](docs/VAULT_INTEGRATION.md)**
