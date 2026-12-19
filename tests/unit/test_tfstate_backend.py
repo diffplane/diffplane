@@ -672,6 +672,15 @@ def test_deployment_runs_in_an_approved_transaction(env, monkeypatch):
     assert tx["status"] == "committed" and tx["approved"] and tx["change_id"] == "CHG-9"
     assert tx["versions"][0]["change_id"] == "CHG-9"
 
+    # What the deployment's ledger record (services.deployment_records) is told: the
+    # version live when it opened, the one it wrote, by their state-ledger hashes.
+    rec = plugin.deployment_state_record(out.summary["state_transaction"])
+    assert rec["workspace"] == "production" and rec["transaction"]["approved"] is True
+    assert rec["before"]["serial"] + 1 == rec["after"]["serial"] == rec["live_now"]["serial"]
+    assert [v["serial"] for v in rec["written"]] == [rec["after"]["serial"]]
+    assert rec["after"]["record_hash"] and rec["after"]["record_hash"] != rec["before"]["record_hash"]
+    assert plugin.deployment_state_record("no-such-transaction") is None
+
     # The wrong environment is refused before anything runs.
     other = _deployment()
     other.environment = "staging"

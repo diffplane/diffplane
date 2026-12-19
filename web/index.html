@@ -600,6 +600,26 @@
                             <div id="audit-log-list"></div>
                         </div>
                     </div>
+                    <div class="card" id="deployment-ledger-card" style="margin-top:16px;">
+                        <div class="card-header">
+                            <h2>Deployment ledger</h2>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                <label for="ledger-start" style="font-size:0.85rem;">From</label>
+                                <input type="date" id="ledger-start" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+                                <label for="ledger-end" style="font-size:0.85rem;">to</label>
+                                <input type="date" id="ledger-end" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
+                                <input type="text" id="ledger-environment" placeholder="All environments" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);width:150px;">
+                                <button class="btn-secondary" onclick="loadDeploymentLedger()">Show</button>
+                                <button class="btn-secondary" onclick="verifyDeploymentLedger()" title="Check every record's chain link and signature, and that no finished deployment is missing one (admins)">Verify</button>
+                                <button class="btn-primary" onclick="exportDeploymentLedger()" title="Every record of the period in one PDF, with the ledger's verification and the signed audit checkpoints (admins)">Export PDF</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px;">One signed record per finished deployment: who approved which commit, what ran where, and what it changed. Records are chained and signed, and each can be checked without Diffplane. Export a period for an audit, or one deployment from its log.</p>
+                            <div id="ledger-result" style="display:none;"></div>
+                            <div id="ledger-list"></div>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- Notifications Config Section (admin only) -->
@@ -1015,6 +1035,7 @@
                                 <button class="btn-secondary btn-sm" onclick="refreshDeploymentLogs()">Refresh</button>
                             </div>
                             <div id="deployment-log-details" style="margin:8px 0 12px;"></div>
+                            <div id="deployment-log-record" style="display:none;margin:0 0 12px;font-size:0.85rem;"></div>
                             <div class="logs-container">
                                 <pre id="deployment-logs-content">Loading logs...</pre>
                             </div>

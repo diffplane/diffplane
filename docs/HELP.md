@@ -11,6 +11,7 @@ setting, follow the "Reference" link at the end of each guide.
 | [Deploying an approved change](HELP_DEPLOYING.md) | editors, operators | Why a deployment runs exactly what was approved, and why one was refused |
 | [Deploying from GitLab CI, per datacenter](HELP_GITLAB_CI_DEPLOY.md) | operators, developers | How a pipeline deploys to dc1 and dc2 without holding their keys, and why a job was refused |
 | [Checking the audit log is intact](HELP_AUDIT_INTEGRITY.md) | admins, auditors | How to verify the audit log, and what to do if verification fails |
+| [Deployment records for audits](HELP_DEPLOYMENT_LEDGER.md) | auditors, admins | What each deployment's signed record says, exporting a period as PDF, and checking records without Diffplane |
 | [Rotating a secret](HELP_SECRET_ROTATION.md) | admins | Rotating a secret without anyone ever seeing the new value |
 | [Adding a Receptor execution node](HELP_RECEPTOR_NODES.md) | operators | Issuing a node its certificate, and why nodes only run signed work |
 | [Keeping Terraform state tamper-proof](HELP_TFSTATE_INTEGRITY.md) | admins, auditors, operators | How state kept by Diffplane is protected, how to verify it, and what to do when a version does not verify |

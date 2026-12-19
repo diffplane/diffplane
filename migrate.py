@@ -64,6 +64,8 @@ APPEND_ONLY_TABLES = (
     # Cost rules and their four-eyes decisions (plugins/c3x/rules.py, migration 0024).
     "cost_policy_proposals", "cost_policy_decisions",
     "drift_checks",
+    # One signed, chained record per finished deployment (migration 0026).
+    "deployment_records",
 )
 
 ROOT = os.path.dirname(os.path.abspath(__file__))

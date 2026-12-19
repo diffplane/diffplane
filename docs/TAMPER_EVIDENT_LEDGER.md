@@ -276,7 +276,9 @@ never does.)
 Migration `0018_append_only` makes these tables append-only:
 
 `audit_log`, `audit_checkpoints`, `change_approvals`, `compliance_attestations`,
-`release_notes_documents`, `release_notes_signatures`.
+`release_notes_documents`, `release_notes_signatures`. Later migrations add others the
+same way, among them `deployment_records` (0026); `migrate.py` lists them all in
+`APPEND_ONLY_TABLES`.
 
 A trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` on each, for every role. It only
 protects anything if the application cannot disable it, which means the
@@ -376,6 +378,34 @@ state it keeps in its own database:
 * each version's hash is anchored in this audit log.
 
 See [TFSTATE_BACKEND.md](TFSTATE_BACKEND.md#tamper-protection-the-state-ledger).
+
+## 12. Deployment records
+
+Each finished deployment gets one record in `deployment_records`
+(`services/deployment_records.py`, migration `0026_deployment_records`): the
+deployment, the change and exact commit, every approval decision for that commit with
+its signature check, the signed deployment order, the request's origin, what the tool
+did (for OpenTofu, pointers into the state ledger), and a SHA-256 of the log. It is
+the document an auditor asks for, and it is exported as PDF.
+
+* **Stored as signed.** `body` is canonical JSON kept as text, so verification reads
+  the exact bytes that were hashed and signed.
+* **Chained.** `record_hash` = HMAC(`LEDGER_HMAC_KEY`) over the previous record's hash
+  and the body's SHA-256.
+* **Signed.** Ed25519 (governance key, kind `deployment_record`) over
+  `{"body_sha256", "prev_hash"}`. Covering `prev_hash` means a record cannot be moved
+  in the chain even by someone holding the HMAC key, and an auditor can check it with
+  the public key alone (`scripts/verify_deployment_record.py`).
+* **Anchored.** Each sealing writes a `deployment.record.sealed` audit entry with the
+  record's hash, so the audit checkpoints exported outside the database also cover the
+  newest deployment records.
+* **Append-only** like the other governance tables, with the same role split.
+* **Checked against live data.** Verification also compares each record with its row
+  in `deployments` (not append-only) and reports edits made there after sealing.
+* **Not sealed unsigned in production.** If the signer is unavailable, the record is
+  sealed by the worker's sweep once it is back, marked `sealed_late`.
+
+See [Help: Deployment records for audits](HELP_DEPLOYMENT_LEDGER.md).
 
 ## See also
 

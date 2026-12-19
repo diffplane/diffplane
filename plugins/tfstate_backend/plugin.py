@@ -384,6 +384,42 @@ def close_for_deployment(tx_id: str, *, succeeded: bool, by: str) -> None:
         db.close()
 
 
+def deployment_state_record(tx_id: str) -> Optional[Dict[str, Any]]:
+    """What a deployment's transaction did to the state, for its ledger record
+    (services.deployment_records): the live version when it opened, every version it
+    wrote, and the live version now. Each version is named by serial, content hash
+    and its own ledger hash, so the deployment record points into the state ledger."""
+    db = state_db.session()
+    try:
+        tx = db.get(Transaction, tx_id)
+        if tx is None:
+            return None
+
+        def version(v: Optional[StateVersion]) -> Optional[Dict[str, Any]]:
+            if v is None:
+                return None
+            return {"id": v.id, "serial": v.serial, "sha256": v.sha256, "record_hash": v.record_hash,
+                    "source": v.source, "created_at": v.created_at, "created_by": v.created_by}
+
+        before = db.get(StateVersion, tx.opened_version_id) if tx.opened_version_id else None
+        written = (db.query(StateVersion).filter(StateVersion.tx_id == tx.id)
+                   .order_by(StateVersion.id).all())
+        ws = db.get(Workspace, tx.workspace)
+        live = db.get(StateVersion, ws.current_version_id) if ws and ws.current_version_id else None
+        return {
+            "workspace": tx.workspace,
+            "transaction": {"id": tx.id, "status": tx.status, "scope": tx.scope, "approved": tx.approved,
+                            "change_id": tx.change_id, "environment": tx.environment,
+                            "created_at": tx.created_at, "closed_at": tx.closed_at, "closed_by": tx.closed_by},
+            "before": version(before),
+            "written": [version(v) for v in written],
+            "after": version(written[-1]) if written else version(before),
+            "live_now": version(live),
+        }
+    finally:
+        db.close()
+
+
 # --- plugin ----------------------------------------------------------------------------
 
 class TerraformStateBackendPlugin(BasePlugin):
@@ -412,6 +448,9 @@ class TerraformStateBackendPlugin(BasePlugin):
 
     def close_for_deployment(self, tx_id: str, *, succeeded: bool, by: str) -> None:
         close_for_deployment(tx_id, succeeded=succeeded, by=by)
+
+    def deployment_state_record(self, tx_id: str) -> Optional[Dict[str, Any]]:
+        return deployment_state_record(tx_id)
 
     def health_check(self) -> Dict[str, Any]:
         if not state_db.configured():

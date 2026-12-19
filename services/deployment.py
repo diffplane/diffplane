@@ -17,7 +17,7 @@ from audit_log import AuditAction, AuditLogger
 from core.db import SessionLocal
 from core.models import Change, Deployment
 from core.settings import settings
-from services import executors, queue
+from services import deployment_records, executors, queue
 from services.approvals import change_commit, is_approved_for, subject_hash
 from services.deploy_orders import order_is_authentic
 from services.notifications import get_manager
@@ -438,4 +438,14 @@ async def execute_deployment(deployment_id: str):
             except Exception as ne:
                 logger.error(f"Failed to send execution error notification: {ne}")
     finally:
+        # Every way a deployment ends -- success, failure, timeout, refusal, an
+        # error -- passes here: seal its ledger record. Not when this worker lost the
+        # lease (still running: the new owner seals it), and never fail the
+        # deployment over it: the sweep (deployment_records.seal_missing) retries.
+        if deployment is not None and deployment.status in deployment_records.TERMINAL:
+            try:
+                await deployment_records.seal(db, deployment)
+            except Exception as e:
+                db.rollback()
+                logger.error("Could not seal the ledger record of %s: %s", deployment_id, e)
         db.close()
