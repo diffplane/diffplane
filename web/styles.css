@@ -27,7 +27,7 @@
     /* Formerly teal-to-purple gradients; now the solid accent. */
     --gradient-primary: var(--color-primary);
     --gradient-accent: var(--color-primary);
-    /* The logo colours (navy -> sky, docs/brand/COLORS.txt); used only for the login card's top bar. */
+    /* The logo colours (navy #123072 -> sky #4DB5F7); used only for the login card's top bar. */
     --gradient-brand: linear-gradient(90deg, #123072 0%, #4DB5F7 100%);
 
     /* Status colors */

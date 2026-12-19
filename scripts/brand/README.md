@@ -1,7 +1,7 @@
 # Brand assets
 
 > **Superseded.** The current logo set is the blue brand kit in `docs/brand/`
-> (colours in `docs/brand/COLORS.txt`), copied into `web/` as `icon.svg`,
+> (navy #123072, sky #4DB5F7, orange gate #FF542B), copied into `web/` as `icon.svg`,
 > `icon-dark.svg`, `favicon.svg`, `logo.svg`, `logo-dark.svg` and `icon.png`.
 > `gen.py` below produces the previous violet-to-cyan design; do not run it over `web/`.
 
