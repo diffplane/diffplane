@@ -1,4 +1,4 @@
-# SOC 2, PCI DSS and DORA: what Diffplane covers
+# Compliance overview
 
 No software passes SOC 2, PCI DSS or DORA on its own. A SOC 2 report is an auditor's
 opinion on an organisation's controls. PCI DSS is assessed for the environment that
