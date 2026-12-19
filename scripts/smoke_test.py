@@ -592,6 +592,200 @@ def test_security_scan():
         print_result("Security scan plugin", False, str(e))
 
 
+# --- test data (tests/fixtures), the auditor role, Terraform state, GitLab MRs ---------
+
+def fixtures_dir():
+    """tests/fixtures: CI copies it into the app container (the image leaves tests/ out)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for candidate in (os.getenv("SMOKE_FIXTURES"), "/tmp/diffplane-test-fixtures",
+                      os.path.join(here, "..", "tests", "fixtures")):
+        if candidate and os.path.isdir(os.path.join(candidate, "tfstate")):
+            return candidate
+    return None
+
+
+def test_auditor_role():
+    """The auditor reads and exports what admins read, and changes nothing."""
+    print("\n🔎 Testing the auditor role...")
+    auditor = login_as("auditor", "auditorpass")
+    try:
+        me = auditor.get(f"{BASE_URL}/api/user")
+        print_result("The demo auditor signs in with the auditor role",
+                     me.status_code == 200 and me.json().get("role") == "auditor", f"HTTP {me.status_code}: {me.text[:120]}")
+        r = auditor.get(f"{BASE_URL}/api/audit-log/verify")
+        print_result("Auditors verify the audit log", r.status_code == 200, f"HTTP {r.status_code}")
+        r = auditor.get(f"{BASE_URL}/api/deployment-records/verify")
+        print_result("Auditors verify the deployment ledger", r.status_code == 200, f"HTTP {r.status_code}")
+        r = auditor.get(f"{BASE_URL}/api/deployment-records/export.pdf")
+        print_result("Auditors export the deployment ledger as PDF",
+                     r.status_code == 200 and r.content[:4] == b"%PDF", f"HTTP {r.status_code}")
+        r = auditor.get(f"{BASE_URL}/api/notifications/config")
+        body = r.json() if r.status_code == 200 else {}
+        print_result("Auditors read notification settings with credentials masked",
+                     r.status_code == 200 and all(body.get(k) in (None, "", "********")
+                                                  for k in ("smtp_password", "slack_webhook_url", "teams_webhook_url")),
+                     f"HTTP {r.status_code}")
+        refused = {
+            "write a checkpoint": auditor.post(f"{BASE_URL}/api/audit-log/checkpoints"),
+            "change notification settings": auditor.post(f"{BASE_URL}/api/notifications/config", json={}),
+            "create a change": auditor.post(f"{BASE_URL}/api/changes", json={"id": "smoke-auditor", "repository": "x",
+                                                                            "environment": "staging", "payload": {}}),
+            "create a state token": auditor.post(f"{BASE_URL}/api/plugins/tfstate_backend/tokens", json={"name": "x"}),
+        }
+        for what, r in refused.items():
+            print_result(f"Auditors cannot {what}", r.status_code == 403, f"HTTP {r.status_code}")
+    except Exception as e:
+        print_result("Auditor role", False, str(e))
+
+
+def test_tfstate_secrets_masked():
+    """Every state in tests/fixtures/tfstate, written through the real http backend the
+    way Terraform writes it: admins download it as stored, auditors with no secret."""
+    print("\n🔐 Testing Terraform state secrets are masked for auditors...")
+    base = f"{BASE_URL}/api/plugins/tfstate_backend"
+    fixtures = fixtures_dir()
+    if not fixtures:
+        print_result("Test fixtures are available (CI copies tests/fixtures into the container)", False)
+        return
+    auditor, viewer = login_as("auditor", "auditorpass"), login_as("viewer", "viewpass")
+    stamp = int(time.time())
+    states = sorted(f for f in os.listdir(os.path.join(fixtures, "tfstate")) if f.endswith(".tfstate"))
+    token = None
+    try:
+        workspaces = [f"smoke-fx{i}-{stamp}" for i in range(len(states))]
+        r = session.post(f"{base}/tokens", json={"name": f"smoke-fixtures-{stamp}", "workspaces": workspaces,
+                                                "permission": "write", "expires_in_days": 1})
+        if r.status_code != 200:
+            print_result("Admin creates a state token", False, f"HTTP {r.status_code}: {r.text[:200]}")
+            return
+        token = r.json()
+        auth = (token["username"], token["password"])
+        for name, workspace in zip(states, workspaces):
+            with open(os.path.join(fixtures, "tfstate", name)) as f:
+                state = json.load(f)
+            with open(os.path.join(fixtures, "tfstate", name[:-len(".tfstate")] + ".expect.json")) as f:
+                expect = json.load(f)
+            state["serial"] = 1
+            url = f"{base}/tf/{workspace}"
+            lock = {"ID": f"smoke-{stamp}", "Operation": "OperationTypeApply", "Info": "", "Who": "smoke@ci",
+                    "Version": "1.9.8", "Created": "2026-12-19T00:00:00Z", "Path": ""}
+            steps = [requests.request("LOCK", url, auth=auth, data=json.dumps(lock)),
+                     requests.post(url, auth=auth, params={"ID": lock["ID"]}, data=json.dumps(state)),
+                     requests.request("UNLOCK", url, auth=auth, data=json.dumps(lock))]
+            if any(s.status_code != 200 for s in steps):
+                print_result(f"Terraform writes {name}", False,
+                             "; ".join(f"HTTP {s.status_code}: {s.text[:120]}" for s in steps))
+                continue
+            versions = session.get(f"{base}/workspaces/{workspace}/versions").json()
+            versions = versions["versions"] if isinstance(versions, dict) else versions
+            download = f"{base}/workspaces/{workspace}/versions/{versions[0]['id']}/state"
+            r = session.get(download)
+            print_result(f"Admins download {name} as stored", r.status_code == 200 and r.json() == state,
+                         f"HTTP {r.status_code}")
+            r = auditor.get(download)
+            leaked = [v for v in expect["secrets"] if v in r.text]
+            missing = [v for v in expect["kept"] if v not in r.text]
+            print_result(f"Auditors download {name} with every secret masked",
+                         r.status_code == 200 and not leaked and expect["secret_marker"] not in r.text
+                         and int(r.headers.get("X-Diffplane-Secrets-Masked", 0)) >= expect["min_masked"],
+                         f"HTTP {r.status_code}; leaked {leaked}")
+            print_result(f"... and still see everything else in {name}", r.status_code == 200 and not missing,
+                         f"over-masked {missing}")
+            r = auditor.get(f"{base}/workspaces/{workspace}/resources", params={"attributes": "true"})
+            print_result(f"Auditors read the attributes of {name} with secrets masked",
+                         r.status_code == 200 and expect["secret_marker"] not in r.text, f"HTTP {r.status_code}")
+            r = viewer.get(download)
+            print_result(f"Viewers cannot download {name}", r.status_code == 403, f"HTTP {r.status_code}")
+    except Exception as e:
+        print_result("Terraform state masking", False, str(e))
+    finally:
+        if token:
+            session.delete(f"{base}/tokens/{token['username']}")
+
+
+def test_gitlab_merge_requests():
+    """Merge requests read from a (fake) GitLab: listed, and their GitLab approvals
+    counted for editors and refused for the auditor. See tests/fixtures/gitlab."""
+    print("\n🦊 Testing GitLab merge requests and approvals (fake GitLab)...")
+    fixtures = fixtures_dir()
+    if not fixtures:
+        print_result("Test fixtures are available (CI copies tests/fixtures into the container)", False)
+        return
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fake_gitlab import FakeGitLab
+    from plugins.gitlab_cicd.release_sync import change_id_for
+
+    fake = FakeGitLab.from_fixture(os.path.join(fixtures, "gitlab", "release_project.json")).start()
+    expect = fake.data["expect"]
+    base = f"{BASE_URL}/api/plugins/gitlab_cicd"
+    identities = f"{BASE_URL}/api/vcs-identities"
+    connection_id, mapping_ids = None, []
+
+    def sync():
+        for _ in range(10):
+            r = session.post(f"{base}/release-sync")
+            if r.status_code != 409:      # 409: the periodic sync is running; try again
+                return r
+            time.sleep(3)
+        return r
+
+    try:
+        r = session.post(f"{base}/connections", json={"connection_name": f"smoke-fake-gitlab-{int(time.time())}",
+                                                     "gitlab_url": fake.url, "access_token": fake.token})
+        print_result("Diffplane connects to the (fake) GitLab", r.status_code == 201, f"HTTP {r.status_code}: {r.text[:200]}")
+        if r.status_code != 201:
+            return
+        connection_id = r.json()["id"]
+        r = session.post(f"{base}/projects", json={"connection_id": connection_id,
+                                                  "project": fake.project["path_with_namespace"]})
+        print_result("A GitLab project is added by its path", r.status_code == 201, f"HTTP {r.status_code}: {r.text[:200]}")
+        project_db_id = r.json()["id"]
+        r = session.put(f"{base}/projects/{project_db_id}/release-settings",
+                        json={"release_targets": ["staging"], "gitlab_approval_targets": ["staging"]})
+        print_result("GitLab approvals are turned on for the project", r.status_code == 200, f"HTTP {r.status_code}: {r.text[:200]}")
+        for gitlab_user, diffplane_user in fake.data["identities"].items():
+            r = session.put(identities, json={"external_username": gitlab_user, "diffplane_username": diffplane_user})
+            if r.status_code == 200 and r.json().get("id"):
+                mapping_ids.append(r.json()["id"])
+
+        r = sync()
+        summary = r.json() if r.status_code == 200 else {}
+        print_result("The release sync reads the project's merge requests", r.status_code == 200, f"HTTP {r.status_code}: {r.text[:300]}")
+        r = session.get(f"{base}/merge-requests", params={"project_id": project_db_id})
+        iids = sorted(mr["mr_iid"] for mr in r.json()) if r.status_code == 200 else []
+        print_result("Both open merge requests are listed", iids == sorted(expect["merge_requests"]), f"iids {iids}")
+        change_id = change_id_for(fake.project["id"], expect["release_branch"])
+        r = session.get(f"{BASE_URL}/api/changes/{change_id}")
+        print_result("The release branch became a change awaiting review",
+                     r.status_code == 200 and r.json().get("status") == "pending_review", f"HTTP {r.status_code}: {r.text[:200]}")
+
+        # Approvals given in GitLab after Diffplane saw the commit.
+        time.sleep(1.5)
+        for gitlab_user in ("gl-editor", "gl-reviewer", "gl-auditor"):
+            fake.approve(expect["release_mr"], gitlab_user)
+        r = sync()
+        approvals = session.get(f"{BASE_URL}/api/changes/{change_id}/approvals").json()
+        counted = sorted({d["approver"] for d in approvals.get("decisions") or []
+                          if d.get("decision") == "approved" and d.get("current")})
+        print_result("GitLab approvals by editors count in Diffplane",
+                     all(u in counted for u in expect["counted"]), f"counted {counted}; {json.dumps(approvals)[:300]}")
+        print_result("A GitLab approval by an auditor does not count",
+                     "auditor" not in counted, f"counted {counted}")
+        log = session.get(f"{BASE_URL}/api/audit-log", params={"resource_id": change_id, "limit": 50})
+        print_result("The auditor's GitLab approval is refused in the audit log",
+                     log.status_code == 200 and expect["refused"]["auditor"] in log.text, f"HTTP {log.status_code}")
+        print_result("The fake GitLab served every request Diffplane made", not fake.unknown, f"unknown {fake.unknown}")
+        session.delete(f"{BASE_URL}/api/changes/{change_id}")
+    except Exception as e:
+        print_result("GitLab merge requests", False, str(e))
+    finally:
+        for mid in mapping_ids:
+            session.delete(f"{identities}/{mid}")
+        if connection_id:
+            session.delete(f"{base}/connections/{connection_id}")
+        fake.stop()
+
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     log_path = os.path.join(script_dir, "smoke_test.log")
@@ -1377,6 +1571,9 @@ def main():
     test_repository_deploy_settings()
     test_release_targets()
     test_security_scan()
+    test_auditor_role()
+    test_tfstate_secrets_masked()
+    test_gitlab_merge_requests()
 
     finish()
 

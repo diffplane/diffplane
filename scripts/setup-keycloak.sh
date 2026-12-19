@@ -166,100 +166,48 @@ done
 
 echo ""
 echo "==> Creating test users..."
+# The same users, passwords and roles as the local accounts in docker-compose.yml
+# (BASIC_AUTH_USERS), so either login mode behaves the same. Local use only:
+# Diffplane refuses these passwords in production.
+#   username:password:role
+DEMO_USERS="admin:adminpass:admin
+editor:editorpass:editor
+reviewer:reviewerpass:editor
+approver:approverpass:editor
+viewer:viewpass:viewer
+auditor:auditorpass:auditor"
 
-# Admin user
-USER_ADMIN_JSON='{
-  "username": "alice",
-  "email": "alice@diffplane.local",
-  "firstName": "Alice",
-  "lastName": "Admin",
-  "enabled": true,
-  "emailVerified": true,
-  "credentials": [{"type": "password", "value": "admin123", "temporary": false}]
-}'
+kc() { curl -s -H "Authorization: Bearer ${ACCESS_TOKEN}" -H "Content-Type: application/json" "$@"; }
 
-curl -s -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d "${USER_ADMIN_JSON}" > /dev/null 2>&1
+while IFS=: read -r username password role; do
+    USER_JSON='{"username": "'${username}'", "email": "'${username}'@diffplane.local",
+      "firstName": "'${username}'", "lastName": "Demo", "enabled": true, "emailVerified": true,
+      "credentials": [{"type": "password", "value": "'${password}'", "temporary": false}]}'
+    kc -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users" -d "${USER_JSON}" > /dev/null 2>&1
+    USER_ID=$(kc "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users?username=${username}&exact=true" \
+      | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+    if [ -z "$USER_ID" ]; then
+        echo "  ✗ Could not create user '${username}'"; exit 1
+    fi
+    # Re-running the script resets the password, so the documented one always works.
+    kc -X PUT "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users/${USER_ID}/reset-password" \
+      -d '{"type": "password", "value": "'${password}'", "temporary": false}' > /dev/null 2>&1
+    ROLE_ID=$(kc "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles/${role}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+    kc -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users/${USER_ID}/role-mappings/realm" \
+      -d '[{"id":"'${ROLE_ID}'","name":"'${role}'"}]' > /dev/null 2>&1
+    if kc "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users/${USER_ID}/role-mappings/realm" | grep -q '"name":"'${role}'"'; then
+        echo "  ✓ User '${username}' (${role})"
+    else
+        echo "  ✗ User '${username}' did not get the role '${role}'"; exit 1
+    fi
+done <<< "${DEMO_USERS}"
 
-# Get user ID and assign admin role
-USER_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users?username=alice" \
+# diffplane-api is a confidential client: token requests need its secret, which
+# Keycloak generates. Shown here so the documented commands work.
+API_CLIENT_UUID=$(curl -s "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/clients?clientId=${CLIENT_ID}" \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-
-if [ ! -z "$USER_ID" ]; then
-    ROLE_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles/admin" \
-      -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
-    
-    curl -s -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users/${USER_ID}/role-mappings/realm" \
-      -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-      -H "Content-Type: application/json" \
-      -d '[{"id":"'${ROLE_ID}'","name":"admin"}]' > /dev/null 2>&1
-    
-    echo "  ✓ User 'alice' (admin) created"
-fi
-
-# Editor user
-USER_EDITOR_JSON='{
-  "username": "bob",
-  "email": "bob@diffplane.local",
-  "firstName": "Bob",
-  "lastName": "Editor",
-  "enabled": true,
-  "emailVerified": true,
-  "credentials": [{"type": "password", "value": "editor123", "temporary": false}]
-}'
-
-curl -s -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d "${USER_EDITOR_JSON}" > /dev/null 2>&1
-
-USER_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users?username=bob" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-
-if [ ! -z "$USER_ID" ]; then
-    ROLE_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles/editor" \
-      -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
-    
-    curl -s -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users/${USER_ID}/role-mappings/realm" \
-      -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-      -H "Content-Type: application/json" \
-      -d '[{"id":"'${ROLE_ID}'","name":"editor"}]' > /dev/null 2>&1
-    
-    echo "  ✓ User 'bob' (editor) created"
-fi
-
-# Viewer user
-USER_VIEWER_JSON='{
-  "username": "charlie",
-  "email": "charlie@diffplane.local",
-  "firstName": "Charlie",
-  "lastName": "Viewer",
-  "enabled": true,
-  "emailVerified": true,
-  "credentials": [{"type": "password", "value": "viewer123", "temporary": false}]
-}'
-
-curl -s -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d "${USER_VIEWER_JSON}" > /dev/null 2>&1
-
-USER_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users?username=charlie" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-
-if [ ! -z "$USER_ID" ]; then
-    ROLE_ID=$(curl -s -X GET "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles/viewer" \
-      -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
-    
-    curl -s -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/users/${USER_ID}/role-mappings/realm" \
-      -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-      -H "Content-Type: application/json" \
-      -d '[{"id":"'${ROLE_ID}'","name":"viewer"}]' > /dev/null 2>&1
-    
-    echo "  ✓ User 'charlie' (viewer) created"
-fi
+CLIENT_SECRET=$(curl -s "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/clients/${API_CLIENT_UUID}/client-secret" \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" | grep -o '"value":"[^"]*"' | cut -d'"' -f4)
 
 echo ""
 echo "========================================="
@@ -272,17 +220,17 @@ echo "  Password: ${ADMIN_PASSWORD}"
 echo ""
 echo "Realm: ${REALM_NAME}"
 echo "Client ID: ${CLIENT_ID}"
+echo "Client secret: ${CLIENT_SECRET}   (export CLIENT_SECRET=... for the commands below)"
 echo ""
-echo "Test Users:"
-echo "  - alice / admin123 (admin role)"
-echo "  - bob / editor123 (editor role)"
-echo "  - charlie / viewer123 (viewer role)"
+echo "Test users (password = name + 'pass', viewer: viewpass):"
+echo "  admin (admin), editor, reviewer, approver (editor), viewer (viewer), auditor (auditor)"
 echo ""
 echo "To get a token for testing:"
 echo "  curl -X POST '${KEYCLOAK_URL}/realms/${REALM_NAME}/protocol/openid-connect/token' \\"
 echo "    -H 'Content-Type: application/x-www-form-urlencoded' \\"
-echo "    -d 'username=alice' \\"
-echo "    -d 'password=admin123' \\"
+echo "    -d 'username=auditor' \\"
+echo "    -d 'password=auditorpass' \\"
 echo "    -d 'grant_type=password' \\"
-echo "    -d 'client_id=${CLIENT_ID}'"
+echo "    -d 'client_id=${CLIENT_ID}' \\"
+echo "    -d \"client_secret=\$CLIENT_SECRET\""
 echo ""

@@ -29,7 +29,7 @@ KNOWN_DEV_SECRETS = {
 }
 
 # The demo users' passwords (README, compose comments).
-DEMO_PASSWORDS = ("adminpass", "editorpass", "reviewerpass", "approverpass", "viewpass")
+DEMO_PASSWORDS = ("adminpass", "editorpass", "reviewerpass", "approverpass", "viewpass", "auditorpass")
 
 
 class InsecureConfiguration(RuntimeError):

@@ -100,6 +100,7 @@ Open **http://localhost:8080**.
 | `reviewer` | `reviewerpass` | editor |
 | `approver` | `approverpass` | editor |
 | `viewer` | `viewpass` | viewer |
+| `auditor` | `auditorpass` | auditor |
 
 ### Roles
 

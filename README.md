@@ -97,10 +97,12 @@ change, see the policy decision and risk score, approve it as `editor` and
 | `reviewer` | `reviewerpass` | editor |
 | `approver` | `approverpass` | editor |
 | `viewer` | `viewpass` | viewer |
+| `auditor` | `auditorpass` | auditor |
 
 Roles are `viewer`, `auditor`, `editor` and `admin`; an `auditor` reads everything an
-admin reads, with secrets masked, and changes nothing (add one with
-`name:hash:auditor` in `BASIC_AUTH_USERS`). See
+admin reads, with secrets masked, and changes nothing (sign in as `auditor` to see it;
+give your own users the role with `name:hash:auditor` in `BASIC_AUTH_USERS` or a
+Keycloak role named `auditor`). See
 [Roles and permissions](docs/ROLES_AND_PERMISSIONS.md).
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
@@ -182,12 +184,15 @@ baseline, not one stamped from the legacy schema — see
 ## Testing
 
 ```bash
-# Unit tests (no services needed)
-docker compose exec -T -w /app app python -m pytest tests/unit -q
+# Unit tests (no services needed; on the host: the app image leaves tests/ out)
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests/unit -q
 
-# Integration suite against the live stack
+# Integration suite against the live stack, with the test data in tests/fixtures
+docker compose cp tests/fixtures app:/tmp/diffplane-test-fixtures
 docker compose exec -T -w /app app \
-  env SMOKE_BASE_URL=http://localhost:8080 python scripts/smoke_test.py
+  env SMOKE_BASE_URL=http://localhost:8080 SMOKE_FIXTURES=/tmp/diffplane-test-fixtures \
+  python scripts/smoke_test.py
 
 # Browser tests
 npx playwright test --project=chromium

@@ -58,7 +58,9 @@ pip-audit -r requirements.txt -r requirements-dev.txt   # must report no known v
 Against a running stack:
 
 ```bash
-SMOKE_BASE_URL=http://localhost:8080 python scripts/smoke_test.py   # integration suite
+docker compose cp tests/fixtures app:/tmp/diffplane-test-fixtures   # test data
+docker compose exec -T -w /app app env SMOKE_BASE_URL=http://localhost:8080 \
+  SMOKE_FIXTURES=/tmp/diffplane-test-fixtures python scripts/smoke_test.py   # integration suite
 npx playwright test --project=chromium                              # browser tests
 ```
 

@@ -85,10 +85,13 @@ in which these values are replaced by `***`
 
    (case ignored) is masked too, unless the name ends in one of
    `_arn _arns _id _ids _name _names _type _types _version _versions _length _count
-   _enabled _ttl _path _paths _url _algorithm _expiration _expires _rotation _policy`.
+   _enabled _ttl _path _paths _url _algorithm _expiration _expires _rotation _policy _status _stages`.
    Those name or describe a secret without holding it: `master_user_secret_arn`,
    `kms_key_id` and `password_length` stay readable, `password`, `client_secret` and
-   `private_key_pem` do not.
+   `private_key_pem` do not. A field named like a secret that holds a nested block,
+   such as RDS's `master_user_secret` (the secret's ARN, KMS key and status), is not
+   masked whole: each field inside it is judged by the same rules. One holding a
+   value or a list of values is masked.
 3. **Provider private data:** each instance's `private` field, which is opaque and may
    hold secrets.
 4. **Unreadable sensitivity marks:** if an instance's `sensitive_attributes` cannot be
