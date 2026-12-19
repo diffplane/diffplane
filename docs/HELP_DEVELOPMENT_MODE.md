@@ -1,4 +1,4 @@
-# Help: Development mode
+# Development mode
 
 ![The development banner on every page, and the page explaining what development mode allows](https://diffplane.dev/assets/media/dev-mode.gif)
 

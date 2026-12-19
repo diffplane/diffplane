@@ -1,4 +1,4 @@
-# Help: Adding a Receptor execution node
+# Adding a Receptor execution node
 
 ![Registering a Receptor node and issuing its install bundle: only the certificate serial and fingerprint are kept, and the issue is audited](https://diffplane.dev/assets/media/receptor-node.gif)
 

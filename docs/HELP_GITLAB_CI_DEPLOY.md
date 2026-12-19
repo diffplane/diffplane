@@ -1,4 +1,4 @@
-# Help: Deploying from GitLab CI, per datacenter
+# Deploying from GitLab CI, per datacenter
 
 ![Reviewing GitLab CI deployments in Diffplane: the deployments per datacenter, their logs, and the refused requests in the audit log](https://diffplane.dev/assets/media/gitlab-ci-deploy.gif)
 

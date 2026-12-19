@@ -1,4 +1,4 @@
-# Help: Checking the audit log is intact
+# Checking the audit log is intact
 
 ![The Audit Log page: a record with its hashes, a checkpoint written, the chain verified, then a record edited in the database and the verification catching it](https://diffplane.dev/assets/media/ledger.gif)
 

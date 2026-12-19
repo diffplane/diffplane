@@ -405,7 +405,7 @@ the document an auditor asks for, and it is exported as PDF.
 * **Not sealed unsigned in production.** If the signer is unavailable, the record is
   sealed by the worker's sweep once it is back, marked `sealed_late`.
 
-See [Help: Deployment records for audits](HELP_DEPLOYMENT_LEDGER.md).
+See [Deployment records for audits](HELP_DEPLOYMENT_LEDGER.md).
 
 ## See also
 

@@ -1,4 +1,4 @@
-# Help: Approving a change
+# Approving a change
 
 ![A production change with no security scan needs three approvers; after a new commit the earlier approval is listed but no longer counted](https://diffplane.dev/assets/media/approvals.gif)
 

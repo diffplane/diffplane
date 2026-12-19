@@ -1,4 +1,4 @@
-# Help: Installing with Helm
+# Installing with Helm
 
 <!-- VIDEO helm-install: https://diffplane.dev/assets/media/helm-install.{webm,mp4,jpg}
      Terminal recording. Not recorded yet. Shot list: diffplane/website tools/record/VIDEO_PLAN.md -->

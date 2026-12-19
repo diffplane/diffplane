@@ -1,4 +1,4 @@
-# Help: Deploying an approved change
+# Deploying an approved change
 
 ![Deploying an approved OpenTofu change: the plan, a datacenter whose window is closed refused in the dialog, then the other datacenter deployed with its log](https://diffplane.dev/assets/media/deploy.gif)
 

@@ -1,4 +1,4 @@
-# Help: Rotating a secret
+# Rotating a secret
 
 ![Rotating a secret in AWS Secrets Manager: the value is generated and never shown, a chosen value is refused, a missing secret is not created, all of it audited](https://diffplane.dev/assets/media/secret-rotation.gif)
 

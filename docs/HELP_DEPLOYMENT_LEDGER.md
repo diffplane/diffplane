@@ -1,4 +1,4 @@
-# Help: Deployment records for audits
+# Deployment records for audits
 
 Every deployment that finishes gets one **deployment record**: a single signed document
 answering an auditor's question, "who changed production, on whose approval, and what

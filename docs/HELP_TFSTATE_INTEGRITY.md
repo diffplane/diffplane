@@ -1,4 +1,4 @@
-# Help: Keeping Terraform state tamper-proof
+# Keeping Terraform state tamper-proof
 
 ![network-production verifies; dns-production has a forged version appended in the database: it does not verify, Terraform's read is refused and audited, an admin rolls back and verification keeps reporting the forged row](images/gifs/tfstate-ledger.gif)
 

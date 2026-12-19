@@ -1,4 +1,4 @@
-# Help
+# Usage
 
 Short, task-oriented guides to Diffplane's governance and security features: what
 you see, what to do, and what each message means. For the full design and every
