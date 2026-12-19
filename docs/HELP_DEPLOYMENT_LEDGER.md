@@ -37,7 +37,7 @@ Below the details, **Ledger record #N** shows whether the record verifies, and o
 (its status, commit, environment or log). The record is the version that was sealed
 and signed; the difference is worth investigating.
 
-## Export a period for an audit (admins)
+## Export a period for an audit (admins and auditors)
 
 On the **Audit Log** page, the **Deployment ledger** card lists records by the date
 they were sealed. Choose a period (and optionally one environment):

@@ -180,7 +180,7 @@ function releaseDetailsHtml(change) {
             </div>
             <div style="font-size:0.85rem; margin-top:4px;"><strong>Head:</strong>
                 <code>${esc((p.head_sha || '').slice(0, 8))}</code> ${esc(p.head_title || '')}
-                <span style="color:var(--text-muted);">${p.head_committed_at ? new Date(p.head_committed_at).toLocaleString() : ''}</span>
+                <span style="color:var(--text-muted);">${p.head_committed_at ? utcDate(p.head_committed_at).toLocaleString() : ''}</span>
             </div>
             <div style="font-size:0.85rem; margin-top:4px;"><strong>Latest pipeline:</strong> ${pipelineBadge(p.latest_pipeline)}</div>
             <div style="font-size:0.85rem; margin-top:4px;"><strong>Open merge requests:</strong>
@@ -315,7 +315,9 @@ function targetLabel(env) {
 
 // The API's timestamps are UTC without a zone suffix; read them as UTC.
 function utcDate(value) {
-    return new Date(/Z$|[+-]\d\d:\d\d$/.test(value) ? value : value + 'Z');
+    if (value instanceof Date || typeof value === 'number') return new Date(value);
+    const text = String(value || '');
+    return new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(text) ? text : text + 'Z');
 }
 
 // Display changes in the list (the API orders them: unapproved first, newest-opened first)
@@ -736,8 +738,8 @@ function deploymentMeta(dep) {
     } else {
         parts.push(`<span><strong>Requested by:</strong> ${esc(dep.triggered_by)}</span>`);
     }
-    parts.push(`<span><strong>Queued:</strong> ${new Date(dep.triggered_at).toLocaleString()}</span>`);
-    if (dep.completed_at) parts.push(`<span><strong>Finished:</strong> ${new Date(dep.completed_at).toLocaleString()}</span>`);
+    parts.push(`<span><strong>Queued:</strong> ${utcDate(dep.triggered_at).toLocaleString()}</span>`);
+    if (dep.completed_at) parts.push(`<span><strong>Finished:</strong> ${utcDate(dep.completed_at).toLocaleString()}</span>`);
     if (dep.error_message) parts.push(`<span style="color:#dc2626;"><strong>Error:</strong> ${esc(dep.error_message)}</span>`);
     return parts.join('');
 }
@@ -877,7 +879,7 @@ async function loadDeploymentLedger() {
             <table style="width:100%;border-collapse:collapse;font-size:0.82rem;"><thead><tr style="text-align:left;border-bottom:1px solid var(--border);">
             <th>Finished</th><th>Deployment</th><th>Where</th><th>Change</th><th>Commit</th><th>Approved by</th><th>Result</th><th></th></tr></thead><tbody>
             ${data.records.map(r => `<tr style="border-bottom:1px solid var(--border);">
-                <td>${r.completed_at ? new Date(r.completed_at + 'Z').toLocaleString() : '—'}</td>
+                <td>${r.completed_at ? utcDate(r.completed_at).toLocaleString() : '—'}</td>
                 <td><a href="#" onclick="openDeploymentLogsModal('${escJs(r.deployment_id)}');return false;">${esc(r.deployment_id)}</a></td>
                 <td>${esc(targetLabel(r.environment))}</td><td>${esc(r.change_id)}</td>
                 <td><code>${esc((r.commit_sha || '').slice(0, 8))}</code></td>
@@ -1052,7 +1054,7 @@ async function loadAuditLog() {
                 <tbody>
                     ${records.map(r => `
                     <tr class="audit-row" style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="toggleAuditRecord(this)" title="Show details and hashes">
-                        <td style="padding:8px 12px;color:var(--text-muted);">${new Date(r.timestamp).toLocaleString()}</td>
+                        <td style="padding:8px 12px;color:var(--text-muted);">${utcDate(r.timestamp).toLocaleString()}</td>
                         <td style="padding:8px 12px;"><strong>${esc(r.actor)}</strong>${r.actor_role ? ` <span style="font-size:0.75rem;color:var(--text-muted);">(${esc(r.actor_role)})</span>` : ''}</td>
                         <td style="padding:8px 12px;font-family:monospace;">${esc(r.action)}</td>
                         <td style="padding:8px 12px;color:var(--text-muted);">${r.resource_type ? `${esc(r.resource_type)}:${esc(r.resource_id || '')}` : '—'}</td>
@@ -1305,7 +1307,7 @@ async function loadPlans() {
                         <td style="padding:8px 12px;color:#d97706;">~${esc(p.resources_changed)}</td>
                         <td style="padding:8px 12px;color:#dc2626;">-${esc(p.resources_destroyed)}</td>
                         <td style="padding:8px 12px;">${esc(p.ingested_by)}</td>
-                        <td style="padding:8px 12px;color:var(--text-muted);">${new Date(p.created_at).toLocaleString()}</td>
+                        <td style="padding:8px 12px;color:var(--text-muted);">${utcDate(p.created_at).toLocaleString()}</td>
                         <td style="padding:8px 12px;">${p.plan_type === 'ansible'
                             ? `<button class="btn-sm" onclick="showFactsPage('${escJs(p.change_id)}',null,'check')">Visualize</button>` : ''}</td>
                     </tr>`).join('')}
@@ -2518,7 +2520,7 @@ function displayTerraformExecutors(executors) {
                 <div class="node-name">${esc(executor.executor_name)}</div>
                 <div class="node-meta">
                     <span>${esc(executor.address)}</span>
-                    <span>Added: ${new Date(executor.created_at).toLocaleString()}</span>
+                    <span>Added: ${utcDate(executor.created_at).toLocaleString()}</span>
                 </div>
             </div>
             <div class="node-actions">
@@ -2560,7 +2562,7 @@ function displayTerraformExecutions(executions) {
                 <span>Command: ${esc(exec.command)}</span>
                 <span>Executor: ${esc(exec.executor_id)}</span>
                 ${exec.workspace ? `<span>Workspace: ${esc(exec.workspace)}</span>` : ''}
-                <span>${new Date(exec.created_at).toLocaleString()}</span>
+                <span>${utcDate(exec.created_at).toLocaleString()}</span>
             </div>
         </div>
     `).join('');
@@ -2780,6 +2782,17 @@ function setupRoleBasedUI(userRole) {
         if (navNotifications) navNotifications.style.display = 'flex';
         
         console.log('✅ Admin nav items should now be visible');
+    } else if (userRole === 'auditor') {
+        // Auditors read everything admins read and change nothing: the admin pages
+        // are shown, their buttons that change something are hidden (styles.css,
+        // body.role-auditor), and the notification settings are read-only.
+        ['nav-nodes', 'nav-terraform', 'nav-repositories', 'nav-notifications'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'flex';
+        });
+        document.body.classList.add('role-auditor');
+        document.querySelectorAll('#notifications-section input, #notifications-section select')
+            .forEach(el => { el.disabled = true; });
     } else if (userRole === 'editor') {
         const navIngest = document.getElementById('nav-ingest');
         console.log('🔧 Editor: navIngest found:', !!navIngest);
@@ -3653,7 +3666,7 @@ async function loadMRTracking() {
                             <td style="padding:8px;">${esc(mr.title)}</td>
                             <td style="padding:8px; font-family:monospace; font-size:0.8rem;">${esc(mr.source_branch)} → ${esc(mr.target_branch)}</td>
                             <td style="padding:8px;">${esc(mr.author || '')}</td>
-                            <td style="padding:8px; color:var(--text-muted);">${mr.updated_at_gitlab ? new Date(mr.updated_at_gitlab + 'Z').toLocaleString() : ''}</td>
+                            <td style="padding:8px; color:var(--text-muted);">${mr.updated_at_gitlab ? utcDate(mr.updated_at_gitlab).toLocaleString() : ''}</td>
                         </tr>`).join('')}
                 </tbody>
             </table>`}
@@ -5072,7 +5085,7 @@ async function loadCheckRuns(selectId) {
     const r = await fetch(`/api/plugins/ansible_facts/changes/${encodeURIComponent(factsModal.changeId)}/check-runs`);
     const runs = r.ok ? await r.json() : [];
     const sel = document.getElementById('facts-check');
-    sel.innerHTML = runs.map(c => `<option value="${esc(c.id)}">#${esc(c.id)} · ${esc(c.environment)} · ${esc(c.source)} · ${new Date(c.recorded_at).toLocaleString()}</option>`).join('');
+    sel.innerHTML = runs.map(c => `<option value="${esc(c.id)}">#${esc(c.id)} · ${esc(c.environment)} · ${esc(c.source)} · ${utcDate(c.recorded_at).toLocaleString()}</option>`).join('');
     if (selectId) sel.value = String(selectId);
 }
 

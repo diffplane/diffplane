@@ -61,12 +61,8 @@ class NotFound(Exception):
 
 def role_from_names(names) -> str:
     """Diffplane's role from Keycloak role names, as core.security.verify_keycloak_token."""
-    normalized = {str(r).lower() for r in names}
-    if "admin" in normalized:
-        return "admin"
-    if "editor" in normalized:
-        return "editor"
-    return "viewer"
+    from core.security import role_from_names as core_role_from_names
+    return core_role_from_names(names)
 
 
 def username_from_keycloak_user(user: Dict[str, Any], claim: str) -> Optional[str]:

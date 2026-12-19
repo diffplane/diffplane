@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, text
 
 from core import get_db, require_role
-from core.security import ROLE_LEVELS, get_current_user_from_cookie
+from core.security import ROLE_LEVELS, get_current_user_from_cookie, is_auditor, require_read
 from plugins.base import BasePlugin
 
 from . import db as state_db
@@ -704,7 +704,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.get("/workspaces/{name}/versions/{version_id}/state")
         async def version_state(name: str, version_id: int, db=Depends(get_state_db),
-                                user=Depends(require_role("admin"))):
+                                user=Depends(require_read("admin"))):
             """The whole version as stored, secrets included: admins only, audited."""
             v = db.get(StateVersion, version_id)
             if v is None or v.workspace != name:
@@ -734,8 +734,9 @@ class TerraformStateBackendPlugin(BasePlugin):
             redacted) for editors and admins only: providers do not mark every secret
             as sensitive."""
             need(db, name)
-            if attributes and ROLE_LEVELS.get(user.get("role"), 0) < ROLE_LEVELS["editor"]:
-                raise HTTPException(status_code=403, detail="Attributes are shown to editors and admins")
+            if attributes and ROLE_LEVELS.get(user.get("role"), 0) < ROLE_LEVELS["editor"] \
+                    and not is_auditor(user):
+                raise HTTPException(status_code=403, detail="Attributes are shown to editors, admins and auditors")
             query = db.query(ResourceInstance).filter(ResourceInstance.workspace == name)
             if type:
                 query = query.filter(ResourceInstance.type == type)
@@ -824,7 +825,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.get("/workspaces/{name}/verify")
         async def verify_workspace(name: str, db=Depends(get_state_db), main_db=Depends(get_db),
-                                   user=Depends(require_role("admin"))):
+                                   user=Depends(require_read("admin"))):
             """Walk the workspace's whole ledger: every version's content, chain and
             signature, its settings, and the version hashes in Diffplane's audit log.
             Changes nothing."""
@@ -836,7 +837,7 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         @router.get("/verify")
         async def verify_store(db=Depends(get_state_db), main_db=Depends(get_db),
-                               user=Depends(require_role("admin"))):
+                               user=Depends(require_read("admin"))):
             """The whole store: every workspace, transaction and token, and whether the
             database keeps history append-only. Changes nothing."""
             report = integrity.verify_all(db, main_db)
@@ -990,7 +991,7 @@ class TerraformStateBackendPlugin(BasePlugin):
         get_state_db = state_db.get_state_db
 
         @router.get("/tokens")
-        async def list_tokens(db=Depends(get_state_db), user=Depends(require_role("admin"))):
+        async def list_tokens(db=Depends(get_state_db), user=Depends(require_read("admin"))):
             return [{"id": t.id, "name": t.name, "workspaces": t.workspaces, "permission": t.permission,
                      "created_by": t.created_by, "created_at": t.created_at, "expires_at": t.expires_at,
                      "revoked_at": t.revoked_at, "last_used_at": t.last_used_at}

@@ -22,7 +22,7 @@ from audit_log import AuditAction, AuditLogger
 from core import signer
 from core.db import get_db
 from core.models import Deployment, DeploymentRecord
-from core.security import require_role
+from core.security import require_read, require_role
 from services import deployment_records as records
 from services import deployment_records_pdf
 
@@ -129,7 +129,7 @@ def list_records(start: Optional[str] = None, end: Optional[str] = None, environ
 
 @router.get("/api/deployment-records/verify")
 def verify_records(start: Optional[str] = None, end: Optional[str] = None, db: Session = Depends(get_db),
-                   user: Dict = Depends(require_role("admin"))):
+                   user: Dict = Depends(require_read("admin"))):
     return records.verify_all(db, _bound(start, "start"), _bound(end, "end", end=True))
 
 
@@ -151,7 +151,7 @@ def _checkpoints(db: Session, start, end) -> list:
 
 @router.get("/api/deployment-records/export.pdf")
 def export_period(start: Optional[str] = None, end: Optional[str] = None, environment: Optional[str] = None,
-                  db: Session = Depends(get_db), user: Dict = Depends(require_role("admin")),
+                  db: Session = Depends(get_db), user: Dict = Depends(require_read("admin")),
                   audit: AuditLogger = Depends(get_audit_logger)):
     """Every record sealed in the period, with the ledger's verification and the
     signed audit checkpoints of the period: the document for an audit."""

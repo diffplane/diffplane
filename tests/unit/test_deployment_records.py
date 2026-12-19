@@ -399,9 +399,12 @@ def test_api_serves_record_body_and_pdf(db, approved, client):
     assert listing["total"] == 1 and listing["records"][0]["approvers"] == ["bob", "carol"]
 
 
-def test_api_period_export_is_for_admins(db, approved, client):
+def test_api_period_export_is_for_admins_and_auditors(db, approved, client):
     _three(db, approved)
-    assert client.http.get("/api/deployment-records/export.pdf").status_code == 403
+    assert client.http.get("/api/deployment-records/export.pdf").status_code == 403   # a viewer
+    client.role["value"] = "auditor"                     # auditors read and export like admins
+    assert client.http.get("/api/deployment-records/export.pdf").status_code == 200
+    assert client.http.get("/api/deployment-records/verify").json()["valid"]
     client.role["value"] = "admin"
     r = client.http.get("/api/deployment-records/export.pdf", params={"environment": "production"})
     assert r.status_code == 200 and r.content.startswith(b"%PDF")

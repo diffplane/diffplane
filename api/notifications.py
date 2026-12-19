@@ -1,4 +1,4 @@
-"""Notification channel configuration (admin only)."""
+"""Notification channel configuration (admins; auditors may read it, credentials masked)."""
 
 import json
 import logging
@@ -10,18 +10,30 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.deps import get_audit_logger
 from api.schemas import NotificationsConfigModel
 from audit_log import AuditAction, AuditLogger
-from core.security import require_role
+from core.security import is_auditor, require_read, require_role
 from services.notifications import init_notification_manager
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["notifications"])
 
 
+# Credentials in the settings: an auditor sees whether each is set, not its value.
+SECRET_FIELDS = ("slack_webhook_url", "teams_webhook_url", "smtp_password")
+MASK = "********"
+
+
 @router.get("/api/notifications/config", response_model=NotificationsConfigModel)
 async def get_notifications_config(
-    user: Dict = Depends(require_role("admin"))
+    user: Dict = Depends(require_read("admin"))
 ):
-    """Get the current system notification settings (Admin only)"""
+    """The current notification settings (admins; auditors without the credentials)."""
+    config = _current_config()
+    if is_auditor(user):
+        config = config.model_copy(update={f: MASK for f in SECRET_FIELDS if getattr(config, f)})
+    return config
+
+
+def _current_config() -> NotificationsConfigModel:
     config_path = os.getenv("NOTIFICATIONS_CONFIG_PATH", "notifications_config.json")
     if os.path.exists(config_path):
         try:

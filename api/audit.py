@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from audit_log import AuditLogger
 from core.db import get_db
-from core.security import require_role
+from core.security import require_read, require_role
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["audit"])
@@ -65,7 +65,7 @@ async def get_audit_log(
 @router.get("/api/audit-log/verify")
 async def verify_audit_log(
     db: Session = Depends(get_db),
-    user: Dict = Depends(require_role("admin"))
+    user: Dict = Depends(require_read("admin"))
 ):
     """Verify the audit log: the whole hash chain, and every signed checkpoint.
 

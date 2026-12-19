@@ -539,6 +539,22 @@ def test_resources_hide_attributes_from_viewers(env):
     assert env.client.get(f"{tfb.PREFIX}/workspaces/production/versions/1/state").status_code == 403
 
 
+def test_auditors_read_like_admins_and_change_nothing(env):
+    secret = res("null_resource", "db", {"id": "x", "password": "hunter2"})
+    seed(env, st=state(1, secret))
+    env.user["role"] = "auditor"
+    get = lambda path, **kw: env.client.get(f"{tfb.PREFIX}{path}", **kw)  # noqa: E731
+    assert get("/workspaces/production/resources", params={"attributes": True}).status_code == 200
+    assert get("/workspaces/production/versions/1/state").status_code == 200   # audited download
+    assert get("/workspaces/production/verify").status_code == 200
+    assert get("/verify").status_code == 200
+    assert get("/tokens").status_code == 200
+    assert env.client.post(f"{tfb.PREFIX}/tokens", json={"name": "x", "workspaces": ["*"]}).status_code == 403
+    assert env.client.patch(f"{tfb.PREFIX}/workspaces/production", json={"protected": []}).status_code == 403
+    assert env.client.post(f"{tfb.PREFIX}/transactions",
+                           json={"workspace": "production", "scope": ["*"]}).status_code == 403
+
+
 def test_graph(env):
     app = res("null_resource", "web", {"id": "a"}, module="module.app", deps=["module.net.null_resource.vpc"])
     seed(env, st=state(1, NET, app))

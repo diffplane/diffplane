@@ -149,7 +149,7 @@ fi
 
 echo ""
 echo "==> Creating realm roles..."
-for role in admin editor viewer; do
+for role in admin editor auditor viewer; do
     ROLE_JSON='{"name": "'${role}'", "description": "Diffplane '${role}' role"}'
     ROLE_RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles" \
       -H "Authorization: Bearer ${ACCESS_TOKEN}" \

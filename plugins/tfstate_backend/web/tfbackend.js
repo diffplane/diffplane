@@ -30,6 +30,8 @@ async function tfbApi(path, opts = {}) {
 
 const tfbIsAdmin = () => typeof currentUserRole !== 'undefined' && currentUserRole === 'admin';
 const tfbIsEditor = () => typeof currentUserRole !== 'undefined' && ['admin', 'editor'].includes(currentUserRole);
+// Auditors read everything an admin reads (verification, downloads, tokens) and change nothing.
+const tfbCanReadAll = () => tfbIsAdmin() || (typeof currentUserRole !== 'undefined' && currentUserRole === 'auditor');
 const tfbWhen = t => t ? new Date(t.endsWith('Z') ? t : t + 'Z').toLocaleString() : '';
 const tfbPill = (text, cls) => `<span class="tfb-pill ${esc(cls || text)}">${esc(text)}</span>`;
 const tfbErr = e => `<div class="tfb-error">${esc(e.message || e)}</div>`;
@@ -146,7 +148,7 @@ function tfbOverview(w) {
             <span>Updated</span><span>${tfbWhen(w.updated_at)}</span>
             ${w.description ? `<span>Description</span><span>${esc(w.description)}</span>` : ''}
         </div>
-        ${tfbIsAdmin() ? `<h3>Integrity</h3>
+        ${tfbCanReadAll() ? `<h3>Integrity</h3>
         <p class="tfb-help">Every version is chained to the previous one and signed with Diffplane's governance key,
             and so are the rules below. Terraform is only ever given a version that verifies.
             Verifying walks the whole history and compares it with Diffplane's audit log.</p>
@@ -210,7 +212,7 @@ async function tfbVersions(name) {
                 <td>${sum(v.summary || {})}</td><td>${esc(v.created_by || '')}</td><td>${tfbWhen(v.created_at)}</td>
                 <td>${tfbLedgerCell(v)}</td>
                 <td>${tfbIsAdmin() && i > 0 ? `<button class="btn-secondary-small" onclick="tfbRollback('${escJs(name)}',${v.id},${v.serial})">Make live</button>` : ''}
-                    ${tfbIsAdmin() ? `<a class="btn-secondary-small" href="${TFB}/workspaces/${encodeURIComponent(name)}/versions/${v.id}/state">Download</a>` : ''}</td>
+                    ${tfbCanReadAll() ? `<a class="btn-secondary-small" href="${TFB}/workspaces/${encodeURIComponent(name)}/versions/${v.id}/state">Download</a>` : ''}</td>
             </tr>`).join('')}</tbody></table></div><div id="tfb-version-detail"></div>`;
     } catch (e) { el.innerHTML = tfbErr(e); }
 }
@@ -285,7 +287,7 @@ async function tfbResource(name, address) {
     try {
         const [hist, rows] = await Promise.all([
             tfbApi(`/workspaces/${encodeURIComponent(name)}/history?address=${encodeURIComponent(address)}`),
-            tfbIsEditor() ? tfbApi(`/workspaces/${encodeURIComponent(name)}/resources?attributes=true&mode=&q=${encodeURIComponent(address)}`) : Promise.resolve([]),
+            (tfbIsEditor() || tfbCanReadAll()) ? tfbApi(`/workspaces/${encodeURIComponent(name)}/resources?attributes=true&mode=&q=${encodeURIComponent(address)}`) : Promise.resolve([]),
         ]);
         const row = rows.find(r => r.address === address);
         el.innerHTML = `<h3 class="tfb-mono">${esc(address)}</h3>
@@ -425,13 +427,13 @@ async function tfbCloseTx(id, action) {
 
 async function tfbLoadTokens() {
     const el = document.getElementById('tfb-tok-list');
-    if (!tfbIsAdmin()) { el.innerHTML = '<p class="tfb-meta">Tokens are managed by admins.</p>'; return; }
+    if (!tfbCanReadAll()) { el.innerHTML = '<p class="tfb-meta">Tokens are managed by admins.</p>'; return; }
     try {
         const toks = await tfbApi('/tokens');
         el.innerHTML = `<table class="tfb-table"><thead><tr><th>Username</th><th>Name</th><th>Workspaces</th><th>Permission</th><th>Last used</th><th></th></tr></thead><tbody>
             ${toks.map(t => `<tr><td class="tfb-mono">${esc(t.id)}</td><td>${esc(t.name)}</td><td class="tfb-mono">${esc((t.workspaces || []).join(', '))}</td>
                 <td>${tfbPill(t.permission, t.permission === 'write' ? 'update' : '')}</td><td>${tfbWhen(t.last_used_at) || '—'}</td>
-                <td>${t.revoked_at ? tfbPill('revoked', 'delete') : `<button class="btn-secondary-small" onclick="tfbRevoke('${escJs(t.id)}')">Revoke</button>`}</td></tr>`).join('')}
+                <td>${t.revoked_at ? tfbPill('revoked', 'delete') : tfbIsAdmin() ? `<button class="btn-secondary-small" onclick="tfbRevoke('${escJs(t.id)}')">Revoke</button>` : ''}</td></tr>`).join('')}
             </tbody></table>`;
     } catch (e) { el.innerHTML = tfbErr(e); }
 }

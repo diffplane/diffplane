@@ -15,7 +15,7 @@ Diffplane uses for approvals and its audit log:
 Editing, forging, deleting or replaying a version in the database does not get it
 used. Terraform is refused, and the attempt is recorded.
 
-## What you see (admins)
+## What you see (admins and auditors)
 
 Open **State Backend** (Infrastructure) and select a workspace.
 
