@@ -14,11 +14,15 @@ Diffplane's audit log system tracks:
 
 ## Features
 
-- ✅ **Immutable audit trail**: Records cannot be modified after creation
+- ✅ **Append-only, tamper-evident trail**: the application cannot change or delete records,
+  and the keyed hash chain with signed checkpoints reveals any change made directly in the
+  database (see [Best practices](#best-practices))
 - ✅ **Comprehensive logging**: Every significant action is logged
 - ✅ **Rich context**: Actor, resource, timestamp, IP, user agent
 - ✅ **Fast queries**: Indexed for performance
-- ✅ **Compliance ready**: Meets common audit requirements
+- ✅ **Audit evidence**: supplies the audit-trail records that SOC 2, PCI DSS and DORA
+  assessments ask for. It is not a certification by itself: see the
+  [Compliance overview](COMPLIANCE_FRAMEWORKS.md)
 
 ## In the web interface
 

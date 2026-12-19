@@ -189,7 +189,9 @@ deny[msg] {
 ```
 
 ### Example B: PCI-DSS Cardholder Data Zone Guard (`pci_compliance.rego`)
-This policy enforces PCI-DSS Requirement 6.4.3:
+This policy supports PCI DSS v4.0 Requirement 6.5.1 (changes to system components in
+production follow documented change control). It is one control towards that requirement,
+not the whole of it:
 1. **Destroy Protection**: No resource deletion is allowed in Cardholder Data Environments (`cde`) without explicit emergency override flags.
 2. **Secrets Rotation Check**: Verifies that security scanner checks were performed.
 
