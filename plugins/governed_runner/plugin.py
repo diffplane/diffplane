@@ -22,6 +22,8 @@ holds AWS credentials, and nothing but Diffplane can start a runner.
     POST /api/plugins/governed_runner/jobs/{id}/finish
 
 Settings:
+    GOVERNED_RUNNER_ENVIRONMENTS      the AWS environments (account, region, launcher role) runners may
+                                      start in, from the Helm chart's governedRunner.environments
     GOVERNED_RUNNER_URL               how runner containers reach Diffplane (required for ecs/eks)
     GOVERNED_RUNNER_SOURCE_IDENTITY   default true: sts:SourceIdentity = who asked for the deployment
     DEPLOY_REQUIRE_GOVERNED_RUNNER    default false: refuse deploy settings without a runner_id
@@ -54,7 +56,7 @@ from core.security import require_role
 from core.settings import settings as app_settings
 from plugins.base import BasePlugin
 
-from . import aws, definitions, jobs
+from . import aws, definitions, environments, jobs
 from .models import RunnerDecision, RunnerLaunch, RunnerProposal
 
 logger = logging.getLogger(__name__)
@@ -129,6 +131,11 @@ class GovernedRunnerPlugin(BasePlugin):
         problems = []
         if not boto:
             problems.append("boto3 is not installed")
+        try:
+            envs = environments.load()
+        except environments.AwsEnvironmentError as e:
+            envs = {}
+            problems.append(str(e))
         return {
             "status": "unhealthy" if problems else "healthy",
             "name": self.name,
@@ -136,12 +143,19 @@ class GovernedRunnerPlugin(BasePlugin):
             "runner_url_note": None if runner_url() else
             "GOVERNED_RUNNER_URL is not set: ECS and EKS runners cannot be started (Receptor runners can)",
             "runner_required": runner_required(),
+            "environments": sorted(envs),
             **({"error": "; ".join(problems)} if problems else {}),
         }
 
     def get_config(self) -> Dict[str, Any]:
+        try:
+            envs, env_error = environments.public(environments.load()), None
+        except environments.AwsEnvironmentError as e:
+            envs, env_error = [], str(e)
         return {"runner_url": runner_url() or None, "runner_required": runner_required(),
-                "source_identity": source_identity_enabled()}
+                "source_identity": source_identity_enabled(), "environments": envs,
+                "environments_error": env_error}
+
 
     # --- definitions in force -----------------------------------------------------
 
@@ -177,7 +191,7 @@ class GovernedRunnerPlugin(BasePlugin):
         if p.kind == "receptor":
             info.update({"node_id": defn.node_id, "datacenter": defn.datacenter})
         else:
-            info.update({"account_id": defn.account_id, "region": defn.region, "role_arn": defn.role_arn,
+            info.update({"environment": defn.environment, "account_id": defn.account_id, "region": defn.region, "role_arn": defn.role_arn,
                          "cluster": defn.cluster, "image": defn.pinned_image()})
         return info
 
@@ -229,6 +243,11 @@ class GovernedRunnerPlugin(BasePlugin):
         runners = []
         for runner_id in sorted({p.runner_id for p in proposals}):
             p, d, err = definitions.effective(proposals, decisions, runner_id, self._verify, signer.required())
+            if not err and p is not None and not p.retire and p.kind in ("ecs", "eks"):
+                try:
+                    environments.check(definitions.load(p.kind, p.definition))
+                except environments.AwsEnvironmentError as e:
+                    err = str(e)
             runners.append({"runner_id": runner_id, "error": err, "retired": bool(p and p.retire),
                             "in_force": self._proposal_view(p, d) if p else None})
         launches = db.query(RunnerLaunch).order_by(RunnerLaunch.created_at.desc()).limit(50).all()
@@ -249,12 +268,17 @@ class GovernedRunnerPlugin(BasePlugin):
                 p, _, _ = self.in_force(db, runner_id)
                 kind, text = p.kind, p.definition
             else:
-                model = definitions.validate(body.kind, body.definition)
+                definition = dict(body.definition or {})
+                if body.kind in ("ecs", "eks"):
+                    # Account, region, role and external id come from the Helm chart, never the form.
+                    env = environments.get(definition.get("environment"))
+                    definition.update(env.fields())
+                model = definitions.validate(body.kind, definition)
                 kind, text = body.kind, definitions.canonical(model)
                 existing = db.query(RunnerProposal).filter(RunnerProposal.runner_id == runner_id).first()
                 if existing and existing.kind != kind:
                     raise definitions.DefinitionError(f"runner {runner_id} is a {existing.kind} runner")
-        except (definitions.DefinitionError, RunnerError) as e:
+        except (definitions.DefinitionError, environments.AwsEnvironmentError, RunnerError) as e:
             audit.log_denial(actor=user["username"], action=AuditAction.RUNNER_PROPOSE, reason=str(e),
                              actor_role=user.get("role"), resource_type="runner", resource_id=body.runner_id)
             raise HTTPException(status_code=422, detail=str(e))
@@ -302,22 +326,16 @@ class GovernedRunnerPlugin(BasePlugin):
 
     @staticmethod
     def _account(kind: str, d: Dict[str, Any]) -> SimpleNamespace:
-        """The fields an access test or an ECR lookup needs, checked."""
+        """The fields an access test or an ECR lookup needs: the role always from
+        the Helm chart's environment, whatever the form says."""
         if kind not in ("ecs", "eks"):
             raise definitions.DefinitionError("only ecs and eks runners use AWS")
-        account, region = str(d.get("account_id") or ""), str(d.get("region") or "")
-        if not definitions.ACCOUNT_ID.fullmatch(account):
-            raise definitions.DefinitionError("account_id: 12 digits")
-        if not definitions.REGION.fullmatch(region):
-            raise definitions.DefinitionError("region: an AWS region")
-        role = (d.get("role_arn") or "").strip() or None
-        if role:
-            m = definitions.ROLE_ARN.fullmatch(role)
-            if not m or m.group(1) != account:
-                raise definitions.DefinitionError(f"role_arn: a role in account {account}")
+        try:
+            env = environments.get(d.get("environment"))
+        except environments.AwsEnvironmentError as e:
+            raise definitions.DefinitionError(str(e))
         return SimpleNamespace(
-            kind=kind, account_id=account, region=region, role_arn=role,
-            external_id=(d.get("external_id") or "").strip() or None,
+            kind=kind, environment=env.name, **env.fields(),
             cluster=str(d.get("cluster") or ""),
             task_definition_family=str(d.get("task_definition_family") or "gitlab-runner"),
             namespace=str(d.get("namespace") or "diffplane-runners"))
@@ -373,6 +391,14 @@ class GovernedRunnerPlugin(BasePlugin):
         p, d, defn = self.in_force(db, s["runner_id"])
         if p.kind not in ("ecs", "eks"):
             raise RunnerError(f"Runner {p.runner_id} is a {p.kind} runner; OpenTofu runs on an ecs or eks runner")
+        try:
+            environments.check(defn, deployment.environment)
+        except environments.AwsEnvironmentError as e:
+            AuditLogger(db).log_denial(actor=deployment.triggered_by or "diffplane", action=AuditAction.RUNNER_LAUNCH,
+                                       reason=str(e), resource_type="deployment",
+                                       resource_id=deployment.deployment_id,
+                                       details={"runner_id": p.runner_id, "version": p.id})
+            raise RunnerError(f"Runner {p.runner_id} cannot be used: {e}")
         if not runner_url():
             raise RunnerError("GOVERNED_RUNNER_URL is not set: runner containers would have no way to reach Diffplane")
         audit = AuditLogger(db)
@@ -408,6 +434,10 @@ class GovernedRunnerPlugin(BasePlugin):
             db.commit()
 
         def connect():
+            try:
+                environments.check(defn)  # the chart may have changed while the job runs
+            except environments.AwsEnvironmentError as e:
+                raise aws.LaunchError(str(e))
             return aws.assume(defn, deployment_id=deployment.deployment_id,
                               requested_by=deployment.triggered_by, source_identity=source_identity_enabled())
 
@@ -452,8 +482,13 @@ class GovernedRunnerPlugin(BasePlugin):
             await asyncio.sleep(app_settings.deployment_poll_interval_seconds)
             await heartbeat()
             if time.monotonic() - assumed_at > REASSUME_SECONDS:
-                session, _ = await asyncio.to_thread(connect)
-                assumed_at = time.monotonic()
+                try:
+                    session, _ = await asyncio.to_thread(connect)
+                    assumed_at = time.monotonic()
+                except aws.LaunchError as e:
+                    # The session in hand stays valid for its hour; the next poll tries again.
+                    logger.warning("Re-assuming the launcher role for job %s: %s", row.id, e)
+                    self._event(row, "reassume-failed", error=str(e)[:500])
             try:
                 if p.kind == "ecs":
                     status = await asyncio.to_thread(aws.ecs_status, session.client("ecs"), defn, row.external_id)

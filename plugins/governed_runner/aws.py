@@ -64,7 +64,7 @@ def assume(defn, *, deployment_id: str, requested_by: Optional[str] = None,
     boto3 = _boto3()
     hub = boto3.Session(region_name=defn.region)
     name = session_name(deployment_id)
-    info: Dict[str, Any] = {"account_id": defn.account_id, "region": defn.region, "role_arn": defn.role_arn,
+    info: Dict[str, Any] = {"environment": getattr(defn, "environment", None), "account_id": defn.account_id, "region": defn.region, "role_arn": defn.role_arn,
                             "session_name": name}
     try:
         if defn.role_arn:

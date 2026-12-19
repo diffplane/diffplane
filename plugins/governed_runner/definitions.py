@@ -1,9 +1,10 @@
 """Runner definitions and the four-eyes rule over them. Everything here is pure.
 
 A runner is where a deployment executes. Its definition says exactly that: the AWS
-account and role Diffplane assumes to start it, the cluster, the container image
-pinned to a digest, the plain environment variables, the network. For Ansible it is
-the Receptor node.
+environment from the Helm chart's list (environments.py) with the account and role
+Diffplane assumes to start it, the cluster, the container image pinned to a
+digest, the plain environment variables, the network. For Ansible it is the
+Receptor node.
 
 A runner is governance: whoever changes the image or the role changes what every
 deployment through it can do. So it changes four-eyes, like a change does:
@@ -73,6 +74,9 @@ def _env(v: Dict[str, str]) -> Dict[str, str]:
 
 
 class _Aws(BaseModel):
+    # The Helm chart's environment (environments.py). account_id, region, role_arn
+    # and external_id are copied from it when the version is proposed.
+    environment: str = Field(description="AWS environment from the Helm chart, e.g. prod")
     account_id: str = Field(description="AWS account the runner starts in")
     region: str
     # Empty: Diffplane's own role (from the Helm chart's service account) is used
@@ -86,6 +90,13 @@ class _Aws(BaseModel):
     command: Optional[List[str]] = Field(None, description="Empty: Diffplane's bootstrap (needs sh, curl, tar)")
     tofu_binary: str = "tofu"
     timeout_minutes: int = Field(60, ge=1, le=24 * 60)
+
+    @field_validator("environment")
+    @classmethod
+    def _environment(cls, v):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", v or ""):
+            raise ValueError("an environment from the Helm chart's list, e.g. prod")
+        return v
 
     @field_validator("account_id")
     @classmethod

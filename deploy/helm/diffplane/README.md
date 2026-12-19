@@ -174,7 +174,7 @@ The controller is a single replica on purpose (Receptor keeps work-unit state in
 datadir, a PVC), with `Recreate` so two controllers never share a node ID. See
 [RECEPTOR_INTEGRATION.md](../../../docs/RECEPTOR_INTEGRATION.md#securing-the-mesh).
 
-## Governed runners: Diffplane's AWS role
+## Governed runners: Diffplane's AWS role and environments
 
 Governed runners ([docs/GOVERNED_RUNNERS.md](../../../docs/GOVERNED_RUNNERS.md)) start
 OpenTofu containers on ECS or EKS in your AWS accounts. Diffplane holds no AWS keys for
@@ -189,8 +189,40 @@ serviceAccount:
 or with an EKS Pod Identity association (leave the annotation out). The web pods and
 the standalone workers share the service account. That role's only permission is
 `sts:AssumeRole` on the launcher role of each runner account; the policies are in
-`docs/iam/` and explained in the guide. Then set where runners reach Diffplane, over a
-private network:
+`docs/iam/` and explained in the guide.
+
+List the AWS environments runners may start in: one entry per account (prod, stg,
+dev...), with the launcher role Diffplane assumes there. Diffplane assumes no other
+role, whatever an admin enters in the UI; admins pick an environment by name.
+
+```yaml
+governedRunner:
+  environments:
+    - name: prod
+      accountId: "222222222222"        # quoted
+      region: eu-central-1
+      roleArn: arn:aws:iam::222222222222:role/diffplane-launcher
+      externalId: diffplane-prod
+      deployEnvironments: [production]  # only production deployments run here; empty: any
+      description: Production
+    - name: stg
+      accountId: "333333333333"
+      region: eu-central-1
+      roleArn: arn:aws:iam::333333333333:role/diffplane-launcher
+      externalId: diffplane-stg
+      deployEnvironments: [staging]
+    - name: dev
+      accountId: "444444444444"
+      region: eu-central-1
+      roleArn: arn:aws:iam::444444444444:role/diffplane-launcher
+      externalId: diffplane-dev
+      deployEnvironments: [development]
+```
+
+Keep these `roleArn`s and the `Resource` list of the service account role's policy the
+same. Changing an entry (or removing it) stops the runners in that environment until
+a second admin approves a new version, so an account can be added or cut off from the
+values file alone. Then set where runners reach Diffplane, over a private network:
 
 ```yaml
 config:
@@ -213,6 +245,7 @@ The chart fails to render, rather than deploying something that misbehaves:
 | No `existingSecret` and no `secrets` | the application cannot start without `SESSION_SECRET` and `DATABASE_URL` |
 | `config.REQUIRE_GOVERNANCE_SIGNATURES: "false"` in production | production never accepts anything unsigned |
 | `receptor.enabled` without `receptor.secrets.client`/`controller`, without any execution node, with an unknown `secrets.provider`, or `aws` without a region | the controller would run without its certificates or reach nothing |
+| `governedRunner.environments` with a repeated `name`, an `accountId` that is not 12 digits in quotes, a bad `region`, or a `roleArn` in another account; or `config.GOVERNED_RUNNER_ENVIRONMENTS` set directly | Diffplane would refuse the list at startup, and a role in another account than declared is a mistake to stop at install time |
 | `config.POLICY_IMPORT_ENABLED: "true"` | one admin could rewrite approval and deployment-window policies through the API, effective at once; manage `policies/` in version control |
 
 ---

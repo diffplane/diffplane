@@ -17,7 +17,7 @@ The approach in one paragraph: GitLab holds no AWS credentials and cannot start 
 runner. A pipeline *asks* Diffplane to deploy (docs/HELP_GITLAB_CI_DEPLOY.md).
 Diffplane checks the approvals of that exact commit, the deploy permission and the
 deployment window. It then assumes a narrowly scoped **launcher role** in the target
-account and starts the approved image, pinned by digest. It hands the container the
+account (one of the prod, stg, dev... environments the Helm chart lists) and starts the approved image, pinned by digest. It hands the container the
 code and the state credentials over a private channel that stays open for that job
 only, and records what ran, where and how it ended in the signed deployment ledger.
 Two people approve the code and two admins approve the runner. Nothing deploys
@@ -27,6 +27,7 @@ outside that path.
 
 - [How a deployment runs](#how-a-deployment-runs)
 - [Setting it up](#setting-it-up)
+- [AWS environments: prod, stg, dev in the Helm chart](#aws-environments-prod-stg-dev-in-the-helm-chart)
 - [IAM: the policies, account by account](#iam-the-policies-account-by-account)
 - [EKS instead of ECS](#eks-instead-of-ecs)
 - [Ansible through Receptor](#ansible-through-receptor)
@@ -111,12 +112,28 @@ that takes it over attaches to the running task instead of starting a second one
    `GOVERNED_RUNNER_URL` over Direct Connect, VPN, VPC peering or Transit Gateway,
    never over the internet. They also need the AWS APIs OpenTofu calls (VPC
    endpoints or a NAT gateway), and ECR to pull the image.
-6. **Helm values:**
+6. **Helm values:** the service account's role, one entry per AWS environment
+   (see [below](#aws-environments-prod-stg-dev-in-the-helm-chart)), and the private
+   address:
 
    ```yaml
    serviceAccount:
      annotations:
        eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/diffplane   # IRSA; or a Pod Identity association
+   governedRunner:
+     environments:
+       - name: prod
+         accountId: "222222222222"
+         region: eu-central-1
+         roleArn: arn:aws:iam::222222222222:role/diffplane-launcher
+         externalId: diffplane-prod
+         deployEnvironments: [production]
+       - name: stg
+         accountId: "333333333333"
+         region: eu-central-1
+         roleArn: arn:aws:iam::333333333333:role/diffplane-launcher
+         externalId: diffplane-stg
+         deployEnvironments: [staging]
    config:
      GOVERNED_RUNNER_URL: https://diffplane.internal.example.com
      DEPLOY_REQUIRE_GOVERNED_RUNNER: "true"     # recommended: nothing deploys outside a runner
@@ -129,17 +146,90 @@ that takes it over attaches to the running task instead of starting a second one
 7. **Define a runner in the UI** (Infrastructure → Runners), have a second admin
    approve it, and set `runner_id` in the repository's deploy settings.
 
+## AWS environments: prod, stg, dev in the Helm chart
+
+Diffplane has **one** AWS identity, the role of its service account, and can reach
+**many** accounts through it: one launcher role per account. The list of those
+accounts is part of the Helm release, `governedRunner.environments`:
+
+```yaml
+governedRunner:
+  environments:
+    - name: prod                      # what admins pick in the UI
+      accountId: "222222222222"       # quoted: YAML would read 12 digits as a number
+      region: eu-central-1
+      roleArn: arn:aws:iam::222222222222:role/diffplane-launcher
+      externalId: diffplane-prod      # the sts:ExternalId in that role's trust policy
+      deployEnvironments: [production]
+      description: Production
+    - name: stg
+      accountId: "333333333333"
+      region: eu-central-1
+      roleArn: arn:aws:iam::333333333333:role/diffplane-launcher
+      externalId: diffplane-stg
+      deployEnvironments: [staging]
+    - name: dev
+      accountId: "444444444444"
+      region: eu-central-1
+      roleArn: arn:aws:iam::444444444444:role/diffplane-launcher
+      externalId: diffplane-dev
+      deployEnvironments: [development]
+```
+
+The chart renders the list into `GOVERNED_RUNNER_ENVIRONMENTS` (a JSON list with the
+same fields in snake_case, which is also how to set it without Helm). `helm install`
+refuses a list with a repeated name, an account id that is not 12 digits in quotes,
+a region that is not one, or a role in a different account than `accountId`.
+
+What the list decides:
+
+* **Which roles Diffplane may ever assume.** An admin defining a runner picks an
+  environment; they cannot type an account or a role. When the runner version is
+  proposed, Diffplane copies the environment's account, region, role and external id
+  into the definition, so the approving admin sees, and the governance key signs,
+  the exact role that will be assumed. Test access and Check image also use the
+  chart's role, whatever the request says.
+* **Changes to an environment stop its runners.** Before every launch (and every
+  hourly re-assume during a long run) the approved definition is compared with the
+  chart again. If the environment was removed, or its role, account, region or
+  external id changed, nothing starts. The Runners page shows the runner as unusable
+  with the reason, and the refusal is in the audit log (`runner.launch`, denied).
+  A new version, approved by a second admin, picks up the new values.
+* **Which deployments may run there.** `deployEnvironments` lists the Diffplane
+  environments (as on the change: `production`, `staging`...) whose deployments may
+  run in that AWS environment. A staging deployment whose deploy settings name a
+  prod runner is refused before anything starts. Empty: any.
+
+An account with runners in two regions is two entries sharing the same role, for
+example `prod-eu` and `prod-us`. An entry without `roleArn` uses Diffplane's own role
+directly; that works only for runners in Diffplane's own account.
+
+**Two independent controls guard every account.** Diffplane's IAM policy lists the
+launcher roles it may assume, which the cloud team owns. The chart's environment
+list says which of those roles Diffplane will use, which goes through the review of
+the Helm release (GitOps, a merge request). A role has to be in both, and the launcher
+role's trust policy has to admit Diffplane with the right external id. Keep the IAM
+policy's `Resource` list and the chart's `roleArn` values the same; `helm install`
+prints nothing about IAM, but the Runners page's Test access shows at once if a role
+cannot be assumed.
+
+To add an account: create the launcher role there (below), add its ARN to Diffplane's
+role policy, add the entry to `governedRunner.environments`, upgrade the release,
+then define and approve a runner in it.
+
 ## IAM: the policies, account by account
 
 IAM does not let a role in one account start ECS tasks in another: ECS has no
 resource policies that would allow it. So there is **one launcher role per runner
 account**, with the same policy. **Diffplane's role**, in the account Diffplane runs
-in, lists every launcher it may assume. Adding an account means adding one launcher
-role there and one ARN to Diffplane's policy.
+in, lists every launcher it may assume, and the Helm chart lists the same roles as
+[environments](#aws-environments-prod-stg-dev-in-the-helm-chart). Adding an account
+means one launcher role there, one ARN in Diffplane's policy and one entry in the
+chart.
 
-In the examples, `111111111111` is Diffplane's account, and `222222222222` and
-`333333333333` run runners. The same files are in `docs/iam/` in the repository,
-ready to copy.
+In the examples, `111111111111` is Diffplane's account, and `222222222222` (prod),
+`333333333333` (stg) and `444444444444` (dev) run runners. The same files are in
+`docs/iam/` in the repository, ready to copy.
 
 ### Diffplane's role (account 111111111111)
 
@@ -156,7 +246,8 @@ Permissions (`docs/iam/diffplane-role-policy.json`):
       "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
       "Resource": [
         "arn:aws:iam::222222222222:role/diffplane-launcher",
-        "arn:aws:iam::333333333333:role/diffplane-launcher"
+        "arn:aws:iam::333333333333:role/diffplane-launcher",
+        "arn:aws:iam::444444444444:role/diffplane-launcher"
       ]
     }
   ]
@@ -187,14 +278,15 @@ With EKS Pod Identity, its trust policy admits only Diffplane's service account
 }
 ```
 
-If the runners run in Diffplane's own account, a runner can leave its launcher role
+If the runners run in Diffplane's own account, an environment can leave `roleArn`
 empty and use this role directly. Diffplane's role then needs the launcher
 permissions below itself. Separate roles are clearer to audit.
 
 ### Launcher role (each runner account)
 
 Its trust policy (`docs/iam/launcher-role-trust.json`) admits only Diffplane's role,
-with the external id the runner definition carries and a session name starting with
+with the external id of its environment in the Helm chart (`externalId`) and a
+session name starting with
 `diffplane-`:
 
 ```json
@@ -397,8 +489,9 @@ access.
 **Infrastructure → Runners**, as an admin:
 
 1. **Runs on:** ECS, EKS, or Receptor.
-2. **AWS access:** the account id and region, the launcher role ARN, and the external
-   id from its trust policy. Then the cluster, and the task definition family and
+2. **AWS access:** the **environment**, from the Helm chart's list. The page shows its
+   account, region, launcher role and external id; they cannot be edited here. Then
+   the cluster, and the task definition family and
    container name (ECS) or the namespace and service account (EKS). **Test access**
    assumes the role and shows what it can see: the cluster, the task definition, its
    task role, and *how many* secrets it injects (never their names or values).
@@ -512,8 +605,8 @@ section, which is also in the PDF:
 
 * the runner id and approved version, and the SHA-256 of the definition;
 * who proposed it, who approved it, and whether the decision is signed;
-* the account, region and launcher role, and the assumed-role ARN with its source
-  identity;
+* the environment, account, region and launcher role, and the assumed-role ARN with
+  its source identity;
 * the cluster, the image digest, the task definition revision and the task ARN (or
   Job name);
 * the SHA-256 of the source archive served;
@@ -529,11 +622,11 @@ CloudTrail events and back.
 
 | Criterion | How governed runners meet it |
 |---|---|
-| CC6.1: logical access | No static AWS keys anywhere. Diffplane's pod role can only assume launcher roles; each launcher role admits only Diffplane's role with the external id. The deploy credentials exist only in the runner, for one deployment. |
+| CC6.1: logical access | No static AWS keys anywhere. Diffplane's pod role can only assume launcher roles; each launcher role admits only Diffplane's role with the external id. Which accounts Diffplane may reach is fixed in the Helm release, under change control, and also limited by Diffplane's IAM policy: an admin in the UI can pick an environment but never name a role. The deploy credentials exist only in the runner, for one deployment. |
 | CC6.2 / CC6.3: least privilege, granted and changed with approval | A launcher role can run one task family in one cluster and pass two roles. A runner definition (account, role, image digest, environment) takes effect only when a second admin approves it, signed. Changes and retirements go through the same four-eyes approval. |
 | CC6.6 / CC6.7: boundaries and transmission | Runners run in private subnets without a public IP and reach Diffplane over Direct Connect, VPN or the VPC. Code comes from Diffplane at the approved commit. The job channel works only with a per-job token over `GOVERNED_RUNNER_URL`. |
 | CC7.2: monitoring | Every proposal, decision, launch, refused job request and outcome is in the hash-chained audit log. CloudTrail ties each AWS call to a deployment and a person. |
-| CC8.1: change management | Code needs two approvals of the exact commit. The runner needs two admins. The image is pinned by digest. The outcome comes from the platform. Each deployment is one signed, chained ledger record, exportable to PDF for the audit period. |
+| CC8.1: change management | Code needs two approvals of the exact commit. Production, staging and development stay apart: an AWS environment admits only the deployments its `deployEnvironments` lists. The runner needs two admins. The image is pinned by digest. The outcome comes from the platform. Each deployment is one signed, chained ledger record, exportable to PDF for the audit period. |
 | CC9 / vendor: GitLab | GitLab.com can request and display, but holds no credential that deploys. A compromised pipeline can ask only for approved commits, which Diffplane checks. |
 
 Set `DEPLOY_REQUIRE_GOVERNED_RUNNER=true` so that no deploy setting can run OpenTofu,
@@ -544,6 +637,8 @@ Ansible or Taskfile outside an approved runner.
 | What happens | Result |
 |---|---|
 | No approved version, retired, or decision forged or unsigned in production | The deployment fails before anything starts, with the reason. |
+| The runner's environment is no longer in the Helm chart, or its role, account, region or external id changed | Nothing starts; the runner shows as unusable until a new version is approved. Audited as a denied `runner.launch`. |
+| The deployment's environment is not in the AWS environment's `deployEnvironments` | Nothing starts; denied `runner.launch`. |
 | `AssumeRole` refused (trust policy, external id, source identity) | Fails before starting; the launch is recorded as failed. |
 | The task definition has no container of that name, or runs another image with registering off | Fails before starting. |
 | The container cannot reach Diffplane | It exits non-zero (curl) or never fetches the source; the deployment fails. |
@@ -556,6 +651,7 @@ Ansible or Taskfile outside an approved runner.
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `GOVERNED_RUNNER_ENVIRONMENTS` | empty | The AWS environments runners may start in, as a JSON list; with Helm, set `governedRunner.environments` instead. Empty: only Receptor runners. |
 | `GOVERNED_RUNNER_URL` | empty | How runner containers reach Diffplane. Empty: ECS and EKS runners cannot start (Receptor runners can). |
 | `GOVERNED_RUNNER_SOURCE_IDENTITY` | `true` | Set `sts:SourceIdentity` to the requester. The launcher trust policy must allow `sts:SetSourceIdentity`. |
 | `DEPLOY_REQUIRE_GOVERNED_RUNNER` | `false` | `true`: OpenTofu, Ansible and Taskfile deploy settings without a `runner_id` are refused. |

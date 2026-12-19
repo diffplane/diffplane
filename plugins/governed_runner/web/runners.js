@@ -19,7 +19,7 @@ function runnerWhere(p) {
     if (p.kind === 'receptor') return `Receptor node <code>${esc(d.node_id)}</code>${d.datacenter ? ` (${esc(d.datacenter)})` : ''}`;
     const place = p.kind === 'ecs' ? `ECS ${esc(d.launch_type || 'FARGATE')} · cluster <code>${esc(d.cluster)}</code> · family <code>${esc(d.task_definition_family)}</code>`
         : `EKS <code>${esc(d.cluster)}</code> · <code>${esc(d.namespace)}/${esc(d.service_account)}</code>`;
-    return `${place}<div class="approval-detail">account ${esc(d.account_id)} · ${esc(d.region)} · role ${d.role_arn ? `<code>${esc(d.role_arn)}</code>` : "Diffplane's own"}</div>`;
+    return `${place}<div class="approval-detail">${d.environment ? `<strong>${esc(d.environment)}</strong> · ` : ''}account ${esc(d.account_id)} · ${esc(d.region)} · role ${d.role_arn ? `<code>${esc(d.role_arn)}</code>` : "Diffplane's own"}</div>`;
 }
 
 function runnerImage(p) {
@@ -48,8 +48,19 @@ async function loadRunners() {
     copy.innerHTML = '<option value="">a blank form</option>' + data.runners.filter(r => r.in_force)
         .map(r => `<option value="${esc(r.runner_id)}">${esc(r.runner_id)} (version #${esc(r.in_force.id)})</option>`).join('');
 
-    const warn = data.config && !data.config.runner_url
+    const cfg = data.config || {};
+    const select = document.getElementById('runner-environment');
+    const chosen = select.value;
+    select.innerHTML = (cfg.environments || []).map(e =>
+        `<option value="${esc(e.name)}">${esc(e.name)}${e.description ? ` (${esc(e.description)})` : ''}</option>`).join('')
+        || '<option value="">none in the Helm chart</option>';
+    if (chosen) select.value = chosen;
+    runnerEnvironmentChanged();
+    let warn = !cfg.runner_url
         ? '<p class="rejected">GOVERNED_RUNNER_URL is not set: ECS and EKS runners cannot be started until it is.</p>' : '';
+    if (cfg.environments_error) warn += `<p class="rejected">${esc(cfg.environments_error)}</p>`;
+    else if (!(cfg.environments || []).length)
+        warn += '<p class="approval-detail">No AWS environments in the Helm chart (governedRunner.environments): only Receptor runners can be added.</p>';
     document.getElementById('runners-in-force').innerHTML = warn + runnerTable(data.runners, [
         ['Runner', r => `<strong>${esc(r.runner_id)}</strong>${r.in_force ? `<div class="approval-detail">version #${esc(r.in_force.id)}</div>` : ''}`],
         ['Where', r => r.error ? `<span class="rejected">Unusable: ${esc(r.error)}</span>`
@@ -104,6 +115,15 @@ function runnerKindChanged() {
     document.querySelectorAll('.runner-eks').forEach(el => { el.style.display = kind === 'eks' ? '' : 'none'; });
 }
 
+function runnerEnvironmentChanged() {
+    const name = document.getElementById('runner-environment').value;
+    const e = ((runnersData && runnersData.config && runnersData.config.environments) || []).find(x => x.name === name);
+    document.getElementById('runner-environment-detail').innerHTML = !e ? '–'
+        : `account <code>${esc(e.account_id)}</code> · ${esc(e.region)} · role ${e.role_arn ? `<code>${esc(e.role_arn)}</code>` : "Diffplane's own"}`
+          + `${e.external_id ? ` · external id <code>${esc(e.external_id)}</code>` : ''}`
+          + ` · deployments to ${e.deploy_environments.length ? e.deploy_environments.map(esc).join(', ') : 'any environment'}`;
+}
+
 function runnerVal(id) { return document.getElementById(id).value.trim(); }
 function runnerList(id) { return runnerVal(id).split(/[\s,]+/).filter(Boolean); }
 
@@ -122,9 +142,9 @@ function runnerDefinition() {
     if (runnerVal('runner-command')) {
         try { command = JSON.parse(runnerVal('runner-command')); } catch (e) { throw new Error('Command must be a JSON list'); }
     }
+    // Account, region, role and external id are filled in by Diffplane from the Helm chart.
     const d = {
-        account_id: runnerVal('runner-account'), region: runnerVal('runner-region'),
-        role_arn: runnerVal('runner-role') || null, external_id: runnerVal('runner-external-id') || null,
+        environment: runnerVal('runner-environment'),
         cluster: runnerVal('runner-cluster'), image: runnerVal('runner-image'), image_digest: runnerVal('runner-digest'),
         env, command, tofu_binary: runnerVal('runner-binary'), timeout_minutes: Number(runnerVal('runner-timeout') || 60),
     };
@@ -150,8 +170,9 @@ function runnerCopyFrom() {
     set('runner-kind', p.kind);
     runnerKindChanged();
     if (p.kind === 'receptor') { set('runner-node', d.node_id); set('runner-dc', d.datacenter); return; }
-    set('runner-account', d.account_id); set('runner-region', d.region); set('runner-role', d.role_arn);
-    set('runner-external-id', d.external_id); set('runner-cluster', d.cluster); set('runner-image', d.image);
+    if (d.environment) set('runner-environment', d.environment);
+    runnerEnvironmentChanged();
+    set('runner-cluster', d.cluster); set('runner-image', d.image);
     set('runner-digest', d.image_digest); set('runner-binary', d.tofu_binary); set('runner-timeout', d.timeout_minutes);
     set('runner-env', Object.entries(d.env || {}).map(([k, v]) => `${k}=${v}`).join('\n'));
     set('runner-command', d.command ? JSON.stringify(d.command) : '');

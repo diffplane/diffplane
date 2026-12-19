@@ -20,14 +20,22 @@ from sqlalchemy.pool import StaticPool
 from audit_log import AuditLog
 from core.db import get_db
 from core.security import require_role
-from plugins.governed_runner import aws, definitions, jobs
+from plugins.governed_runner import aws, definitions, environments, jobs
 from plugins.governed_runner.models import RunnerDecision, RunnerLaunch, RunnerProposal
 from plugins.governed_runner.plugin import GovernedRunnerPlugin, ProposalInput, RunnerError
 
 DIGEST = "sha256:" + "ab" * 32
 ACCOUNT = "123456789012"
 ROLE = f"arn:aws:iam::{ACCOUNT}:role/diffplane-launcher"
-ECS = {"account_id": ACCOUNT, "region": "eu-central-1", "role_arn": ROLE, "external_id": "dp-ext",
+STG_ACCOUNT = "210987654321"
+# What the Helm chart's governedRunner.environments renders into GOVERNED_RUNNER_ENVIRONMENTS.
+ENVIRONMENTS = [
+    {"name": "prod", "account_id": ACCOUNT, "region": "eu-central-1", "role_arn": ROLE, "external_id": "dp-ext",
+     "deploy_environments": ["production"], "description": "Production"},
+    {"name": "stg", "account_id": STG_ACCOUNT, "region": "eu-central-1",
+     "role_arn": f"arn:aws:iam::{STG_ACCOUNT}:role/diffplane-launcher", "external_id": "dp-stg"},
+]
+ECS = {"environment": "prod", "account_id": ACCOUNT, "region": "eu-central-1", "role_arn": ROLE, "external_id": "dp-ext",
        "cluster": "runners", "image": f"{ACCOUNT}.dkr.ecr.eu-central-1.amazonaws.com/tofu:1.11",
        "image_digest": DIGEST, "env": {"TF_PLUGIN_CACHE_DIR": "/opt/cache"}, "subnets": ["subnet-0123456789abcdef0"],
        "security_groups": ["sg-0123456789abcdef0"], "timeout_minutes": 1}
@@ -50,6 +58,7 @@ def signing(monkeypatch):
     monkeypatch.setenv("DIFFPLANE_ENV", "PRODUCTION")
     monkeypatch.setenv("GOVERNED_RUNNER_URL", "https://diffplane.internal.example")
     monkeypatch.delenv("DEPLOY_REQUIRE_GOVERNED_RUNNER", raising=False)
+    monkeypatch.setenv("GOVERNED_RUNNER_ENVIRONMENTS", json.dumps(ENVIRONMENTS))
     from core.settings import settings
     monkeypatch.setattr(settings, "deployment_poll_interval_seconds", 0)
 
@@ -107,6 +116,49 @@ def test_variables_diffplane_sets_cannot_be_overridden(name):
 def test_role_must_be_in_the_runners_account():
     with pytest.raises(definitions.DefinitionError, match="not 123456789012"):
         definitions.validate("ecs", {**ECS, "role_arn": "arn:aws:iam::999999999999:role/x"})
+
+
+# --- AWS environments from the Helm chart ------------------------------------------------
+
+@pytest.mark.parametrize("bad, match", [
+    ([{**ENVIRONMENTS[0]}, {**ENVIRONMENTS[0]}], "twice"),
+    ([{**ENVIRONMENTS[0], "account_id": 1.2e11}], "12 digits"),
+    ([{**ENVIRONMENTS[0], "role_arn": f"arn:aws:iam::{STG_ACCOUNT}:role/x"}], "not 123456789012"),
+    ([{**ENVIRONMENTS[0], "name": "Prod EU"}], "lowercase"),
+    ({"prod": {}}, "JSON list"),
+    ("[", "not JSON"),
+])
+def test_a_wrong_environment_list_is_refused(bad, match):
+    with pytest.raises(environments.AwsEnvironmentError, match=match):
+        environments.load(bad if isinstance(bad, str) else json.dumps(bad))
+
+
+def test_the_role_comes_from_the_helm_chart_not_the_form(db, plugin):
+    v = plugin.propose(db, user("alice"), ProposalInput(
+        runner_id="tofu-stg", kind="ecs", reason="staging runner",
+        definition={**ECS, "environment": "stg", "account_id": "999999999999",
+                    "role_arn": "arn:aws:iam::999999999999:role/admin", "external_id": None}))
+    d = v["definition"]
+    assert (d["account_id"], d["role_arn"], d["external_id"]) == (
+        STG_ACCOUNT, f"arn:aws:iam::{STG_ACCOUNT}:role/diffplane-launcher", "dp-stg")
+
+
+@pytest.mark.parametrize("environment, match", [("sandbox", "not in the Helm chart"), (None, "not in the Helm chart")])
+def test_only_environments_the_chart_lists_can_be_proposed(db, plugin, environment, match):
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as e:
+        plugin.propose(db, user("alice"), ProposalInput(runner_id="tofu-x", kind="ecs", reason="other",
+                                                        definition={**ECS, "environment": environment}))
+    assert e.value.status_code == 422 and match in e.value.detail
+
+
+def test_without_environments_in_the_chart_no_aws_runner_can_be_proposed(db, plugin, monkeypatch):
+    monkeypatch.delenv("GOVERNED_RUNNER_ENVIRONMENTS")
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException, match="No AWS environments are configured"):
+        plugin.propose(db, user("alice"), ProposalInput(runner_id="tofu-prod", kind="ecs", definition=ECS, reason="x y"))
+    # Receptor runners do not use AWS.
+    approved_runner(db, plugin, "ansible-dc1", "receptor", {"node_id": "ansible-runner-dc1"})
 
 
 def test_image_must_be_pinned_and_fargate_needs_a_subnet():
@@ -402,6 +454,44 @@ def test_nothing_starts_without_a_runner_url(db, plugin, deployment, container, 
     monkeypatch.delenv("GOVERNED_RUNNER_URL")
     with pytest.raises(RunnerError, match="GOVERNED_RUNNER_URL"):
         run(plugin, deployment, db)
+
+
+def test_a_role_changed_in_the_chart_stops_the_runner_until_reapproved(db, plugin, deployment, container, monkeypatch):
+    approved_runner(db, plugin)
+    moved = [{**ENVIRONMENTS[0], "role_arn": f"arn:aws:iam::{ACCOUNT}:role/other-launcher"}, ENVIRONMENTS[1]]
+    monkeypatch.setenv("GOVERNED_RUNNER_ENVIRONMENTS", json.dumps(moved))
+    with pytest.raises(RunnerError, match="changed since this version was approved"):
+        run(plugin, deployment, db)
+    assert not container.ecs.runs and not container.assumed
+    assert "changed since" in plugin.overview(db)["runners"][0]["error"]
+    assert db.query(AuditLog).filter(AuditLog.action == "runner.launch", AuditLog.status == "denied").count() == 1
+
+    monkeypatch.setenv("GOVERNED_RUNNER_ENVIRONMENTS", json.dumps(ENVIRONMENTS[1:]))
+    with pytest.raises(RunnerError, match="not in the Helm chart"):
+        run(plugin, deployment, db)
+
+
+def test_a_staging_deployment_cannot_run_on_a_production_runner(db, plugin, deployment, container):
+    approved_runner(db, plugin)
+    deployment.environment = "staging"
+    db.commit()
+    with pytest.raises(RunnerError, match="may not run in AWS environment prod"):
+        run(plugin, deployment, db)
+    assert not container.ecs.runs
+
+
+def test_access_test_assumes_the_charts_role_whatever_the_form_says(db, plugin, monkeypatch):
+    from plugins.governed_runner.plugin import AccessInput
+    seen = []
+
+    def fake_assume(acct, **kwargs):
+        seen.append(acct)
+        raise aws.LaunchError("stop here")
+    monkeypatch.setattr(aws, "assume", fake_assume)
+    r = plugin.test_access(db, user("alice"), AccessInput(kind="ecs", definition={
+        "environment": "stg", "role_arn": "arn:aws:iam::999999999999:role/admin", "cluster": "runners"}))
+    assert r["ok"] is False
+    assert seen[0].role_arn == f"arn:aws:iam::{STG_ACCOUNT}:role/diffplane-launcher" and seen[0].external_id == "dp-stg"
 
 
 def test_deploy_settings_without_a_runner_are_refused_when_required(monkeypatch):

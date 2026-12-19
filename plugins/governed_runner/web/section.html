@@ -39,15 +39,11 @@
 
         <fieldset class="runner-aws" style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;">
             <legend>AWS access</legend>
-            <div style="display:grid;grid-template-columns:repeat(4, minmax(140px, 1fr));gap:12px;">
-                <div class="form-group"><label for="runner-account">Account id *</label>
-                    <input type="text" id="runner-account" placeholder="123456789012"></div>
-                <div class="form-group"><label for="runner-region">Region *</label>
-                    <input type="text" id="runner-region" placeholder="eu-central-1"></div>
-                <div class="form-group"><label for="runner-role">Launcher role ARN</label>
-                    <input type="text" id="runner-role" placeholder="arn:aws:iam::123456789012:role/diffplane-launcher"></div>
-                <div class="form-group"><label for="runner-external-id">External id</label>
-                    <input type="text" id="runner-external-id" placeholder="as in the role's trust policy"></div>
+            <div style="display:grid;grid-template-columns:minmax(160px, 1fr) 3fr;gap:12px;">
+                <div class="form-group"><label for="runner-environment">Environment *</label>
+                    <select id="runner-environment" onchange="runnerEnvironmentChanged()"></select></div>
+                <div class="form-group"><label>Account, region and launcher role (from the Helm chart)</label>
+                    <div id="runner-environment-detail" class="approval-detail" style="padding-top:6px;"></div></div>
             </div>
             <div style="display:grid;grid-template-columns:repeat(4, minmax(140px, 1fr));gap:12px;">
                 <div class="form-group"><label for="runner-cluster">Cluster *</label>
@@ -62,7 +58,8 @@
                     <input type="text" id="runner-sa" value="gitlab-runner"></div>
             </div>
             <button class="btn-secondary btn-sm" onclick="testRunnerAccess(this)">Test access</button>
-            <span class="approval-detail">Leave the role empty to use Diffplane's own role (same account only).</span>
+            <span class="approval-detail">The environments, and the role Diffplane assumes in each, are set in the Helm chart
+                (<code>governedRunner.environments</code>), not here.</span>
             <div id="runner-access-result" style="margin-top:8px;"></div>
         </fieldset>
 
@@ -88,7 +85,7 @@
                     <input type="text" id="runner-subnets" placeholder="subnet-…, subnet-…"></div>
                 <div class="form-group runner-ecs"><label for="runner-sgs">Security groups</label>
                     <input type="text" id="runner-sgs" placeholder="sg-…"></div>
-                <div class="form-group runner-ecs"><label for="runner-register" style="display:flex;gap:6px;align-items:center;">
+                <div class="form-group runner-ecs" style="grid-column:span 2;"><label for="runner-register" style="display:flex;gap:6px;align-items:center;">
                     <input type="checkbox" id="runner-register" checked> Diffplane registers the task definition revision</label></div>
                 <div class="form-group runner-eks"><label for="runner-secret-refs">Kubernetes Secrets (names)</label>
                     <input type="text" id="runner-secret-refs" placeholder="tofu-prod-env"></div>
