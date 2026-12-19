@@ -42,7 +42,11 @@ and keeps evidence an auditor will accept.
   bound to exactly what was reviewed; what runs is what was approved.
 * **Evidence, not screenshots.** A hash-chained audit log, Ed25519-signed
   attestations, and change records for SOC 2, ISO 27001, DORA, PCI DSS, SOX, HIPAA,
-  NIST 800-53 CM-3 and ITIL.
+  NIST 800-53 CM-3 and ITIL. Every finished deployment gets one signed, chained
+  ledger record (commit, approvers, what ran where, result, state versions), which
+  exports to PDF and can be checked without Diffplane.
+* **Built for auditors.** An `auditor` role reads and exports everything an admin
+  reads, with secrets masked, and changes nothing.
 * **Yours to run.** Self-hosted, Postgres, Keycloak/OIDC, Helm chart, GPL-3.0.
 
 | Every change, its risk and its approvals | Every action, including refused ones |
@@ -109,6 +113,11 @@ Then open **http://localhost:8080** and sign in.
 | `reviewer` | `reviewerpass` | editor |
 | `approver` | `approverpass` | editor |
 | `viewer` | `viewpass` | viewer |
+
+Roles are `viewer`, `auditor`, `editor` and `admin`; an `auditor` reads everything an
+admin reads, with secrets masked, and changes nothing (add one with
+`name:hash:auditor` in `BASIC_AUTH_USERS`). See
+[Roles and permissions](docs/ROLES_AND_PERMISSIONS.md).
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
 only. The compose files set `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PRODUCTION` the app
@@ -252,6 +261,8 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 * **[OPA Integration](docs/OPA_INTEGRATION.md)** — policy engine wiring and decision inputs
 * **[Audit Log](docs/AUDIT_LOG.md)** — schema, actions, querying, retention
 * **[Tamper-Evident Ledger](docs/TAMPER_EVIDENT_LEDGER.md)** — hash chaining, Ed25519-signed attestations, verification and its limits
+* **[Deployment records for audits](docs/HELP_DEPLOYMENT_LEDGER.md)** — one signed record per deployment, verified in Diffplane or with a standalone script, exported to PDF one by one or per period
+* **[Roles and permissions](docs/ROLES_AND_PERMISSIONS.md)** — what viewers, auditors, editors and admins may do, the routes auditors read, and exactly which secrets are masked for them
 * **[Webhook Replay Protection](docs/WEBHOOK_REPLAY_PROTECTION.md)** — deduplication and replay windows
 
 ### Integrations
@@ -309,6 +320,10 @@ Deployment-relevant behaviour, all verified by the test suites:
   stored. See [Receptor Integration](docs/RECEPTOR_INTEGRATION.md#securing-the-mesh).
 * CORS requires an explicit origin allowlist.
 * Request headers are never logged.
+* **Auditors never see secrets.** They read what admins read, but notification
+  credentials and Terraform state secrets (marked sensitive, or named like a secret)
+  are masked on the server; downloads are audited with the number of values masked.
+  See [Roles and permissions](docs/ROLES_AND_PERMISSIONS.md).
 
 * Local passwords in `BASIC_AUTH_USERS` are hashed with scrypt
   (`scripts/hash_password.py`); integration access tokens are encrypted at rest when

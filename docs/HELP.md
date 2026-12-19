@@ -17,6 +17,12 @@ setting, follow the "Reference" link at the end of each guide.
 | [Keeping Terraform state tamper-proof](HELP_TFSTATE_INTEGRITY.md) | admins, auditors, operators | How state kept by Diffplane is protected, how to verify it, and what to do when a version does not verify |
 | [Installing with Helm](HELP_INSTALL_HELM.md) | operators | Installing the published, signed chart for production |
 
+**Roles.** Who may see and do what, including the read-only `auditor` role and what it
+sees in place of secrets, is in [Roles and permissions](ROLES_AND_PERMISSIONS.md).
+
+**Times.** Diffplane stores every time in UTC and shows it in your browser's time zone,
+on every page and in the plugin pages alike. Exported PDFs and JSON records give UTC.
+
 Each guide will have a short video of the feature in action. Animated walkthroughs of
 every UI workflow (Ansible and OpenTofu executors, Tofu State Viz, the compliance
 tools) are in [UI walkthroughs](UI_WALKTHROUGHS.md).
