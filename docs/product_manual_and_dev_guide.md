@@ -122,7 +122,7 @@ These come from `BASIC_AUTH_USERS` in the compose file; the application itself h
 no built-in users. The default `AUTH_MODE` is `basic`, so the app serves its own login
 form — you are **not** redirected to Keycloak.
 
-The compose files set `DIFFPLANE_ENV=DEV`. Anything but `PRODUCTION` (or no value at all)
+The compose file sets `DIFFPLANE_ENV=DEV`. Anything but `PRODUCTION` (or no value at all)
 is development mode, which lets the app start with these passwords and the fixed
 development secrets, and accept unsigned approvals and deployment orders. A
 **DEVELOPMENT MODE!** banner across the UI says so, and links to a page listing what

@@ -339,9 +339,9 @@ def test_demo_passwords_are_refused(monkeypatch, signing):
 
 
 def test_every_committed_demo_user_is_refused_in_production(monkeypatch, signing):
-    """Each login in the compose files has a published password: production refuses all."""
+    """Each login in the compose file has a published password: production refuses all."""
     from core import security, startup_checks
-    for compose in ("docker-compose.yml", "docker-compose.minimal.yml"):
+    for compose in ("docker-compose.yml",):
         line = re.search(r"BASIC_AUTH_USERS: (\S+)", open(compose).read()).group(1)
         users = security.parse_basic_users(line)
         assert {"admin", "editor", "reviewer", "approver", "viewer", "auditor"} <= set(users), compose
