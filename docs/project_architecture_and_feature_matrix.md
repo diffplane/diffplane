@@ -224,6 +224,7 @@ transition.
 | Local signing key sits in the app environment | With `SIGNER_BACKEND=local`, whoever holds both the app's environment and the database can forge approvals. Use `SIGNER_BACKEND=vault-transit` in production. |
 | Receptor mesh is not secured in the compose demo | Production setups get mutual TLS, signed work (nodes refuse anything else) and Diffplane-issued node certificates: the Helm chart's `receptor.enabled` sets it up ([RECEPTOR_INTEGRATION.md](RECEPTOR_INTEGRATION.md#securing-the-mesh)). The bundled `docker-compose.yml` still uses a plain `tcp-listener` for the demo. |
 | The Pulumi executor's shared token is optional | Diffplane sends `PULUMI_EXECUTOR_TOKEN` as a bearer token when it is set; no executor ships to check it, so also restrict the executor at the network level. |
+| A state-changing Pulumi run uses the approved environment's stack | `up`, `destroy` and the other state-changing commands run on the stack an admin mapped to the change's environment in the executor's metadata (`{"stacks": {"production": "org/app/prod"}}`), or else on the stack named after the environment. A request may only repeat that stack. |
 | Rate limiting is per-instance | `/login` is limited in-process only; it does not coordinate across replicas. |
 
 ### Architecture

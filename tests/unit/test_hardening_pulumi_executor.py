@@ -64,6 +64,8 @@ def client(monkeypatch):
     db.add(pu.PulumiExecutor(executor_id="p1", executor_name="P1", address="pulumi-a:8899", status="active"))
     db.add(Change(id="chg-ok", repository="r", environment="staging", status="approved", payload="{}"))
     db.add(Change(id="chg-no", repository="r", environment="staging", status="rejected", payload="{}"))
+    db.add(pu.PulumiExecutor(executor_id="p2", executor_name="P2", address="pulumi-b:8899", status="active",
+                             executor_metadata={"stacks": {"staging": "org/app/stg", "production": "org/app/prod"}}))
     db.commit()
 
     FakeAudit.records, FakeAsyncClient.calls = [], []
@@ -146,3 +148,29 @@ def test_window_denies_without_allow(client):
     core.policy.set_opa_client(NoAllowOPA())
     r = _run(client, command="destroy", change_id="chg-ok")
     assert r.status_code == 403 and "freeze" in r.json()["detail"]
+
+
+def test_approved_up_runs_only_on_the_environments_stack(client):
+    """An approval for staging cannot run `up` on another environment's stack."""
+    assert _run(client, command="up", change_id="chg-ok", stack="production").status_code == 400
+    assert not FakeAsyncClient.calls
+    r = client.post("/execute", json={"executor_id": "p1", "command": "up", "change_id": "chg-ok"})
+    assert r.status_code == 200 and r.json()["stack"] == "staging"
+    assert FakeAsyncClient.calls[-1]["json"]["stack"] == "staging"
+
+
+def test_an_executor_may_map_environments_to_stacks(client):
+    run = lambda **kw: client.post("/execute", json={"executor_id": "p2", "command": "up",  # noqa: E731
+                                                     "change_id": "chg-ok", **kw})
+    assert run(stack="org/app/prod").status_code == 400
+    assert run(stack="staging").status_code == 400
+    r = run()
+    assert r.status_code == 200 and r.json()["stack"] == "org/app/stg"
+    assert run(stack="org/app/stg").status_code == 200
+    assert [c["json"]["stack"] for c in FakeAsyncClient.calls] == ["org/app/stg", "org/app/stg"]
+
+
+def test_preview_keeps_the_requested_stack(client):
+    assert client.post("/execute", json={"executor_id": "p2", "command": "preview",
+                                         "stack": "anything"}).json()["stack"] == "anything"
+    assert client.post("/execute", json={"executor_id": "p1", "command": "preview"}).json()["stack"] == "dev"
