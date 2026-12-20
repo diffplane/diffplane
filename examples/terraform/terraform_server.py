@@ -352,7 +352,9 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
             # configuration declares; the address and credentials go in the environment,
             # never in a file.
             backend = req.get('backend') or None
-            env = dict(os.environ)
+            # Not the executor's own token: the code it plans could read it and send
+            # this executor (or one sharing the token) anything to run.
+            env = {k: v for k, v in os.environ.items() if k != "EXECUTOR_TOKEN"}
             if backend:
                 if backend.get('type') != 'http' or not backend.get('address'):
                     return (400, {"status": "failed", "output": "backend: only type 'http' with an address"})

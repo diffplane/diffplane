@@ -366,3 +366,19 @@ def test_worker_sends_the_deployment_as_idempotency_key(monkeypatch):
     out = asyncio.run(executors._run_terraform(SimpleNamespace(deployment_id="dep-42"),
                                                {"settings": {"command": "apply", "working_dir": "."}}, None))
     assert out.state == "succeeded" and sent[0]["idempotency_key"] == "dep-42:apply"
+
+
+def test_terraform_does_not_see_the_executors_token(monkeypatch, tmp_path):
+    """The code an executor plans could read the token and have it run anything."""
+    server = _load_server(monkeypatch, token="t0ken")
+    seen = {}
+
+    def fake_run(args, cwd=None, capture_output=None, text=None, env=None):
+        seen.update(env)
+        return server.subprocess.CompletedProcess(args, 1, "", "stop")
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    monkeypatch.setattr(server.shutil, "copytree", lambda *a, **k: os.makedirs(a[1]))
+    handler = server.TerraformHandler.__new__(server.TerraformHandler)
+    assert handler._execute({"command": "plan"}, "plan")[0] == 400
+    assert seen and "EXECUTOR_TOKEN" not in seen

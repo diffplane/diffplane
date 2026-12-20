@@ -86,6 +86,7 @@ secrets: {}
   # BASIC_AUTH_USERS: ""            # scripts/hash_password.py; contains credentials
   # KEYCLOAK_DIRECTORY_CLIENT_SECRET: ""  # service account that finds GitLab approvers by work email
   # C3X_PRICING_TOKEN: ""          # c3x plugin (docs/TOFU_COST_ESTIMATION.md): only for a self-hosted pricing API that needs one
+  # C3X_EXECUTOR_TOKEN: ""         # c3x plugin: the estimate executor's own token, never the deploy executors'
   # SLACK_WEBHOOK_URL: ""
   # TEAMS_WEBHOOK_URL: ""
   # SMTP_PASSWORD: ""
@@ -164,6 +165,7 @@ config:
   # policies/cost.rego. A self-hosted pricing API's token goes in the Secret.
   C3X_CURRENCY: "USD"
   C3X_PRICING_ENDPOINT: ""          # self-hosted pricing API; empty: pricing.c3x.dev
+  # C3X_EXECUTOR_ADDRESS: ""        # estimate executor without deploy credentials, for a change's own code
   # Governed runners (docs/GOVERNED_RUNNERS.md): OpenTofu containers Diffplane starts per
   # deployment on ECS or EKS, in the AWS environments listed under governedRunner below,
   # with the AWS role of this chart's service account (serviceAccount.annotations). GOVERNED_RUNNER_URL is how those containers reach

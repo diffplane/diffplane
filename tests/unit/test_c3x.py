@@ -265,3 +265,60 @@ def test_estimate_refuses_code_from_another_project(monkeypatch):
     with pytest.raises(RuntimeError, match="not the repository"):
         asyncio.run(C3xPlugin.__new__(C3xPlugin)._source(None, change))
     assert fetched == []
+
+
+def test_unreviewed_code_is_planned_only_on_the_estimate_executor(monkeypatch):
+    """A change's own code is not approved yet: it plans on a separate executor, with
+    that executor's own token, never with the deploy executors' token."""
+    import pytest
+
+    from plugins.c3x.plugin import C3xPlugin
+    from services import executors
+
+    monkeypatch.setattr(executors, "_terraform_address", lambda eid, db: f"registered:{eid}")
+    for name in ("C3X_EXECUTOR_ID", "C3X_EXECUTOR_ADDRESS", "C3X_EXECUTOR_TOKEN", "C3X_ALLOW_DEPLOY_EXECUTOR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TERRAFORM_EXECUTOR_TOKEN", "deploy-token")
+    where = C3xPlugin.estimate_address
+    deploy = {"Authorization": "Bearer deploy-token"}
+
+    # The executor's own configuration: the deploy executor, as before.
+    assert where(None, "executor-config", "tf-1") == ("registered:tf-1", deploy)
+    # The change's code: refused until an estimate executor is set.
+    with pytest.raises(RuntimeError, match="estimate executor"):
+        where(None, "repository", "tf-1")
+    monkeypatch.setenv("C3X_EXECUTOR_ADDRESS", "estimates:8080")
+    assert where(None, "repository", "tf-1") == ("estimates:8080", {})
+    monkeypatch.setenv("C3X_EXECUTOR_TOKEN", "estimate-token")
+    assert where(None, "repository", "tf-1") == ("estimates:8080", {"Authorization": "Bearer estimate-token"})
+    monkeypatch.setenv("C3X_EXECUTOR_ID", "tf-estimates")
+    assert where(None, "repository", "tf-1")[0] == "registered:tf-estimates"
+    # Or explicitly on the deploy executor.
+    for name in ("C3X_EXECUTOR_ID", "C3X_EXECUTOR_ADDRESS"):
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("C3X_ALLOW_DEPLOY_EXECUTOR", "true")
+    assert where(None, "repository", "tf-1") == ("registered:tf-1", deploy)
+
+
+def test_estimate_without_an_estimate_executor_is_recorded_as_failed(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from plugins.c3x.plugin import C3xPlugin
+
+    for name in ("C3X_EXECUTOR_ID", "C3X_EXECUTOR_ADDRESS", "C3X_ALLOW_DEPLOY_EXECUTOR"):
+        monkeypatch.delenv(name, raising=False)
+    plugin = C3xPlugin.__new__(C3xPlugin)
+    recorded = []
+
+    async def source(db, change):
+        return {"archive_b64": "x", "executor_id": None}, "repository"
+
+    async def record(db, change, body, user, **kw):
+        recorded.append(kw)
+        return kw
+
+    monkeypatch.setattr(plugin, "_source", source)
+    monkeypatch.setattr(plugin, "record_result", record)
+    asyncio.run(plugin.estimate(None, SimpleNamespace(), {"username": "u"}))
+    assert "estimate executor" in recorded[0]["error"]

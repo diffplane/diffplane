@@ -166,6 +166,25 @@ The plugin is on whenever it is loaded; `PLUGINS_DISABLED=c3x` turns it off.
 | `C3X_CURRENCY` | `USD` | Currency of estimates (c3x prices in USD and converts). The threshold is read in this currency. |
 | `C3X_PRICING_ENDPOINT` | pricing.c3x.dev | A self-hosted pricing API ([c3x-pricing-api](https://github.com/c3xdev/c3x-pricing-api)). |
 | `C3X_PRICING_TOKEN` | none | Its bearer token, if it requires one. Sent to the executor with each plan and given to c3x in its environment, never on the command line or in the output. |
+| `C3X_EXECUTOR_ID` | none | A registered Terraform executor that estimates a change's own code (below). |
+| `C3X_EXECUTOR_ADDRESS` | none | Or its address, when it is not registered. |
+| `C3X_EXECUTOR_TOKEN` | none | That executor's own bearer token (its `EXECUTOR_TOKEN`). Never the deploy executors' token. |
+| `C3X_ALLOW_DEPLOY_EXECUTOR` | `false` | `true` plans a change's own code on the deploy executor instead, with its credentials. Only where everyone who can open a change may already deploy. |
+
+### Where a change's own code is planned
+
+When the repository deploys with Terraform from GitLab, the estimate plans the change's
+code at its commit, before anyone has approved it, and `tofu plan` runs what that code
+asks (providers, external data sources). So that plan goes to a separate estimate
+executor, not to the deploy executor and its credentials:
+
+1. Run a second executor (the same image) with no cloud deploy credentials, at most
+   read-only ones, and its own `EXECUTOR_TOKEN`.
+2. Set `C3X_EXECUTOR_ID` (registered) or `C3X_EXECUTOR_ADDRESS`, and `C3X_EXECUTOR_TOKEN`.
+
+Without one, such estimates fail with that reason, and the cost is unavailable.
+Estimates of the executor's own configuration still run on the deploy executor. An
+executor never passes its `EXECUTOR_TOKEN` to Terraform.
 
 Thresholds are cost rules (above), changed at runtime four-eyes. The built-in defaults
 used when no rule is approved are in `policies/cost.rego`.
