@@ -49,9 +49,13 @@ keep it in version control (a `data.json` under `/policies`) rather than pushing
 ad hoc. For a local experiment:
 
 ```bash
-curl -X PUT -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/freeze_periods \
-  -d '["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"]'
+curl -X PUT -H "Authorization: Bearer $OPA_TOKEN" http://localhost:8181/v1/data/diffplane_freezes \
+  -d '{"year-end-release": {"reason": "Year-end release freeze", "until": "2027-01-04T08:00:00Z",
+       "environments": ["production"]}}'
 ```
+
+For a real freeze, commit the same JSON as a `data.json` in a directory OPA loads
+(see [Code freezes](#code-freezes)).
 
 ### 4. Configure Diffplane
 
@@ -194,7 +198,46 @@ Location: `policies/deployment_window.rego`
 - Staging: 24/7 allowed
 - Production: Mon-Fri 9 AM - 5 PM UTC only
 - Emergency deployments: override with `is_emergency: true`
-- Holiday freeze periods: blocked automatically
+- Holiday freeze periods (production): 24 December to 7 January, and whole days listed
+  as `data.freeze_periods` (`["2026-12-31", ...]`)
+- Code freezes: named, time-bound, as `data.diffplane_freezes` (below)
+
+#### Code freezes
+
+A code freeze stops every deployment it covers, however it is asked for: a GitLab
+pipeline after a merge to `main`, an admin in the UI, an approved change. Nothing is
+queued for later; the deployment is asked for again after the freeze. Declare it as
+OPA data, kept in version control next to the policies, so the freeze itself is
+reviewed and recorded:
+
+```json
+{
+  "diffplane_freezes": {
+    "year-end-release": {
+      "reason": "Year-end release freeze",
+      "from": "2026-12-18T00:00:00Z",
+      "until": "2027-01-04T08:00:00Z",
+      "environments": ["production"],
+      "datacenters": ["dc1", "dc2"],
+      "tools": ["terraform", "ansible"]
+    }
+  }
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `until` | yes | RFC 3339 time, UTC; the freeze ends then |
+| `from` | no | when it starts; default: already |
+| `reason` | no | shown in every refusal |
+| `environments`, `datacenters`, `tools` | no | what it covers; missing or empty: everything. Tools by executor name (`terraform` is OpenTofu, `ansible`, `task`, `argocd`) |
+
+A refused request says which freeze and until when, for example in the GitLab job:
+`Deployment window block: Code freeze year-end-release (Year-end release freeze) until
+2027-01-04T08:00:00Z: no OpenTofu deployments to production`. The freeze is checked
+when the deployment is requested and again just before it runs, so a deployment
+queued before the freeze started does not start during it. Emergency deployments
+(`is_emergency`) are not covered.
 
 **Test deployment window:**
 
