@@ -92,6 +92,10 @@ Run autogenerate against a database built from the baseline; see
 * Explain *why* in the description, not only what.
 * Update the docs that describe the behaviour you changed. `verify_docs.py` checks
   links and snippets, but not whether the prose is still true.
+* Draw diagrams in the docs as text in a code block. diffplane.dev publishes `docs/`,
+  the plugin, example and Helm READMEs, `SECURITY.md` and this file, and shows code
+  blocks as they are; it does not run Mermaid. Mermaid is fine in `README.md`, which
+  only GitHub renders (`tests/unit/test_published_docs.py` checks this).
 * Security-relevant defaults (fail-closed policy, signed webhooks, CORS allowlist,
   author cannot approve) are deliberate. Changing one needs a clear reason in the PR.
 

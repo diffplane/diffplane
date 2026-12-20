@@ -40,17 +40,25 @@ sends the same request again. So the worker sends
 `idempotency_key: "<deployment id>:<command>"` with every run, and the executor runs an
 apply or destroy only once per key:
 
-```mermaid
-sequenceDiagram
-    participant A as Worker A
-    participant E as Executor
-    participant B as Worker B
-    A->>E: apply, idempotency_key dep-42:apply
-    Note over E: tofu apply starts
-    Note over A: lease lost: stops waiting,<br/>drops the connection
-    B->>E: apply, idempotency_key dep-42:apply<br/>(took the deployment over)
-    Note over E: same key, same request:<br/>no second apply
-    E-->>B: the first run's result, "repeated": true
+```text
+ Worker A                         Executor                          Worker B
+    │                                │                                 │
+    │  apply                         │                                 │
+    │  idempotency_key dep-42:apply  │                                 │
+    ├───────────────────────────────►│  tofu apply starts              │
+    │                                │                                 │
+    ✗  lease lost: stops waiting,    │                                 │
+       drops the connection          │                                 │
+                                     │  apply                          │
+                                     │  idempotency_key dep-42:apply   │
+                                     │◄────────────────────────────────┤  took the
+                                     │                                 │  deployment over
+                                     │  same key, same request:        │
+                                     │  no second apply                │
+                                     │                                 │
+                                     │  the first run's result,        │
+                                     │  "repeated": true               │
+                                     ├────────────────────────────────►│
 ```
 
 * The request must match the first one in command, working directory, workspace and
