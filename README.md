@@ -60,6 +60,100 @@ delivery tools at once and producing the compliance evidence itself.
 
 ---
 
+## How runners connect, and why merged is not deployed (OpenTofu and Ansible)
+
+For OpenTofu and Ansible, the only thing that can change infrastructure is a
+**governed runner** that Diffplane starts. GitLab holds no AWS keys and no SSH keys,
+and cannot start a runner: a pipeline can only *ask* Diffplane to deploy. Argo CD and
+Flux pull from Git themselves and are governed through sync instead.
+
+```mermaid
+flowchart LR
+    subgraph GL["GitLab"]
+        MR["merge to main"] --> JOB["deploy job<br/>(signed OIDC ID token,<br/>no cloud credentials)"]
+    end
+
+    subgraph DP["Diffplane (EKS, private)"]
+        GATE{"gates<br/>1-7 below"}
+        CHAN["job channel<br/>(per-job token)"]
+        LEDGER[("signed ledger<br/>+ audit log")]
+        STATE[("OpenTofu state<br/>backend")]
+    end
+
+    subgraph AWS["Each AWS account: prod, stg, dev<br/>(listed in the Helm chart)"]
+        LR["diffplane-launcher role<br/>(trusts only Diffplane's role<br/>+ external id)"]
+        TASK["ECS Fargate task or EKS Job<br/>approved image@sha256<br/>private subnets, no public IP"]
+    end
+
+    subgraph DC["Each datacenter"]
+        RN["Receptor node<br/>(ansible-runner)<br/>runs only signed work"]
+        HOSTS["hardware nodes"]
+    end
+
+    JOB -- "please deploy commit X" --> GATE
+    GATE -- "refused: reason in the job log<br/>and the audit log" --> JOB
+    GATE -- "sts:AssumeRole<br/>(session = deployment id,<br/>source identity = requester)" --> LR
+    LR -- "RunTask / Job,<br/>one per deployment" --> TASK
+    TASK -- "script, approved source,<br/>log, exit code" --> CHAN
+    TASK -- "state, with credentials<br/>for this deployment only" --> STATE
+    GATE -- "signed work over mTLS<br/>(approved commit's playbooks)" --> RN
+    RN --> HOSTS
+    GATE -- "every decision" --> LEDGER
+    CHAN -- "outcome" --> LEDGER
+```
+
+Everything flows from Diffplane outwards. Runner containers reach Diffplane back over
+a private route (Direct Connect, VPN or the VPC) at `GOVERNED_RUNNER_URL`, and only
+with a token that dies with their job.
+
+**Merging to `main` is not permission to deploy.** Between the merge and any change to
+infrastructure, Diffplane checks every one of these, and any "no" stops the
+deployment before a runner exists:
+
+```mermaid
+flowchart TD
+    M["commit X merged to main,<br/>deploy job asks Diffplane"] --> G1
+    G1{"1. ID token from our GitLab,<br/>for this project and commit,<br/>protected branch?"} -- no --> STOP
+    G1 -- yes --> G2{"2. change approved at exactly<br/>commit X by two people,<br/>neither the author? (signed)"}
+    G2 -- no --> STOP
+    G2 -- yes --> G3{"3. may this pipeline deploy<br/>this repository to this<br/>environment?"}
+    G3 -- no --> STOP
+    G3 -- yes --> G4{"4. OPA: deployment window<br/>open for this tool and<br/>datacenter? (OPA down = no)"}
+    G4 -- no --> STOP
+    G4 -- yes --> G5{"5. not already deployed,<br/>nothing else running there?"}
+    G5 -- no --> STOP
+    G5 -- yes --> G6{"6. runner approved by two<br/>admins, signature valid,<br/>not retired?"}
+    G6 -- no --> STOP
+    G6 -- yes --> G7{"7. runner's AWS environment<br/>still as in the Helm chart, and<br/>allowed for this environment?"}
+    G7 -- no --> STOP
+    G7 -- yes --> RUN["Diffplane starts the runner<br/>(OpenTofu) or sends signed work<br/>to Receptor (Ansible)"]
+    RUN --> REC["outcome from ECS / Kubernetes /<br/>Receptor, sealed in the ledger"]
+    STOP["refused: nothing starts;<br/>reason in GitLab and in the audit log"]
+```
+
+So Diffplane can hold back merged code at any time:
+
+* **Withhold or revoke approval.** Without two approvals of that exact commit, nothing
+  deploys, whatever is on `main`. A new commit needs new approvals.
+* **Close the window.** A deployment window in OPA (for example a freeze) refuses every
+  OpenTofu or Ansible deployment it covers, checked again just before the runner starts.
+* **Retire a runner, or change the Helm list.** A retired runner, or an AWS environment
+  removed from or changed in `governedRunner.environments`, starts nothing until two
+  admins approve a new version.
+* **The infrastructure itself refuses outsiders.** The launcher roles trust only
+  Diffplane's role. Receptor nodes run only work signed with Diffplane's key. If
+  Diffplane keeps the OpenTofu state, protected resources in it change only through an
+  approved change, and a runner gets state credentials for its own deployment only. A
+  pipeline that skipped Diffplane would have no credentials to deploy with.
+
+This holds when there is no other path: set `DEPLOY_REQUIRE_GOVERNED_RUNNER=true`, keep
+AWS permissions off the GitLab runners, and enable Receptor work signing
+(`RECEPTOR_SIGN_WORK=true`). Details, IAM policies and the SOC 2 mapping:
+**[Governed runners](docs/GOVERNED_RUNNERS.md)** and
+**[Deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md)**.
+
+---
+
 ## Quick start
 
 Requires **Docker Engine 20.10+** and **Docker Compose v2**.
@@ -97,10 +191,12 @@ change, see the policy decision and risk score, approve it as `editor` and
 | `reviewer` | `reviewerpass` | editor |
 | `approver` | `approverpass` | editor |
 | `viewer` | `viewpass` | viewer |
+| `auditor` | `auditorpass` | auditor |
 
 Roles are `viewer`, `auditor`, `editor` and `admin`; an `auditor` reads everything an
-admin reads, with secrets masked, and changes nothing (add one with
-`name:hash:auditor` in `BASIC_AUTH_USERS`). See
+admin reads, with secrets masked, and changes nothing (sign in as `auditor` to see it;
+give your own users the role with `name:hash:auditor` in `BASIC_AUTH_USERS` or a
+Keycloak role named `auditor`). See
 [Roles and permissions](docs/ROLES_AND_PERMISSIONS.md).
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
@@ -182,12 +278,15 @@ baseline, not one stamped from the legacy schema — see
 ## Testing
 
 ```bash
-# Unit tests (no services needed)
-docker compose exec -T -w /app app python -m pytest tests/unit -q
+# Unit tests (no services needed; on the host: the app image leaves tests/ out)
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests/unit -q
 
-# Integration suite against the live stack
+# Integration suite against the live stack, with the test data in tests/fixtures
+docker compose cp tests/fixtures app:/tmp/diffplane-test-fixtures
 docker compose exec -T -w /app app \
-  env SMOKE_BASE_URL=http://localhost:8080 python scripts/smoke_test.py
+  env SMOKE_BASE_URL=http://localhost:8080 SMOKE_FIXTURES=/tmp/diffplane-test-fixtures \
+  python scripts/smoke_test.py
 
 # Browser tests
 npx playwright test --project=chromium
@@ -252,6 +351,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Integrations
 * **[GitLab CI/CD](docs/GITLAB_CICD_INTEGRATION.md)** · **[CI/CD Summary](docs/CICD_INTEGRATION_SUMMARY.md)** · **[CI/CD Quick Start](docs/CICD_QUICKSTART.md)**
 * **[Ansible Receptor](docs/RECEPTOR_INTEGRATION.md)** — distributed playbook execution
+* **[Governed runners](docs/GOVERNED_RUNNERS.md)** — deployments run only on runners two admins approved: an OpenTofu container Diffplane starts per deployment on ECS Fargate or EKS (image pinned by digest, assumed launcher role per account, no static AWS keys, private job channel, the platform's exit code decides), or a datacenter's Receptor node for Ansible; the IAM policies, EKS RBAC and SOC 2 control mapping
 * **[Deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md)** — pipelines ask, Diffplane deploys: per-datacenter executors and windows, no credentials in GitLab, the log back in the job ([example with dc1/dc2](examples/gitlab-ci-datacenters/README.md))
 * **[ArgoCD Setup](docs/argocd_setup_guide.md)** · **[ArgoCD Examples](examples/ARGOCD_INTEGRATION.md)**
 * **[Secrets Management](docs/SECRETS_MANAGEMENT.md)** · **[Quick Start](docs/SECRETS_MANAGEMENT_QUICKSTART.md)** · **[Vault (optional)](docs/VAULT_INTEGRATION.md)**

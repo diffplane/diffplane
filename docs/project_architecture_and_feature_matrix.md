@@ -120,6 +120,7 @@ request
 | Webhook replay protection | `webhook_replay_protection.py` | integration |
 | Ansible execution via Receptor | `plugins/ansible_receptor/` | integration |
 | OpenTofu plan/apply | `plugins/terraform_executor/` | integration |
+| Governed runners: OpenTofu containers per deployment on ECS/EKS, Receptor runners for Ansible, defined four-eyes ([guide](GOVERNED_RUNNERS.md)) | `plugins/governed_runner/` | unit (fake AWS) |
 | OpenTofu state diffing | `plugins/tfstate_parser/` | integration |
 | Scheduled drift detection (hourly; out-of-state resources) | `plugins/tfdriftcheck/` | integration |
 | Secrets management (Vault/AWS/Azure/GCP) | `plugins/secrets_manager/` | integration |
@@ -155,6 +156,7 @@ under `disabled`. Discovery failures are reported at `ERROR` and surfaced under
 | `argocd` | `/api/plugins/argocd` | — |
 | `fluxcd` | `/api/plugins/fluxcd` | `flux_connections`, `flux_alerts` |
 | `github_actions` | `/api/plugins/github_actions` | `github_connections`, `github_repositories`, `github_workflow_runs`, `github_workflow_jobs` |
+| `governed_runner` | `/api/plugins/governed_runner` | `runner_proposals`, `runner_decisions` (append-only), `runner_launches` |
 | `gitlab_cicd` | `/api/plugins/gitlab_cicd` | `gitlab_connections`, `gitlab_projects`, `gitlab_pipelines`, `gitlab_jobs` |
 | `pulumi_executor` | `/api/plugins/pulumi_executor` | `pulumi_executors`, `pulumi_executions` |
 | `renovate` | `/api/plugins/renovate` | `renovate_connections`, `renovate_updates` |

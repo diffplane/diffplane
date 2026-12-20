@@ -12,6 +12,8 @@ import json
 from datetime import datetime
 from types import SimpleNamespace
 
+import re
+
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -334,6 +336,20 @@ def test_demo_passwords_are_refused(monkeypatch, signing):
     monkeypatch.setenv("LEDGER_HMAC_KEY", "a-real-key")
     monkeypatch.setattr(security, "basic_users", {"admin": security.User("admin", hash_password("adminpass"), "admin")})
     assert any("demo password" in p for p in startup_checks.problems())
+
+
+def test_every_committed_demo_user_is_refused_in_production(monkeypatch, signing):
+    """Each login in the compose file has a published password: production refuses all."""
+    from core import security, startup_checks
+    for compose in ("docker-compose.yml",):
+        line = re.search(r"BASIC_AUTH_USERS: (\S+)", open(compose).read()).group(1)
+        users = security.parse_basic_users(line)
+        assert {"admin", "editor", "reviewer", "approver", "viewer", "auditor"} <= set(users), compose
+        assert users["auditor"].role == "auditor"
+        monkeypatch.setenv("LEDGER_HMAC_KEY", "a-real-key")
+        for name, user in users.items():
+            monkeypatch.setattr(security, "basic_users", {name: user})
+            assert any("demo password" in p for p in startup_checks.problems()), (compose, name)
 
 
 @pytest.mark.parametrize("env", ["development", "test", "staging"])

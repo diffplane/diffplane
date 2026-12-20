@@ -381,15 +381,25 @@ SECRET_NAME = re.compile(
 # Fields that name or describe a secret without holding it: an ARN, id, name, type...
 NOT_SECRET_NAME = re.compile(
     r"(_arn|_arns|_id|_ids|_name|_names|_type|_types|_version|_versions|_length|_count|_enabled|"
-    r"_ttl|_path|_paths|_url|_algorithm|_expiration|_expires|_rotation|_policy)$", re.I)
+    r"_ttl|_path|_paths|_url|_algorithm|_expiration|_expires|_rotation|_policy|_status|_stages)$", re.I)
 
 
 def is_secret_name(key: Any) -> bool:
     return isinstance(key, str) and bool(SECRET_NAME.search(key)) and not NOT_SECRET_NAME.search(key)
 
 
+def _is_block(value: Any) -> bool:
+    """A nested block (object, or list of objects): its fields are judged one by one."""
+    return isinstance(value, dict) or (isinstance(value, list) and bool(value)
+                                       and all(isinstance(v, dict) for v in value))
+
+
 def mask_named_secrets(value: Any) -> Tuple[Any, int]:
-    """`value` with every field named like a secret masked; and how many were."""
+    """`value` with every field named like a secret masked; and how many were.
+
+    A field named like a secret that holds a nested block (RDS `master_user_secret`
+    holds the secret's ARN and status, not the secret) is searched inside instead of
+    masked whole; one holding a value or a list of values is masked."""
     count = 0
 
     def walk(node: Any) -> Any:
@@ -397,7 +407,7 @@ def mask_named_secrets(value: Any) -> Tuple[Any, int]:
         if isinstance(node, dict):
             out = {}
             for k, v in node.items():
-                if is_secret_name(k) and v not in (None, "", [], {}, False, AUDIT_MASK):
+                if is_secret_name(k) and v not in (None, "", [], {}, False, AUDIT_MASK) and not _is_block(v):
                     out[k] = AUDIT_MASK
                     count += 1
                 else:

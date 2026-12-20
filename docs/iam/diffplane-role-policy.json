@@ -1,0 +1,15 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeRunnerLaunchersOnly",
+      "Effect": "Allow",
+      "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+      "Resource": [
+        "arn:aws:iam::222222222222:role/diffplane-launcher",
+        "arn:aws:iam::333333333333:role/diffplane-launcher",
+        "arn:aws:iam::444444444444:role/diffplane-launcher"
+      ]
+    }
+  ]
+}

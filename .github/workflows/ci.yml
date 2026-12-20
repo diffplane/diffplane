@@ -112,9 +112,12 @@ jobs:
           done
 
       - name: Run integration smoke tests
+        # The test data (tests/fixtures: Terraform states with fake secrets, a fake
+        # GitLab project) is copied in: the image leaves tests/ out.
         run: |
+          docker compose cp tests/fixtures app:/tmp/diffplane-test-fixtures
           docker compose exec -T -w /app app \
-            env SMOKE_BASE_URL=http://localhost:8080 \
+            env SMOKE_BASE_URL=http://localhost:8080 SMOKE_FIXTURES=/tmp/diffplane-test-fixtures \
             python scripts/smoke_test.py
 
       - uses: actions/setup-node@v4

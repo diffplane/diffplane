@@ -112,8 +112,8 @@ services:
       # Hashed with scrypt via scripts/hash_password.py. Plaintext still authenticates
       # but logs a warning at startup. Credentials are unchanged:
       #   admin/adminpass, editor/editorpass, reviewer/reviewerpass, approver/approverpass,
-      #   viewer/viewpass
-      BASIC_AUTH_USERS: admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor,approver:scrypt.a011006828ab3403c8254ef091f35d8d.2bf4b76d7b5f169c4039a3f2bdf06e439bdd200bcec17177bdddc274500c3cf7:editor
+      #   viewer/viewpass, auditor/auditorpass
+      BASIC_AUTH_USERS: admin:scrypt.b4eba6ae30c695f2375f88979b93db27.ebd1a1fdadfa3da8d656f7d86460bb5c9156f8dfa2ca3c87fc99474bac360670:admin,editor:scrypt.60a3e7debdee8bc36dce341f73f81381.8266a924901962a2ac8e256a2b3f100aab642cf1a18436cfb5ede2eb37ba9df0:editor,viewer:scrypt.8ec1a498fe1b1295a502f022a95373fa.8c00aaa153d91a132755fc9759d6db886625d28b3a2113264dcfa6ee67a53db9:viewer,reviewer:scrypt.2cd6af985fa3f724c2799141745f17f6.b1f8c3d12b06460047dc0d990bf87d584019a19384115a076cdc554018dd5eef:editor,approver:scrypt.a011006828ab3403c8254ef091f35d8d.2bf4b76d7b5f169c4039a3f2bdf06e439bdd200bcec17177bdddc274500c3cf7:editor,auditor:scrypt.f184e9088808714b859f4c6c6697a2e1.823f0b3b1fdd3088ea528ac97ca81b503a85bb406ec0fdeb8534cf3b20ca52cf:auditor
       # Keycloak/OIDC settings
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REALM: diffplane

@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DiffplanePodsOnly",
+      "Effect": "Allow",
+      "Principal": { "Service": "pods.eks.amazonaws.com" },
+      "Action": ["sts:AssumeRole", "sts:TagSession"],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/eks-cluster-name": "DIFFPLANE_EKS_CLUSTER",
+          "aws:RequestTag/kubernetes-namespace": "DIFFPLANE_NAMESPACE",
+          "aws:RequestTag/kubernetes-service-account": "DIFFPLANE_SERVICE_ACCOUNT"
+        }
+      }
+    }
+  ]
+}

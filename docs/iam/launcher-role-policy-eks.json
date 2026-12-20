@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "FindTheRunnerCluster",
+      "Effect": "Allow",
+      "Action": "eks:DescribeCluster",
+      "Resource": "arn:aws:eks:REGION:ACCOUNT_ID:cluster/EKS_CLUSTER"
+    },
+    {
+      "Sid": "PinTheImageDigest",
+      "Effect": "Allow",
+      "Action": "ecr:DescribeImages",
+      "Resource": "arn:aws:ecr:REGION:ACCOUNT_ID:repository/RUNNER_IMAGE_REPOSITORY"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "section": "runners",
+  "nav": {
+    "label": "Runners",
+    "icon": "i-terminal",
+    "group": "Infrastructure",
+    "title": "Governed Runners",
+    "subtitle": "Where deployments run: OpenTofu containers started per deployment on ECS or EKS, Ansible on Receptor nodes. Defined four-eyes."
+  },
+  "html": "section.html",
+  "scripts": ["runners.js"],
+  "styles": []
+}

@@ -66,4 +66,25 @@ refuses "${R[@]}" --set receptor.secrets.client= || fail "receptor without a cli
 refuses "${R[@]}" --set receptor.peers=null || fail "receptor with no execution node rendered"
 refuses "${R[@]}" --set receptor.secrets.provider=aws || fail "aws provider without a region rendered"
 
+# Governed runners: several AWS environments render into the JSON list the plugin reads;
+# a malformed list is refused at install time, not discovered by a running pod.
+E=(--set existingSecret=x
+   --set 'governedRunner.environments[0].name=prod' --set-string 'governedRunner.environments[0].accountId=111111111111'
+   --set 'governedRunner.environments[0].region=eu-central-1'
+   --set 'governedRunner.environments[0].roleArn=arn:aws:iam::111111111111:role/diffplane-launcher'
+   --set 'governedRunner.environments[1].name=stg' --set-string 'governedRunner.environments[1].accountId=222222222222'
+   --set 'governedRunner.environments[1].region=eu-central-1'
+   --set 'governedRunner.environments[1].roleArn=arn:aws:iam::222222222222:role/diffplane-launcher')
+cm=$(helm template diffplane "$CHART" "${E[@]}" --show-only templates/configmap.yaml)
+grep -q 'GOVERNED_RUNNER_ENVIRONMENTS: .*role/diffplane-launcher.*222222222222:role/diffplane-launcher' <<<"$cm" \
+  || fail "runner environments not rendered"
+refuses "${E[@]}" --set 'governedRunner.environments[1].name=prod' || fail "duplicate runner environment rendered"
+refuses "${E[@]}" --set-string 'governedRunner.environments[1].accountId=111111111111' \
+  || fail "runner environment with a role in another account rendered"
+refuses --set existingSecret=x --set 'governedRunner.environments[0].name=prod' \
+  --set 'governedRunner.environments[0].accountId=1.11111111111e+11' --set 'governedRunner.environments[0].region=eu-central-1' \
+  || fail "account id read as a number rendered"
+refuses --set existingSecret=x --set 'config.GOVERNED_RUNNER_ENVIRONMENTS=[]' \
+  || fail "runner environments set past governedRunner.environments"
+
 echo "chart lints, renders, and the guards fire"

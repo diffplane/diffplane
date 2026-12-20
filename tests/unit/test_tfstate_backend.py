@@ -620,6 +620,31 @@ def test_auditors_download_state_with_secrets_masked(env):
     assert "hunter2" in env.client.get(url).text
 
 
+def test_fixture_states_through_the_backend(env):
+    """tests/fixtures/tfstate through the HTTP backend: admins get the bytes back, auditors no secret."""
+    from pathlib import Path
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "tfstate"
+    for i, path in enumerate(sorted(fixtures.glob("*.tfstate"))):
+        st = json.loads(path.read_text())
+        expect = json.loads(path.with_suffix(".expect.json").read_text())
+        st["serial"] = 1
+        workspace = f"fixture{i}"
+        env.user["role"] = "admin"
+        seed(env, workspace=workspace, st=st)
+        versions = env.client.get(f"{tfb.PREFIX}/workspaces/{workspace}/versions").json()
+        version_id = (versions["versions"] if isinstance(versions, dict) else versions)[0]["id"]
+        url = f"{tfb.PREFIX}/workspaces/{workspace}/versions/{version_id}/state"
+        assert env.client.get(url).json() == st
+        env.user["role"] = "auditor"
+        r = env.client.get(url)
+        assert r.status_code == 200, r.text
+        assert expect["secret_marker"] not in r.text, path.name
+        assert all(v in r.text for v in expect["kept"]), path.name
+        assert int(r.headers["x-diffplane-secrets-masked"]) >= expect["min_masked"]
+        rows = env.client.get(f"{tfb.PREFIX}/workspaces/{workspace}/resources", params={"attributes": True})
+        assert rows.status_code == 200 and expect["secret_marker"] not in rows.text, path.name
+
+
 def test_graph(env):
     app = res("null_resource", "web", {"id": "a"}, module="module.app", deps=["module.net.null_resource.vpc"])
     seed(env, st=state(1, NET, app))

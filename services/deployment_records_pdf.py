@@ -146,6 +146,35 @@ def _execution(ex: Dict[str, Any], st) -> List[Any]:
                              ("Revision", ex.get("revision")), ("Prune", "yes" if ex.get("prune") else "no")], st))
     else:
         flow.append(_fields([("Executor", ex.get("executor")), ("Settings SHA-256", ex.get("settings_sha256"))], st))
+    runner = ex.get("runner")
+    if runner:
+        flow += [Spacer(1, 4), Paragraph("Runner (governed)", st["h3"])]
+        if runner.get("unavailable"):
+            flow.append(_p(f"{runner.get('runner_id')}: {runner['unavailable']}", st["body"]))
+        else:
+            session = runner.get("aws_session") or {}
+            pairs = [
+                ("Runner", f"{runner.get('runner_id')} version #{runner.get('version')} ({runner.get('kind')})"),
+                ("Proposed / approved by", f"{runner.get('proposed_by')} / {runner.get('approved_by')}"
+                                           f"{' (signed)' if runner.get('decision_signed') else ' (NOT signed)'}"),
+                ("Definition SHA-256", runner.get("definition_sha256")),
+            ]
+            if runner.get("kind") == "receptor":
+                pairs += [("Receptor node", runner.get("node_id")), ("Datacenter", runner.get("datacenter"))]
+            else:
+                pairs += [
+                    ("AWS account / region", f"{runner.get('account_id')} / {runner.get('region')}"),
+                    ("Launcher role", runner.get("role_arn") or "Diffplane's own role"),
+                    ("AWS session (CloudTrail)", session.get("assumed_role_arn") or session.get("session_name")),
+                    ("Source identity", session.get("source_identity")),
+                    ("Cluster", runner.get("cluster")), ("Image", runner.get("image")),
+                    ("Task definition", runner.get("task_definition_arn")),
+                    ("Task / Job", runner.get("external_id")),
+                    ("Source archive SHA-256", runner.get("source_sha256")),
+                    ("Exit code (platform / job)", f"{runner.get('exit_code')} / {runner.get('reported_exit_code')}"),
+                    ("Stop reason", runner.get("stop_reason")),
+                ]
+            flow.append(_fields([(k, v) for k, v in pairs if v not in (None, "")], st))
     return flow
 
 

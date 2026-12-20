@@ -336,7 +336,7 @@ ever exercised on untampered data proves nothing.
 
 `DIFFPLANE_ENV=PRODUCTION` (any case) turns development features off.
 **Any other value, or none, is development mode** -- so every production
-installation must set `PRODUCTION`. The Helm chart does by default; the compose files set
+installation must set `PRODUCTION`. The Helm chart does by default; the compose file sets
 `DEV`.
 
 | | `PRODUCTION` | anything else, or unset |

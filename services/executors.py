@@ -73,6 +73,29 @@ async def fetch_source(config: Dict[str, Any]) -> bytes:
     return await gitlab.fetch_archive(source["project_id"], config["commit_sha"], MAX_ARCHIVE_BYTES)
 
 
+# --- Governed runners ----------------------------------------------------------
+
+def runner_required() -> bool:
+    """DEPLOY_REQUIRE_GOVERNED_RUNNER: every OpenTofu, Ansible and Taskfile deployment
+    must name an approved runner (docs/GOVERNED_RUNNERS.md)."""
+    return os.getenv("DEPLOY_REQUIRE_GOVERNED_RUNNER", "false").strip().lower() == "true"
+
+
+def _governed_runner():
+    plugin = plugin_registry.get_plugin("governed_runner")
+    if plugin is None:
+        raise RuntimeError("These deploy settings name a governed runner (settings.runner_id), "
+                           "but the governed_runner plugin is not enabled")
+    return plugin
+
+
+def _without_runner(executor: str) -> Optional["Outcome"]:
+    if runner_required():
+        return Outcome("failed", error=f"DEPLOY_REQUIRE_GOVERNED_RUNNER is set and these {executor} deploy settings "
+                                       "name no runner (settings.runner_id)")
+    return None
+
+
 # --- Ansible and Taskfile via Receptor ---------------------------------------
 
 def _diffplane_vars(deployment, config: Dict[str, Any]) -> Dict[str, str]:
@@ -148,6 +171,15 @@ async def run_task(deployment, config: Dict[str, Any], db) -> Outcome:
 
 async def _run_on_receptor(deployment, config: Dict[str, Any], db, job: Dict[str, Any]) -> Outcome:
     s = config["settings"]
+    runner_info = None
+    node_id = s.get("target_node_id")
+    if s.get("runner_id"):
+        try:
+            node_id, runner_info = _governed_runner().receptor_node(db, s["runner_id"])
+        except Exception as e:
+            return Outcome("failed", error=str(e))
+    elif (refused := _without_runner(job["mode"])) is not None:
+        return refused
     receptor_plugin = plugin_registry.get_plugin("ansible_receptor")
     if not receptor_plugin:
         raise RuntimeError("Ansible Receptor plugin not available")
@@ -172,7 +204,7 @@ async def _run_on_receptor(deployment, config: Dict[str, Any], db, job: Dict[str
             job_id = await client.submit_job(
                 ["source=archive", f"job_b64={job_b64}"],
                 payload_path=f.name,
-                node_id=s.get("target_node_id"),
+                node_id=node_id,
             )
         deployment.receptor_job_id = job_id
         db.commit()
@@ -186,11 +218,12 @@ async def _run_on_receptor(deployment, config: Dict[str, Any], db, job: Dict[str
         if state in ("Succeeded", "Failed"):
             logs = await client.get_job_results(job_id)
             logs, facts = _take_facts(deployment, config, db, logs, state.lower())
+            extra = {**({"facts": facts} if facts else {}),
+                     **({"runner": {**runner_info, "node_id": node_id}} if runner_info else {})}
             if state == "Succeeded":
-                summary = {"state": "succeeded", "receptor_job_id": job_id}
-                return Outcome("succeeded", logs, summary={**summary, "facts": facts} if facts else summary)
+                return Outcome("succeeded", logs, summary={"state": "succeeded", "receptor_job_id": job_id, **extra})
             return Outcome("failed", logs, error=status.get("Detail") or status.get("Error") or f"{job['mode']} run failed",
-                           summary={"state": "failed", "receptor_job_id": job_id, "facts": facts} if facts else None)
+                           summary={"state": "failed", "receptor_job_id": job_id, **extra} if extra else None)
     return Outcome("timeout", error=f"Deployment timed out after {settings.deployment_timeout_seconds}s")
 
 
@@ -249,6 +282,19 @@ async def run_terraform(deployment, config: Dict[str, Any], db) -> Outcome:
 
 async def _run_terraform(deployment, config: Dict[str, Any], db, backend: Optional[Dict[str, str]] = None) -> Outcome:
     s = config["settings"]
+    if s.get("runner_id"):
+        try:
+            result = await _governed_runner().run_opentofu(
+                deployment, config, db, backend=backend,
+                heartbeat=lambda: _heartbeat(deployment.deployment_id))
+        except LeaseLost:
+            raise
+        except Exception as e:  # nothing ran: the runner was refused or could not start
+            return Outcome("failed", error=str(e))
+        return Outcome(result["state"], result["logs"], result["error"], result["summary"])
+    refused = _without_runner("terraform")
+    if refused is not None:
+        return refused
     address = _terraform_address(s.get("executor_id"), db)
     url = address if address.startswith("http") else f"http://{address}"
     archive = await _keeping_lease(deployment.deployment_id, fetch_source(config))

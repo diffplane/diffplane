@@ -51,9 +51,26 @@ docker compose up -d --build
 ```
 
 ### 2. Execute the smoke test script
+
+It runs inside the app container, like in CI. Its test data (`tests/fixtures`) is
+copied in first, because the image leaves `tests/` out:
+
 ```bash
-python3 scripts/smoke_test.py
+docker compose cp tests/fixtures app:/tmp/diffplane-test-fixtures
+docker compose exec -T -w /app app env SMOKE_BASE_URL=http://localhost:8080 \
+  SMOKE_FIXTURES=/tmp/diffplane-test-fixtures python scripts/smoke_test.py
 ```
+
+Besides the core workflow, it checks with that data:
+
+* **The auditor role** (`auditor` / `auditorpass`): it verifies and exports what admins do, and is refused every change.
+* **Terraform state masking:** every state in `tests/fixtures/tfstate` is written through the
+  real http backend as Terraform writes it. Admins download it as stored; the auditor's copy
+  contains none of the fixture's secrets and all of its other values.
+* **GitLab merge requests** from a fake GitLab (`scripts/fake_gitlab.py`, serving
+  `tests/fixtures/gitlab/release_project.json` on localhost inside the container): Diffplane
+  connects, lists the merge requests, turns the release branch into a change, counts the
+  GitLab approvals of the mapped editor and reviewer, and refuses the auditor's.
 
 ---
 

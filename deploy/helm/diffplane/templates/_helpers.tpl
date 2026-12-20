@@ -143,6 +143,7 @@ Helm surfaces these at install/upgrade time, before anything reaches the cluster
 {{- fail "\n\nreceptor.secrets.provider=aws needs receptor.secrets.region.\n" }}
 {{- end }}
 {{- end }}
+{{- include "diffplane.validateRunnerEnvironments" . }}
 {{- if eq (.Values.config.CORS_ALLOW_ORIGINS | toString) "*" }}
 {{- fail "\n\nCORS_ALLOW_ORIGINS must not be \"*\". Wildcard origins cannot be combined with cookie\nauthentication; the application rejects this at startup. List exact origins.\n" }}
 {{- end }}
@@ -253,4 +254,56 @@ workers never need the CA key.
 {{- define "diffplane.environment" -}}
 {{- $e := .Values.config.DIFFPLANE_ENV | default "" | toString | trim | lower -}}
 {{- if has $e (list "production") }}production{{ else }}{{ $e | default "development" }}{{ end -}}
+{{- end }}
+
+{{/*
+Governed runners: governedRunner.environments as the JSON list the plugin reads
+(GOVERNED_RUNNER_ENVIRONMENTS, plugins/governed_runner/environments.py).
+*/}}
+{{- define "diffplane.runnerEnvironments" -}}
+{{- $out := list -}}
+{{- range .Values.governedRunner.environments -}}
+{{- $out = append $out (dict
+      "name" .name
+      "account_id" (toString .accountId)
+      "region" .region
+      "role_arn" (.roleArn | default "")
+      "external_id" (.externalId | default "")
+      "deploy_environments" (.deployEnvironments | default list)
+      "description" (.description | default "")) -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end }}
+
+{{/*
+The checks the plugin makes again at startup, made at install time so a wrong
+list never reaches a running pod.
+*/}}
+{{- define "diffplane.validateRunnerEnvironments" -}}
+{{- if hasKey .Values.config "GOVERNED_RUNNER_ENVIRONMENTS" }}
+{{- fail "\n\nSet governed runner environments under governedRunner.environments, not\nconfig.GOVERNED_RUNNER_ENVIRONMENTS.\n" }}
+{{- end }}
+{{- $seen := dict -}}
+{{- range .Values.governedRunner.environments }}
+{{- $name := .name | default "" | toString }}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,31}$" $name) }}
+{{- fail (printf "\n\ngovernedRunner.environments: %q is not a name (1-32 lowercase letters, digits, '-').\n" $name) }}
+{{- end }}
+{{- if hasKey $seen $name }}
+{{- fail (printf "\n\ngovernedRunner.environments names %s twice.\n" $name) }}
+{{- end }}
+{{- $_ := set $seen $name true }}
+{{- $account := .accountId | default "" | toString }}
+{{- if not (regexMatch "^[0-9]{12}$" $account) }}
+{{- fail (printf "\n\ngovernedRunner.environments %s: accountId must be 12 digits in quotes (\"111111111111\"),\nnot %s.\n" $name $account) }}
+{{- end }}
+{{- if not (regexMatch "^[a-z]{2}(-gov)?-[a-z]+-[0-9]$" (.region | default "" | toString)) }}
+{{- fail (printf "\n\ngovernedRunner.environments %s: region must be an AWS region, e.g. eu-central-1.\n" $name) }}
+{{- end }}
+{{- with .roleArn }}
+{{- if not (regexMatch (printf "^arn:aws[a-z-]*:iam::%s:role/" $account) .) }}
+{{- fail (printf "\n\ngovernedRunner.environments %s: roleArn must be a role in account %s.\n" $name $account) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

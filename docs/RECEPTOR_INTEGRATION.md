@@ -227,14 +227,16 @@ It is not created by `docker compose up`; run `scripts/setup-keycloak.sh`, which
 creates the `alice` / `bob` / `charlie` users:
 
 ```bash
-scripts/setup-keycloak.sh
+scripts/setup-keycloak.sh          # prints the client secret
+export CLIENT_SECRET=...           # "Client secret:" from the script
 
 TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-connect/token' \
   -H 'Content-Type: application/x-www-form-urlencoded' \
-  -d 'username=alice' \
-  -d 'password=admin123' \
+  -d 'username=admin' \
+  -d 'password=adminpass' \
   -d 'grant_type=password' \
-  -d 'client_id=diffplane-api' | jq -r '.access_token')
+  -d 'client_id=diffplane-api' \
+  -d "client_secret=$CLIENT_SECRET" | jq -r '.access_token')
 
 # then pass -H "Authorization: Bearer $TOKEN" instead of -b cookies.txt
 ```

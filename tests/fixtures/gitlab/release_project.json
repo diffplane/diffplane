@@ -1,0 +1,127 @@
+{
+  "about": "A GitLab project for the integration smoke test (scripts/fake_gitlab.py serves it). Release branch release/2026.12 has a release MR !7 at the branch head, and a feature MR !6 into it. The test maps gl-editor, gl-reviewer and gl-auditor to Diffplane users and has them approve !7 in GitLab.",
+  "token": "fixture-gitlab-token-not-real",
+  "project": {
+    "id": 424242,
+    "name": "fixture-release",
+    "path_with_namespace": "smoke/fixture-release",
+    "web_url": "https://gitlab.fixture.example/smoke/fixture-release",
+    "default_branch": "main"
+  },
+  "branches": [
+    {
+      "name": "release/2026.12",
+      "commit": {
+        "id": "5eed00000000000000000000000000000000f1a7",
+        "short_id": "5eed0000",
+        "title": "Release 2026.12",
+        "committed_date": "2026-12-18T09:20:00.000Z"
+      },
+      "merged": false,
+      "protected": true
+    }
+  ],
+  "merge_base": "ba5e000000000000000000000000000000000001",
+  "commits": [
+    {
+      "id": "5eed00000000000000000000000000000000f1a7",
+      "short_id": "5eed0000",
+      "title": "Payments: retry declined cards once",
+      "author_name": "Dev Fixture",
+      "author_email": "dev@fixture.example",
+      "committer_name": "Dev Fixture",
+      "committer_email": "dev@fixture.example",
+      "created_at": "2026-12-18T09:20:00.000Z",
+      "parent_ids": [
+        "ba5e000000000000000000000000000000000001"
+      ]
+    }
+  ],
+  "tags": [],
+  "merge_requests": [
+    {
+      "id": 9007,
+      "iid": 7,
+      "project_id": 424242,
+      "title": "Release 2026.12",
+      "state": "opened",
+      "draft": false,
+      "source_branch": "release/2026.12",
+      "target_branch": "main",
+      "sha": "5eed00000000000000000000000000000000f1a7",
+      "author": {
+        "id": 10,
+        "username": "gl-dev"
+      },
+      "web_url": "https://gitlab.fixture.example/smoke/fixture-release/-/merge_requests/7",
+      "created_at": "2026-12-18T09:00:00.000Z",
+      "updated_at": "2026-12-18T09:30:00.000Z",
+      "merged_at": null
+    },
+    {
+      "id": 9006,
+      "iid": 6,
+      "project_id": 424242,
+      "title": "Payments: retry declined cards once",
+      "state": "opened",
+      "draft": false,
+      "source_branch": "feature/payments-retry",
+      "target_branch": "release/2026.12",
+      "sha": "feed000000000000000000000000000000000002",
+      "author": {
+        "id": 10,
+        "username": "gl-dev"
+      },
+      "web_url": "https://gitlab.fixture.example/smoke/fixture-release/-/merge_requests/6",
+      "created_at": "2026-12-18T09:00:00.000Z",
+      "updated_at": "2026-12-18T09:30:00.000Z",
+      "merged_at": null
+    }
+  ],
+  "users": [
+    {
+      "id": 10,
+      "username": "gl-dev",
+      "name": "Dev Fixture",
+      "email": "dev@fixture.example"
+    },
+    {
+      "id": 11,
+      "username": "gl-editor",
+      "name": "Editor Fixture",
+      "email": "editor@fixture.example"
+    },
+    {
+      "id": 12,
+      "username": "gl-reviewer",
+      "name": "Reviewer Fixture",
+      "email": "reviewer@fixture.example"
+    },
+    {
+      "id": 13,
+      "username": "gl-auditor",
+      "name": "Auditor Fixture",
+      "email": "auditor@fixture.example"
+    }
+  ],
+  "identities": {
+    "gl-editor": "editor",
+    "gl-reviewer": "reviewer",
+    "gl-auditor": "auditor"
+  },
+  "expect": {
+    "release_branch": "release/2026.12",
+    "release_mr": 7,
+    "merge_requests": [
+      6,
+      7
+    ],
+    "counted": [
+      "editor",
+      "reviewer"
+    ],
+    "refused": {
+      "auditor": "approving needs editor"
+    }
+  }
+}

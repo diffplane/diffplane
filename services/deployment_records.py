@@ -233,6 +233,30 @@ def _execution(deployment, config: Dict[str, Any], summary: Dict[str, Any]) -> D
                         "prune": bool(s.get("prune"))})
     else:
         section["tool"] = executor
+    if isinstance(summary.get("runner"), dict):
+        section["runner"] = runner_section(summary["runner"])
+    elif s.get("runner_id"):
+        section["runner"] = {"runner_id": s["runner_id"], "unavailable": "the runner did not start"}
+    return section
+
+
+RUNNER_KEYS = (
+    "runner_id", "version", "kind", "definition_sha256", "proposed_by", "approved_by", "approved_at",
+    "decision_signed", "account_id", "region", "role_arn", "cluster", "image", "node_id", "datacenter",
+    "job_id", "external_id", "task_definition_arn", "exit_code", "reported_exit_code", "source_sha256", "stop_reason",
+)
+
+
+def runner_section(runner: Dict[str, Any]) -> Dict[str, Any]:
+    """Where the deployment ran (plugins/governed_runner): the approved runner
+    version, who proposed and approved it, the image digest, the AWS session that
+    started it (CloudTrail finds it by session name), and how it ended."""
+    section = {k: runner.get(k) for k in RUNNER_KEYS if runner.get(k) is not None}
+    session = runner.get("aws_session")
+    if isinstance(session, dict):
+        section["aws_session"] = {k: session.get(k) for k in
+                                  ("account_id", "region", "role_arn", "assumed_role_arn", "session_name",
+                                   "source_identity") if session.get(k)}
     return section
 
 
