@@ -75,6 +75,18 @@ signature = hashlib.sha256(canonical.encode()).hexdigest()
 ```
 
 The signature is stored in the database. If the same payload arrives again, it's rejected as a duplicate.
+Two copies arriving at the same moment are a duplicate too: the second insert hits the
+unique index on (source, signature) and is reported as a duplicate, not as an error.
+
+### What is stored
+
+Each event row holds the source, event type, payload hash, event id, timestamps and
+sender address, and only these request headers, whatever the caller passes:
+`X-Gitlab-Event`, `X-Gitlab-Event-UUID`, `X-Gitlab-Webhook-UUID`, `X-Gitlab-Instance`,
+`X-GitHub-Event`, `X-GitHub-Delivery`, `X-GitHub-Hook-ID`, `Content-Type` and
+`User-Agent` (`webhook_replay_protection.STORED_HEADERS`). Never the shared secret
+(`X-Gitlab-Token`), a signature header or `Authorization`. Migration 0028 cleared the
+headers stored before.
 
 ### Event ID Tracking
 
@@ -162,10 +174,7 @@ async def gitlab_webhook(request: Request, db: Session = Depends(get_db)):
         event_id=event_id,
         remote_timestamp=remote_timestamp,
         remote_ip=request.client.host,
-        headers={
-            "X-Gitlab-Event": event_type,
-            "X-Gitlab-Token": request.headers.get("X-Gitlab-Token")
-        }
+        headers={"X-Gitlab-Event": event_type},
     )
     
     if not is_valid:
@@ -217,7 +226,9 @@ async def argocd_webhook(request: Request, db: Session = Depends(get_db)):
 
 ### Cleanup Old Events
 
-Run periodically (e.g., daily cron job):
+The app deletes events older than `WEBHOOK_EVENT_RETENTION_DAYS` (default `30`; `0`
+keeps them) once a day, from startup (`run_periodic_cleanup`). Replay checks look back
+only over the replay window, so older rows only grow the table. To clean up by hand:
 
 ```python
 from webhook_replay_protection import WebhookReplayProtection
@@ -354,17 +365,9 @@ replay_protection = WebhookReplayProtection(
 
 **Symptom**: `webhook_events` table is large
 
-**Solution**:
-```python
-# Run cleanup more frequently
-replay_protection.cleanup_old_events(days=7)  # Keep only 1 week
-
-# Or add scheduled job
-@app.on_event("startup")
-@repeat_every(seconds=86400)  # Daily
-async def cleanup_webhooks():
-    replay_protection.cleanup_old_events(days=30)
-```
+**Solution**: keep fewer days, e.g. `WEBHOOK_EVENT_RETENTION_DAYS=7`. The daily
+cleanup then keeps one week. Check that it runs: a failure is logged as
+`Webhook event cleanup failed`.
 
 ## Testing
 

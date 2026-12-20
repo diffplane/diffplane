@@ -19,6 +19,19 @@ const MERMAID_INIT = INDEX.match(/window\.mermaid\.initialize\(\{[^}]*\}\);/)![0
 const POLICIES = fs.readdirSync(path.join(ROOT, 'policies')).filter(f => f.endsWith('.rego')).sort();
 const FACTS_GRAPH = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'mermaid', 'facts_change_graph.mmd'), 'utf8');
 
+// Every ```mermaid block in the Markdown docs (GitHub draws them; a syntax error shows
+// as an error box there).
+function markdownFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return ['node_modules', '.git', 'test-results', 'playwright-report'].includes(e.name) ? [] : markdownFiles(full);
+    return e.name.endsWith('.md') ? [full] : [];
+  });
+}
+const DOC_DIAGRAMS = markdownFiles(ROOT).flatMap(file =>
+  [...fs.readFileSync(file, 'utf8').matchAll(/^```mermaid\n([\s\S]*?)^```/gm)]
+    .map((m, i) => ({ name: `${path.relative(ROOT, file)} #${i + 1}`, source: m[1] })));
+
 async function open(page: Page, mermaidTag = MERMAID_TAG) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8">${mermaidTag}` +
     `<script src="/app.js"></script></head><body><div id="stage"></div></body></html>`;
@@ -33,7 +46,7 @@ async function open(page: Page, mermaidTag = MERMAID_TAG) {
   await page.goto(`${ORIGIN}/`);
 }
 
-type Drawn = { nodes: number; lineBreaks: number; bold: number; scripts: number; handlers: number; syntaxError: boolean };
+type Drawn = { nodes: number; actors: number; lineBreaks: number; bold: number; scripts: number; handlers: number; syntaxError: boolean };
 
 async function draw(page: Page, source: string): Promise<Drawn> {
   return page.evaluate(async (src) => {
@@ -45,6 +58,7 @@ async function draw(page: Page, source: string): Promise<Drawn> {
     await new Promise(r => setTimeout(r, 100));
     return {
       nodes: div.querySelectorAll('g.node').length,
+      actors: div.querySelectorAll('.actor').length,
       lineBreaks: div.querySelectorAll('br').length,
       bold: div.querySelectorAll('b').length,
       scripts: div.querySelectorAll('script').length,
@@ -91,6 +105,18 @@ test.describe('Mermaid graphs', () => {
     expect(drawn.scripts).toBe(0);
     expect(drawn.handlers).toBe(0);
     expect(await page.evaluate(() => (window as any).PWNED ?? null)).toBeNull();
+  });
+
+  test('every diagram in the docs draws', async ({ page }) => {
+    expect(DOC_DIAGRAMS.length).toBeGreaterThan(0);
+    await open(page);
+    await page.evaluate(MERMAID_INIT);
+    for (const { name, source } of DOC_DIAGRAMS) {
+      const drawn = await draw(page, source).catch(e => ({ error: String(e) }));
+      expect(drawn, name).not.toHaveProperty('error');
+      expect((drawn as Drawn).syntaxError, name).toBe(false);
+      expect((drawn as Drawn).nodes + (drawn as any).actors, name).toBeGreaterThan(0);
+    }
   });
 
   test('a build that does not match the pinned hash is not run', async ({ page }) => {

@@ -23,30 +23,32 @@ The Secrets Management plugin provides a critical security layer for Diffplane b
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                   Diffplane                           │
+│                   Diffplane                                 │
 │                                                             │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │         Secret Discovery Engine                    │    │
-│  │  - Scans Helm charts (values.yaml, templates)     │    │
-│  │  - Scans OpenTofu  code (.tf files)               │    │
-│  │  - Identifies secret references                    │    │
-│  └─────────────────────┬──────────────────────────────┘    │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │         Secret Discovery Engine                    │     │
+│  │  - Scans Helm charts (values.yaml, templates)      │     │
+│  │  - Scans OpenTofu  code (.tf files)                │     │
+│  │  - Identifies secret references                    │     │
+│  └─────────────────────┬──────────────────────────────┘     │
 │                        │                                    │
 │                        ▼                                    │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │         Discovered Secrets Database                │    │
-│  │  - Secret type (vault/aws/azure/gcp)              │    │
-│  │  - Secret path                                     │    │
-│  │  - Source file & line number                      │    │
-│  │  - Linked backend                                  │    │
-│  └────────────────────────────────────────────────────┘    │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │         Discovered Secrets Database                │     │
+│  │  - Secret type (vault/aws/azure/gcp)               │     │
+│  │  - Secret path                                     │     │
+│  │  - Source file & line number                       │     │
+│  │  - Linked backend                                  │     │
+│  └────────────────────────────────────────────────────┘     │
 │                                                             │
-│  ┌────────────────────────────────────────────────────┐    │
-│  │         Secret Manager Clients                     │    │
-│  │  - Write-only operations                           │    │
-│  │  - Rotate secrets                                  │    │
-│  │  - Check existence (without reading)               │    │
-│  └─────────────────────┬──────────────────────────────┘    │
+│  ┌────────────────────────────────────────────────────┐     │
+│  │         Secret Manager Clients                     │     │
+│  │  - Write-only operations                           │     │
+│  │  - Rotate secrets                                  │     │
+│  │  - Check existence (without reading)               │     │
+│  │  - Backend configs (tokens, keys) encrypted        │     │
+│  │    at rest when ENCRYPTION_KEY is set              │     │
+│  └─────────────────────┬──────────────────────────────┘     │
 └────────────────────────┼────────────────────────────────────┘
                          │
          ┌───────────────┼───────────────┐
@@ -505,20 +507,13 @@ logger.info(f"Rotated secret with value: {secret_value}")
 logger.info(f"Rotated secret at path: {secret_path}")
 ```
 
-### 2. Encrypt Backend Configurations
+### 2. Set ENCRYPTION_KEY
 
-Backend configurations contain credentials. In production:
-
-```python
-from cryptography.fernet import Fernet
-
-# Encrypt config before storing
-cipher = Fernet(encryption_key)
-encrypted_config = cipher.encrypt(json.dumps(config).encode())
-
-# Decrypt when retrieving
-decrypted_config = json.loads(cipher.decrypt(encrypted_config))
-```
+Backend configurations contain credentials (Vault tokens, cloud keys). With
+`ENCRYPTION_KEY` set, Diffplane stores each one encrypted (`core.crypto.EncryptedJSON`:
+the column holds `{"enc:v1": "<Fernet token>"}`) and decrypts it when the row is
+read. Migration 0028 encrypts configurations stored before. Without the key they are
+stored as they are, and the app logs a warning.
 
 ### 3. Use RBAC
 

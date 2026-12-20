@@ -26,27 +26,37 @@ The GitLab CI/CD plugin integrates Diffplane with GitLab pipelines to provide:
                                     │
                                     ▼
 ┌─────────────────────────────────────────────────────────────┐
-│              Diffplane (GitLab Plugin)                │
+│              Diffplane (GitLab Plugin)                      │
 │                                                             │
-│  ┌─────────────────┐       ┌──────────────────┐           │
-│  │ Webhook Handler │       │  API Client      │           │
-│  │ (receives)      │       │  (polls/queries) │           │
-│  └────────┬────────┘       └────────┬─────────┘           │
-│           │                         │                      │
-│           ▼                         ▼                      │
-│  ┌──────────────────────────────────────────┐             │
-│  │          Pipeline Database               │             │
-│  │  - Connections                           │             │
-│  │  - Projects                              │             │
-│  │  - Pipelines (with approval status)      │             │
-│  │  - Jobs                                  │             │
-│  └──────────────────────────────────────────┘             │
+│  ┌─────────────────┐       ┌──────────────────┐             │
+│  │ Webhook Handler │       │  API Client      │             │
+│  │ (signature and  │       │  (polls/queries) │             │
+│  │  replay checks) │       │                  │             │
+│  └────────┬────────┘       └────────┬─────────┘             │
+│           │                         │                       │
+│           ▼                         ▼                       │
+│  ┌──────────────────────────────────────────┐               │
+│  │          Pipeline Database               │               │
+│  │  - Connections: access token and webhook │               │
+│  │    secret encrypted at rest              │               │
+│  │  - Projects                              │               │
+│  │  - Pipelines (with approval status)      │               │
+│  │  - Jobs                                  │               │
+│  └──────────────────────────────────────────┘               │
 │                                                             │
-│  ┌──────────────────────────────────────────┐             │
-│  │        Approval Gate Logic               │             │
-│  │  - Auto-approve patterns                 │             │
-│  │  - Manual approval workflow              │             │
-│  └──────────────────────────────────────────┘             │
+│  ┌──────────────────────────────────────────┐               │
+│  │        Webhook events                    │               │
+│  │  - Kept for the replay check, without    │               │
+│  │    secret headers (X-Gitlab-Token)       │               │
+│  │  - Deleted after 30 days                 │               │
+│  │    (WEBHOOK_EVENT_RETENTION_DAYS)        │               │
+│  └──────────────────────────────────────────┘               │
+│                                                             │
+│  ┌──────────────────────────────────────────┐               │
+│  │        Approval Gate Logic               │               │
+│  │  - Auto-approve patterns                 │               │
+│  │  - Manual approval workflow              │               │
+│  └──────────────────────────────────────────┘               │
 └─────────────────────────────────────────────────────────────┘
 ```
 

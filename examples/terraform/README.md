@@ -28,6 +28,41 @@ status and executor ID.
 
 Generate a token with e.g. `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
 
+The executor never passes `EXECUTOR_TOKEN` to the `tofu` it runs: the code it plans
+could otherwise read the token and send this executor, or any other with the same
+token, anything to run.
+
+## A deployment is applied once
+
+A worker that loses its deployment's lease stops waiting and drops the connection,
+but the executor's `tofu apply` goes on. The worker that takes the deployment over
+sends the same request again. So the worker sends
+`idempotency_key: "<deployment id>:<command>"` with every run, and the executor runs an
+apply or destroy only once per key:
+
+```mermaid
+sequenceDiagram
+    participant A as Worker A
+    participant E as Executor
+    participant B as Worker B
+    A->>E: apply, idempotency_key dep-42:apply
+    Note over E: tofu apply starts
+    Note over A: lease lost: stops waiting,<br/>drops the connection
+    B->>E: apply, idempotency_key dep-42:apply<br/>(took the deployment over)
+    Note over E: same key, same request:<br/>no second apply
+    E-->>B: the first run's result, "repeated": true
+```
+
+* The request must match the first one in command, working directory, workspace and
+  variables. The source archive and the state-backend credentials may differ (each
+  attempt fetches the source and opens its own state transaction). A different
+  request under the same key gets `409`.
+* Plans and drift checks are not deduplicated, and a request without a key runs as
+  before.
+* Results are kept in memory for `EXECUTOR_IDEMPOTENCY_TTL_SECONDS`. A restarted
+  executor has stopped its runs, and its results are gone; run one executor per
+  address so that both workers reach the same one.
+
 ## Approval gate
 
 Through the `terraform_executor` plugin (`POST /api/plugins/terraform_executor/execute`),

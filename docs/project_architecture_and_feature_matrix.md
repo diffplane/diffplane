@@ -224,7 +224,17 @@ transition.
 | Local signing key sits in the app environment | With `SIGNER_BACKEND=local`, whoever holds both the app's environment and the database can forge approvals. Use `SIGNER_BACKEND=vault-transit` in production. |
 | Receptor mesh is not secured in the compose demo | Production setups get mutual TLS, signed work (nodes refuse anything else) and Diffplane-issued node certificates: the Helm chart's `receptor.enabled` sets it up ([RECEPTOR_INTEGRATION.md](RECEPTOR_INTEGRATION.md#securing-the-mesh)). The bundled `docker-compose.yml` still uses a plain `tcp-listener` for the demo. |
 | The Pulumi executor's shared token is optional | Diffplane sends `PULUMI_EXECUTOR_TOKEN` as a bearer token when it is set; no executor ships to check it, so also restrict the executor at the network level. |
-| A state-changing Pulumi run uses the approved environment's stack | `up`, `destroy` and the other state-changing commands run on the stack an admin mapped to the change's environment in the executor's metadata (`{"stacks": {"production": "org/app/prod"}}`), or else on the stack named after the environment. A request may only repeat that stack. |
+| ~~A state-changing Pulumi run could pick any stack~~ | Resolved. `up`, `destroy` and the other state-changing commands run on the stack an admin mapped to the change's environment in the executor's metadata (`{"stacks": {"production": "org/app/prod"}}`), or else on the stack named after the environment. A request may only repeat that stack. |
+| ~~Approval thresholds assumed two when OPA was down~~ | Resolved. An unreachable OPA makes approvals and deployments answer 503 (`OPA_FAIL_OPEN=true` restores the old fallback, audited). Deployment records then say the threshold was unavailable instead of guessing it. |
+| ~~Executor runs could add to what was approved~~ | Resolved. A state-changing OpenTofu run takes its workspace and variables from the change's deploy settings; a request may only repeat them. Variable names are checked before they reach the runner's script. |
+| ~~Rollbacks ignored the deployment window~~ | Resolved. A rollback is not re-approved, but it waits for the window and freezes like any deployment; two rollbacks at once get a 409. |
+| ~~Renovate approved patch updates when its policy denied or OPA failed~~ | Resolved. A `diffplane.renovate` decision stands; a deny or an OPA error leaves the update pending. A missing update type is not treated as a patch. |
+| ~~Any user's password opened the Terraform state backend~~ | Resolved. Only editors and admins sign in with a password (read-only jobs use a `read` token); a transaction's address accepts only that transaction's credentials; failed sign-ins are rate-limited (429); a whole-state unlock cannot release a transaction's lock. Viewers and auditors no longer get attribute values from the parser plugin. |
+| ~~Webhook secrets were stored in plaintext and in request headers~~ | Resolved. Webhook secrets and secret-backend configurations are encrypted at rest; stored webhook events keep only harmless headers, and are deleted after `WEBHOOK_EVENT_RETENTION_DAYS`. Migration 0028 converts existing rows. |
+| ~~Cost estimates planned unreviewed code on the deploy executor~~ | Resolved. A change's own code is planned only on an estimate executor with its own token ([TOFU_COST_ESTIMATION.md](TOFU_COST_ESTIMATION.md#where-a-changes-own-code-is-planned)); executors never pass their token to Terraform. |
+| ~~Credentials in URLs and redirects~~ | Resolved. ArgoCD repository credentials go in the request body, and the GitLab token is not sent on to a redirect at another origin (object storage). |
+| ~~No browser security headers~~ | Resolved. CSP (`frame-ancestors 'none'`, no plugins, no `<base>`, forms to self only), `X-Frame-Options`, `nosniff`, referrer policy, HSTS over HTTPS (`core/security_headers.py`). Mermaid is pinned by SRI hash and runs with `securityLevel: 'antiscript'`. The CSP does not restrict scripts yet: the UI uses inline handlers. |
+| ~~Unbounded inputs~~ | Resolved. Scan archives and fact captures are decompressed with limits; state-backend scope patterns match in linear time instead of a backtracking regex. |
 | Rate limiting is per-instance | `/login` is limited in-process only; it does not coordinate across replicas. |
 
 ### Architecture
@@ -239,6 +249,9 @@ transition.
 | Change history is not modelled | `status` is overwritten in place; transitions are only recoverable from the audit log. |
 | ~~No `author` on a change~~ | Resolved. The author is always the submitter and cannot be changed (ORM check and database trigger). Every change needs two approvers other than its author. |
 | Redis is unused by the app | It backs `argocd-repo-server` only. |
+| ~~One approval could hang the whole process~~ | Resolved. The OPA threshold is read before a change's row is locked, and the lock is taken only to check and record (409 if the policy input changed meanwhile). Postgres connections get `lock_timeout` (`DB_LOCK_TIMEOUT_MS`, 15 s). |
+| ~~A lost lease could apply a deployment twice~~ | Resolved. The worker sends the deployment as an idempotency key; the OpenTofu executor runs an apply once per key and gives a repeat the first run's result ([examples/terraform/README.md](../examples/terraform/README.md#a-deployment-is-applied-once)). Kept in the executor's memory, so one executor per address. |
+| ~~Blocking calls on the event loop~~ | Resolved. Password hashing, SMTP, plugin health checks (side by side, 6 s each) and audit verification run in threads; OPA decisions share one connection pool. |
 
 ### Not started
 

@@ -52,7 +52,8 @@ Out of scope:
 * Deployments that disable a safety default (`OPA_FAIL_OPEN=true`,
   `WEBHOOK_REQUIRE_SIGNATURE=false`, `COOKIE_SECURE=false` over HTTPS,
   `POLICY_IMPORT_ENABLED=true`, `ARGOCD_ALLOW_DIRECT_SYNC=true`,
-  `REQUIRE_GOVERNANCE_SIGNATURES=false`, an app connecting as the schema owner).
+  `REQUIRE_GOVERNANCE_SIGNATURES=false`, `C3X_ALLOW_DEPLOY_EXECUTOR=true`, an app
+  connecting as the schema owner).
 
 **In scope, explicitly:** any way for a user of the UI or API, or someone holding
 only the application's database login, to get a change deployed without two

@@ -262,29 +262,38 @@ Diffplane comes with a complete stack:
                      │ HTTP/REST
 ┌────────────────────▼────────────────────────────────────┐
 │            FastAPI Application (main.py)                │
-│  ┌──────────────────────────────────────────────────┐  │
+│  ┌───────────────────────────────────────────────────┐  │
+│  │  Security headers (core/security_headers.py)      │  │
+│  │  - CSP: no framing, plugins or <base> rewrites    │  │
+│  │  - X-Frame-Options, nosniff, Referrer-Policy      │  │
+│  │  - HSTS when served over HTTPS                    │  │
+│  └───────────────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────────────┐  │
 │  │  Authentication & Authorization                   │  │
-│  │  - Cookie-based auth                             │  │
-│  │  - RBAC (viewer/editor/admin)                    │  │
-│  └──────────────────────────────────────────────────┘  │
-│  ┌──────────────────────────────────────────────────┐  │
+│  │  - Cookie-based auth                              │  │
+│  │  - RBAC (viewer/auditor/editor/admin)             │  │
+│  └───────────────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────────────┐  │
 │  │  Core API Routes                                  │  │
-│  │  - Changes management                            │  │
-│  │  - Deployments tracking                          │  │
-│  │  - Health checks                                 │  │
-│  └──────────────────────────────────────────────────┘  │
-│  ┌──────────────────────────────────────────────────┐  │
+│  │  - Changes, approvals, deployments                │  │
+│  │  - Health checks                                  │  │
+│  │  - Blocking calls (login, SMTP, plugin            │  │
+│  │    health, audit checks) run in threads           │  │
+│  └───────────────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────────────┐  │
 │  │  Plugin System                                    │  │
-│  │  - Auto-discovery from plugins/                  │  │
-│  │  - Dynamic route mounting                        │  │
-│  │  - Health checks per plugin                      │  │
-│  └──────────────────────────────────────────────────┘  │
-└───────┬──────────────┬──────────────┬──────────────┬───┘
+│  │  - Auto-discovery from plugins/                   │  │
+│  │  - Dynamic route mounting                         │  │
+│  │  - Health checks per plugin, 6 s each             │  │
+│  └───────────────────────────────────────────────────┘  │
+└───────┬──────────────┬──────────────┬──────────────┬────┘
         │              │              │              │
         ▼              ▼              ▼              ▼
     ┌───────┐    ┌──────────┐   ┌──────────┐   ┌──────────┐
-    │  DB   │    │  ArgoCD  │   │ Receptor │   │OpenTofu  │
-    │ (PG)  │    │  Plugin  │   │  Plugin  │   │  Plugin  │
+    │  DB   │    │   OPA    │   │ Receptor │   │ Executor │
+    │ (PG)  │    │  (fails  │   │  Plugin  │   │ plugins  │
+    │ lock  │    │  closed) │   │          │   │ (tofu,   │
+    │timeout│    │          │   │          │   │ ArgoCD)  │
     └───────┘    └──────────┘   └──────────┘   └──────────┘
 ```
 
