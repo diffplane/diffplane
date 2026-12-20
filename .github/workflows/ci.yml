@@ -70,28 +70,6 @@ jobs:
             ghcr.io/gitleaks/gitleaks:latest \
             git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore --redact --verbose
 
-  # The "try it in a minute" stack from the README must actually start.
-  minimal-stack:
-    name: Minimal stack starts
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Start app, Postgres and OPA
-        run: docker compose -f docker-compose.minimal.yml up -d --build --wait
-      - name: Ready, with OPA and every plugin loaded
-        run: |
-          curl -fsS localhost:8080/api/health/ready | tee /tmp/ready.json
-          python3 -c "import json; d=json.load(open('/tmp/ready.json')); assert d['status']=='ready', d; assert d['checks']['opa']['status']=='ok', d; assert not d['checks']['plugins']['failed'], d"
-      - name: Demo login works
-        run: |
-          loc=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST -d 'username=admin&password=adminpass' localhost:8080/login)
-          echo "redirect: $loc"
-          case "$loc" in *error=*) exit 1;; esac
-      - name: Logs on failure
-        if: failure()
-        run: docker compose -f docker-compose.minimal.yml logs --tail 200
-
   # The integration suite runs against the real docker-compose stack, which is
   # how the application is actually deployed.
   integration:
@@ -174,7 +152,7 @@ jobs:
   # pushing, so a change that breaks the generator fails here first.
   website:
     name: Publish docs to diffplane.dev
-    needs: [python, checks, secrets, minimal-stack, integration]
+    needs: [python, checks, secrets, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One publish at a time; a newer run supersedes a queued one.

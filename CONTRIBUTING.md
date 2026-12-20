@@ -19,8 +19,7 @@ policy examples are all welcome.
 ### With Docker (closest to production)
 
 ```bash
-docker compose -f docker-compose.minimal.yml up -d --build   # app, Postgres, OPA
-docker compose up -d --build                                  # full stack
+docker compose up -d --build
 ```
 
 Python code is baked into the image, so rebuild the `app` service after changing it.
@@ -41,7 +40,7 @@ python migrate.py
 uvicorn main:app --reload --port 8080
 ```
 
-For login users, copy `BASIC_AUTH_USERS` from `docker-compose.minimal.yml`. For
+For login users, copy `BASIC_AUTH_USERS` from `docker-compose.yml`. For
 policy decisions, run OPA with `opa run --server --watch policies` and set
 `OPA_SERVER=http://localhost:8181`.
 

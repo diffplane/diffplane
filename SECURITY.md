@@ -39,8 +39,8 @@ configuration in `docker-compose.yml` as it would be used in production.
 
 Out of scope:
 
-* The fixed development secrets and demo users in `docker-compose.yml` and
-  `docker-compose.minimal.yml`. They are documented as local-only, and the app
+* The fixed development secrets and demo users in `docker-compose.yml`. They are
+  documented as local-only, and the app
   refuses to start with them in production (`DIFFPLANE_ENV=PRODUCTION`).
 * Development features on an installation without `DIFFPLANE_ENV=PRODUCTION` (any other
   value, or none): unsigned approvals and deployment orders are accepted there by

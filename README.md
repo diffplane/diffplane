@@ -64,24 +64,6 @@ delivery tools at once and producing the compliance evidence itself.
 
 Requires **Docker Engine 20.10+** and **Docker Compose v2**.
 
-### Try it in a minute
-
-The app, its database and OPA, nothing else:
-
-```bash
-docker compose -f docker-compose.minimal.yml up -d --build
-```
-
-Open **http://localhost:8080** and sign in as `admin` / `adminpass` (other users are
-in the table below). Submit a change, see the policy decision and risk score,
-approve it as `editor` and `reviewer`, and read the audit trail. Integrations that
-need their own services (Keycloak, ArgoCD, Receptor, OpenTofu, the Trivy scanner)
-are not started; their plugins load and report themselves as unhealthy.
-
-Stop it with `docker compose -f docker-compose.minimal.yml down -v`.
-
-### Full stack
-
 ```bash
 # Configure. SESSION_SECRET is required -- the app will not start without it.
 cp .env.example .env
@@ -104,7 +86,9 @@ curl -s localhost:8080/api/health/ready | python3 -m json.tool
 > half-configured and the controller exits immediately. The plugin talks to the
 > `argocd-server` mock, which is what the tests exercise.
 
-Then open **http://localhost:8080** and sign in.
+Then open **http://localhost:8080** and sign in as `admin` / `adminpass`. Submit a
+change, see the policy decision and risk score, approve it as `editor` and
+`reviewer`, and read the audit trail. Stop the stack with `docker compose down -v`.
 
 | Username | Password | Role |
 |---|---|---|
@@ -120,7 +104,7 @@ admin reads, with secrets masked, and changes nothing (add one with
 [Roles and permissions](docs/ROLES_AND_PERMISSIONS.md).
 
 These come from `BASIC_AUTH_USERS` in `docker-compose.yml` and are for local use
-only. The compose files set `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PRODUCTION` the app
+only. The compose file sets `DIFFPLANE_ENV=DEV`; with `DIFFPLANE_ENV=PRODUCTION` the app
 refuses to start with these passwords or any other secret published in this
 repository. See [Configuration](#configuration) before deploying anywhere else.
 

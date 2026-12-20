@@ -19,7 +19,7 @@ from core import environment, signer
 
 logger = logging.getLogger(__name__)
 
-# Values committed in docker-compose.yml / docker-compose.minimal.yml / .env.example.
+# Values committed in docker-compose.yml / .env.example.
 KNOWN_DEV_SECRETS = {
     "SESSION_SECRET": {"local-development-session-secret-do-not-use-in-production"},
     "ENCRYPTION_KEY": {"local-development-encryption-key-do-not-use-in-production"},
