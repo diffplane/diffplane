@@ -50,6 +50,7 @@ Run these before opening a pull request. CI runs all of them.
 
 ```bash
 pytest tests/unit                                   # unit tests, no services needed
+PLAYWRIGHT_NO_WEBSERVER=1 npx playwright test tests/mermaid_rendering.spec.ts   # graphs, no stack needed
 python scripts/verify_docs.py --no-runtime          # docs: links, snippets, stale strings
 opa test policies -v                                # Rego policy tests
 pip-audit -r requirements.txt -r requirements-dev.txt   # must report no known vulnerabilities
@@ -62,6 +63,13 @@ docker compose cp tests/fixtures app:/tmp/diffplane-test-fixtures   # test data
 docker compose exec -T -w /app app env SMOKE_BASE_URL=http://localhost:8080 \
   SMOKE_FIXTURES=/tmp/diffplane-test-fixtures python scripts/smoke_test.py   # integration suite
 npx playwright test --project=chromium                              # browser tests
+```
+
+Migration tests need a Postgres they may wipe; without one they are skipped:
+
+```bash
+docker run -d --rm --name dp-mig-pg -e POSTGRES_PASSWORD=pg -p 127.0.0.1:55432:5432 postgres:16
+MIGRATION_TEST_DATABASE_URL=postgresql+psycopg://postgres:pg@127.0.0.1:55432/postgres pytest tests/unit
 ```
 
 New behaviour needs a test. A bug fix should come with a test that fails without it.

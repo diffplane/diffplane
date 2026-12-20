@@ -1,0 +1,28 @@
+---
+title: "prod facts"
+---
+flowchart LR
+  classDef env fill:#e0e7ff,stroke:#4338ca,color:#1e1b4b
+  classDef grp fill:#f1f5f9,stroke:#475569,color:#0f172a
+  classDef host fill:#ffffff,stroke:#475569,color:#0f172a
+  classDef changed fill:#fef3c7,stroke:#d97706,color:#422006
+  classDef added fill:#dcfce7,stroke:#16a34a,color:#052e16
+  classDef removed fill:#fee2e2,stroke:#dc2626,color:#450a0a
+  classDef uncertain fill:#f3e8ff,stroke:#9333ea,color:#2e1065,stroke-dasharray:5 3
+  classDef more fill:#f8fafc,stroke:#94a3b8,color:#475569,stroke-dasharray:3 3
+  classDef failed fill:#fecaca,stroke:#b91c1c,color:#450a0a,stroke-width:2px
+  classDef unreachable fill:#e5e7eb,stroke:#4b5563,color:#111827,stroke-dasharray:6 3
+  env_0(["production<br/>3 host(s)<br/>note"]):::env
+  c_1["<b>kernel</b><br/>6.1 → 6.8 ?"]:::uncertain
+  host_2["db1"]:::host
+  c_3["<b>packages.nginx</b><br/>1.24 → 1.26"]:::changed
+  host_4["web1"]:::host
+  c_5["<b>services.#lt;script#gt;window.PWNED=1#lt;/script#gt;</b><br/>+ on"]:::added
+  host_6["web2"]:::host
+  env_0 --> host_2
+  host_2 --> c_1
+  env_0 --> host_4
+  host_4 --> c_3
+  env_0 --> host_6
+  host_6 --> c_5
+

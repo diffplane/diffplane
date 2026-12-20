@@ -51,7 +51,7 @@ class FakeAsyncClient:
         return False
 
     async def post(self, url, json=None, headers=None):
-        FakeAsyncClient.calls.append({"url": url, "json": json})
+        FakeAsyncClient.calls.append({"url": url, "json": json, "headers": headers or {}})
         return SimpleNamespace(status_code=200, text="", json=lambda: {"output": "ok"})
 
 
@@ -174,3 +174,12 @@ def test_preview_keeps_the_requested_stack(client):
     assert client.post("/execute", json={"executor_id": "p2", "command": "preview",
                                          "stack": "anything"}).json()["stack"] == "anything"
     assert client.post("/execute", json={"executor_id": "p1", "command": "preview"}).json()["stack"] == "dev"
+
+
+def test_the_executor_token_is_sent(client, monkeypatch):
+    monkeypatch.setenv("PULUMI_EXECUTOR_TOKEN", "p-token")
+    assert _run(client, command="preview").status_code == 200
+    assert FakeAsyncClient.calls[-1]["headers"] == {"Authorization": "Bearer p-token"}
+    monkeypatch.delenv("PULUMI_EXECUTOR_TOKEN")
+    assert _run(client, command="preview").status_code == 200
+    assert FakeAsyncClient.calls[-1]["headers"] == {}

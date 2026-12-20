@@ -259,9 +259,9 @@ def signatures(db, doc: ReleaseNotesDocument) -> List[ReleaseNotesSignature]:
             .order_by(ReleaseNotesSignature.signed_at).all())
 
 
-def signatures_by_document(db, docs: List[ReleaseNotesDocument]) -> Dict[int, List[ReleaseNotesSignature]]:
+def signatures_by_document(db, docs: List[ReleaseNotesDocument]) -> Dict[str, List[ReleaseNotesSignature]]:
     """signatures() for many documents in one query (lists of up to 2000)."""
-    out: Dict[int, List[ReleaseNotesSignature]] = {d.id: [] for d in docs}
+    out: Dict[str, List[ReleaseNotesSignature]] = {d.id: [] for d in docs}
     if not docs:
         return out
     rows = (db.query(ReleaseNotesSignature).filter(ReleaseNotesSignature.document_id.in_(list(out)))

@@ -32,7 +32,7 @@ from plugins.tfstate_backend import plugin as tfb
 from plugins.tfstate_backend import service as svc
 from plugins.tfstate_backend import statemodel as sm
 from plugins.tfstate_backend.db import StateBase
-from plugins.tfstate_backend.models import Lock, ResourceChange, StateVersion, Transaction, Workspace
+from plugins.tfstate_backend.models import Lock, ResourceChange, ResourceInstance, StateVersion, Transaction, Workspace
 
 LINEAGE = "1b6a7c1e-0000-4000-8000-000000000001"
 
@@ -998,3 +998,28 @@ def test_a_write_hashes_the_whole_state_only_to_verify_and_seal(env, monkeypatch
     db = env.Session()
     assert db.query(StateVersion).count() == 3
     db.close()
+
+
+def test_a_write_loads_the_changed_rows_in_chunks_not_one_by_one(env, store):
+    """An import of thousands of resources made a round trip per resource."""
+    from sqlalchemy import event
+
+    many = [res("null_resource", f"r{i}", {"id": f"v{i}"}) for i in range(2500)]
+    tf = seed(env, st=state(1, *many[:1200]))
+    engine = store.kw["bind"]
+    selects = []
+    listener = lambda c, cur, stmt, *a: selects.append(stmt) if "FROM tf_resource_instances" in stmt else None  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert tf.lock().status_code == 200
+        r = tf.push(state(2, *[changed(m, id="new") for m in many[:1200]], *many[1200:]))
+        assert r.status_code == 200, r.text
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert len(selects) == 3  # 2500 changed addresses, 1000 a query
+    db = env.Session()
+    rows = {row.address: row for row in db.query(ResourceInstance)}
+    db.close()
+    assert len(rows) == 2500
+    assert rows["null_resource.r0"].attributes == {"id": "new"}
+    assert rows["null_resource.r2499"].attributes == {"id": "v2499"}

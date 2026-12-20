@@ -36,3 +36,17 @@ maps `gl-editor`, `gl-reviewer` and `gl-auditor` to Diffplane users, and has the
 approve the release in "GitLab". `expect` says what Diffplane must make of it: both
 merge requests listed, the editor's and reviewer's approvals counted, the auditor's
 refused. The token is fake and only the fake server accepts it.
+
+## `mermaid/`
+
+`facts_change_graph.mmd` is a facts change graph as `plugins/ansible_facts/mermaid.py`
+draws it, with a `<script>` in one fact's path. `tests/mermaid_rendering.spec.ts`
+renders it in a browser with the Mermaid build and settings of `web/index.html`;
+`tests/unit/test_mermaid_fixture.py` checks it is still what the plugin draws. To
+regenerate it:
+
+```bash
+SESSION_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") \
+    python -c "from tests.unit.test_mermaid_fixture import FIXTURE, drawing; open(FIXTURE, 'w').write(drawing())"
+```
+
