@@ -33,7 +33,9 @@ cloud credentials of a datacenter live only on that datacenter's executor.
    admins included. If one is running for the same commit, the job
    attaches to it instead of starting another.
 6. The datacenter's **deployment window** is open for the tool (Ansible, OpenTofu,
-   ...), per OPA. It is checked again just before the executor starts.
+   ...), and no **code freeze** covers it, per OPA
+   ([code freezes](OPA_INTEGRATION.md#code-freezes)). It is checked again just before
+   the executor starts.
 
 Every request, accepted or refused, is in the audit log with the GitLab project,
 pipeline, job and user. "There" means the environment **and** the datacenter: dc1 and
@@ -95,6 +97,7 @@ the `.gitlab-ci.yml`, the job's script, the per-datacenter keys, deploy settings
 | 409 `... is already running for ... there` (another commit) | Wait for it; the same commit attaches instead |
 | 400 `name the datacenter to deploy to: one of ...` | The repository is deployed per datacenter; set `DEPLOY_DATACENTER` |
 | 400 `Deployment window block: ...` | Outside the window for this tool in this datacenter; run the job again inside it |
+| 400 `Deployment window block: Code freeze <name> (<reason>) until <time>: ...` | A code freeze covers this deployment; run the job again after it ends |
 
 **Reference:** [Deploying an approved change](HELP_DEPLOYING.md),
 [OPA integration](OPA_INTEGRATION.md), [Receptor nodes](HELP_RECEPTOR_NODES.md).

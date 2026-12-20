@@ -118,7 +118,7 @@ flowchart TD
     G2 -- no --> STOP
     G2 -- yes --> G3{"3. may this pipeline deploy<br/>this repository to this<br/>environment?"}
     G3 -- no --> STOP
-    G3 -- yes --> G4{"4. OPA: deployment window<br/>open for this tool and<br/>datacenter? (OPA down = no)"}
+    G3 -- yes --> G4{"4. OPA: deployment window<br/>open, no code freeze for this<br/>tool and datacenter? (OPA down = no)"}
     G4 -- no --> STOP
     G4 -- yes --> G5{"5. not already deployed,<br/>nothing else running there?"}
     G5 -- no --> STOP
@@ -135,8 +135,10 @@ So Diffplane can hold back merged code at any time:
 
 * **Withhold or revoke approval.** Without two approvals of that exact commit, nothing
   deploys, whatever is on `main`. A new commit needs new approvals.
-* **Close the window.** A deployment window in OPA (for example a freeze) refuses every
-  OpenTofu or Ansible deployment it covers, checked again just before the runner starts.
+* **Declare a code freeze, or close the window.** A code freeze or deployment window in
+  OPA refuses every OpenTofu or Ansible deployment it covers, with its reason, checked
+  again just before the runner starts
+  ([code freezes](docs/OPA_INTEGRATION.md#code-freezes)).
 * **Retire a runner, or change the Helm list.** A retired runner, or an AWS environment
   removed from or changed in `governedRunner.environments`, starts nothing until two
   admins approve a new version.

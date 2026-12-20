@@ -23,14 +23,16 @@ hour_of_day = hour {
     [hour, _, _] := time.clock(time.parse_rfc3339_ns(input.deployment.timestamp))
 }
 
-# Development: always allowed
+# Development: always allowed, outside a code freeze that names it
 allow {
     input.deployment.environment == "development"
+    not code_freeze
 }
 
-# Staging: allowed 24/7
+# Staging: allowed 24/7, outside a code freeze that names it
 allow {
     input.deployment.environment == "staging"
+    not code_freeze
 }
 
 # Production: only during business hours on weekdays
@@ -44,6 +46,7 @@ allow {
     not has_datacenter
     is_business_hours
     not is_freeze_period
+    not code_freeze
 }
 
 # --- Per datacenter and tool -------------------------------------------------
@@ -93,6 +96,7 @@ allow {
     has_datacenter
     in_window
     not is_freeze_period
+    not code_freeze
 }
 
 # Business hours: Monday-Friday, 9 AM - 5 PM UTC
@@ -102,13 +106,22 @@ is_business_hours {
     hour_of_day < 17
 }
 
-# Freeze periods (e.g., holidays, major events)
+# Freeze periods (e.g., holidays, major events): whole days, as OPA data
+# {"freeze_periods": ["2026-12-31", ...]}, in production.
+deployment_date := substring(input.deployment.timestamp, 0, 10)
+
+freeze_periods = p {
+    p := data.freeze_periods
+} else = []
+
 is_freeze_period {
-    input.deployment.date in data.freeze_periods
+    input.deployment.environment == "production"
+    deployment_date in freeze_periods
 }
 
 is_freeze_period {
     # Last week of December (holiday freeze)
+    input.deployment.environment == "production"
     [_, month, day] := time.date(time.parse_rfc3339_ns(input.deployment.timestamp))
     month == 12
     day >= 24
@@ -116,9 +129,56 @@ is_freeze_period {
 
 is_freeze_period {
     # First week of January (holiday freeze)
+    input.deployment.environment == "production"
     [_, month, day] := time.date(time.parse_rfc3339_ns(input.deployment.timestamp))
     month == 1
     day <= 7
+}
+
+# --- Code freezes ---------------------------------------------------------------
+# A code freeze is declared by whoever owns releases, as OPA data kept in version
+# control next to the windows (a data.json OPA loads, so it is reviewed like code):
+#
+#   {"diffplane_freezes": {
+#      "year-end-release": {
+#        "reason": "Year-end release freeze",
+#        "from": "2026-12-18T00:00:00Z",          optional: from now
+#        "until": "2026-12-23T18:00:00Z",         required
+#        "environments": ["production"],          optional: every environment
+#        "datacenters": ["dc1"],                  optional: every datacenter
+#        "tools": ["terraform", "ansible"]        optional: every tool (executor names)
+#   }}}
+#
+# While one applies, every deployment it covers is refused, whoever asks: a merge to
+# main, an approved change, an admin in the UI. Nothing is queued for later; the
+# deployment is asked for again after the freeze. Emergency deployments
+# (is_emergency) are not covered.
+freezes = f {
+    f := data.diffplane_freezes
+} else = {}
+
+now_ns := time.parse_rfc3339_ns(input.deployment.timestamp)
+
+covers(list, _) {
+    count(list) == 0
+}
+
+covers(list, value) {
+    value in list
+}
+
+active_freeze[id] {
+    f := freezes[id]
+    input.deployment.is_emergency != true
+    now_ns < time.parse_rfc3339_ns(f.until)
+    now_ns >= time.parse_rfc3339_ns(object.get(f, "from", "1970-01-01T00:00:00Z"))
+    covers(object.get(f, "environments", []), input.deployment.environment)
+    covers(object.get(f, "datacenters", []), input.deployment.datacenter)
+    covers(object.get(f, "tools", []), input.deployment.executor)
+}
+
+code_freeze {
+    count(active_freeze) > 0
 }
 
 # Denial reasons
@@ -162,6 +222,13 @@ deny[msg] {
     is_freeze_period
     input.deployment.is_emergency != true
     msg := "Deployment blocked: currently in freeze period"
+}
+
+deny[msg] {
+    f := freezes[active_freeze[id]]
+    msg := sprintf("Code freeze %s (%s) until %s: no %s deployments to %s",
+                   [id, object.get(f, "reason", "no reason given"), f.until, tool_name,
+                    input.deployment.environment])
 }
 
 # Warnings
