@@ -12,15 +12,23 @@
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](.github/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/diffplane/diffplane?sort=semver)](https://github.com/diffplane/diffplane/releases)
 
-**Self-hosted change approval, policy gates and a tamper-evident audit trail for
-OpenTofu, Ansible and GitOps.**
+**The release gate and signed deployment ledger for OpenTofu, Ansible and GitOps.
+Prove that what runs in production is exactly the release you approved.**
 
-Diffplane stands between merged code and your infrastructure. It checks every change
-against Open Policy Agent and holds deployment until two people other than the author
-approve the exact commit. Then it runs the change itself: OpenTofu in a short-lived
-runner on ECS Fargate or EKS, Ansible as signed work through a Receptor mesh. GitLab
-needs no AWS or SSH keys. Every deployment ends as one signed ledger record that an
-auditor can check without Diffplane.
+Main stays your source of truth, and reviewers still approve the merge request.
+Diffplane binds that approval to the exact commit, and from there makes sure that
+commit, and nothing else, is what reaches production. The deploy job holds no cloud
+or SSH keys: it can only ask Diffplane. Diffplane checks the approvals and Open Policy
+Agent (deployment window, code freeze, risk, how many approvers), then runs the
+change itself: OpenTofu in a short-lived runner on ECS Fargate or EKS, Ansible as
+signed work through a Receptor mesh.
+
+Every deployment is sealed as one signed, hash-chained **ledger record**: the commit,
+who approved it, what ran where, the state before and after, and the result. Export a
+quarter of them as one PDF, and an auditor can verify each record with a short
+script, without access to Diffplane. That is change-management evidence for
+**SOC 2 CC8.1** (and ISO 27001, DORA, PCI DSS), produced as you deploy instead of
+collected afterwards.
 
 ![A production change waits for its second approver; the approval lands and the audit log records it](docs/images/approval-flow.gif)
 
@@ -71,7 +79,7 @@ delivery tools at once and producing the compliance evidence itself.
 
 ---
 
-## How runners connect, and why merged is not deployed (OpenTofu and Ansible)
+## How runners connect: only the approved commit can deploy (OpenTofu and Ansible)
 
 For OpenTofu and Ansible, the only thing that can change infrastructure is a
 **governed runner** that Diffplane starts. GitLab holds no AWS keys and no SSH keys,
@@ -117,9 +125,11 @@ Everything flows from Diffplane outwards. Runner containers reach Diffplane back
 a private route (Direct Connect, VPN or the VPC) at `GOVERNED_RUNNER_URL`, and only
 with a token that dies with their job.
 
-**Merging to `main` is not permission to deploy.** Between the merge and any change to
-infrastructure, Diffplane checks every one of these, and any "no" stops the
-deployment before a runner exists:
+**The merge says what production should be; these checks make sure it is exactly
+that, deployed when policy allows.** A merged commit can still wait for ordinary
+reasons (a deployment window, a code freeze, staging first). When the deploy job asks,
+Diffplane checks every one of these, and any "no" stops the deployment before a runner
+exists:
 
 ```mermaid
 flowchart TD
