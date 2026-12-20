@@ -99,5 +99,11 @@ the `.gitlab-ci.yml`, the job's script, the per-datacenter keys, deploy settings
 | 400 `Deployment window block: ...` | Outside the window for this tool in this datacenter; run the job again inside it |
 | 400 `Deployment window block: Code freeze <name> (<reason>) until <time>: ...` | A code freeze covers this deployment; run the job again after it ends |
 
+A merged and approved OpenTofu change during a code freeze, then the same job after it:
+
+![The GitLab pipeline on main asks to deploy an approved OpenTofu change; Diffplane refuses it because of the year-end code freeze, and the refusal is in the audit log](https://diffplane.dev/assets/media/merge-freeze.gif)
+
+![The same GitLab job, retried after the freeze ended: Diffplane deploys the change with OpenTofu in dc1 and hands the log back to the job](https://diffplane.dev/assets/media/merge-deploy.gif)
+
 **Reference:** [Deploying an approved change](HELP_DEPLOYING.md),
 [OPA integration](OPA_INTEGRATION.md), [Receptor nodes](HELP_RECEPTOR_NODES.md).

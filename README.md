@@ -131,6 +131,14 @@ flowchart TD
     STOP["refused: nothing starts;<br/>reason in GitLab and in the audit log"]
 ```
 
+The same OpenTofu change, merged to `main` and approved by two people, as the GitLab
+job sees it: refused during a code freeze, then deployed when the job is retried after
+the freeze has ended.
+
+| During the code freeze | After it |
+|---|---|
+| ![The GitLab pipeline on main asks to deploy an approved OpenTofu change; Diffplane refuses it because of the year-end code freeze, and the refusal is in the audit log](https://diffplane.dev/assets/media/merge-freeze.gif) | ![The same GitLab job, retried after the freeze ended: Diffplane deploys the change with OpenTofu in dc1 and hands the log back to the job](https://diffplane.dev/assets/media/merge-deploy.gif) |
+
 So Diffplane can hold back merged code at any time:
 
 * **Withhold or revoke approval.** Without two approvals of that exact commit, nothing
