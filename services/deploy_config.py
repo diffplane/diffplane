@@ -37,6 +37,9 @@ def _check_datacenters(datacenters: Dict[str, Dict[str, Any]], allowed: FrozenSe
         if unknown:
             raise ValueError(f"datacenters.{name}: {', '.join(sorted(unknown))} cannot be set per datacenter "
                              f"(allowed: {', '.join(sorted(allowed))})")
+        for key in ("vars", "variables"):
+            if isinstance(override.get(key), dict):
+                _variable_names(override[key])
     return datacenters
 
 # Captured with the facts unless a repository sets its own fact_commands.
@@ -107,6 +110,18 @@ class AnsibleSettings(BaseModel):
         return v
 
 
+VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _variable_names(v: Dict[str, Any]) -> Dict[str, Any]:
+    # Names end up in environment variable names (TF_VAR_<name>) and NAME=value
+    # arguments, so they are plain identifiers, nothing else.
+    for name in v:
+        if not isinstance(name, str) or not VARIABLE_NAME.fullmatch(name):
+            raise ValueError(f"{name!r} is not a valid variable name")
+    return v
+
+
 class TaskSettings(BaseModel):
     """A Taskfile (https://taskfile.dev) task, run on a Receptor node."""
     task: str = Field(..., description="Task to run, e.g. deploy-keycloak-production")
@@ -147,10 +162,7 @@ class TaskSettings(BaseModel):
     @field_validator("vars")
     @classmethod
     def var_names(cls, v: Dict[str, Any]) -> Dict[str, str]:
-        for name in v:
-            if not name.replace("_", "").isalnum() or name[0].isdigit():
-                raise ValueError(f"{name!r} is not a valid variable name")
-        return {k: str(val) for k, val in v.items()}
+        return {k: str(val) for k, val in _variable_names(v).items()}
 
 
 class TerraformStateSettings(BaseModel):
@@ -194,6 +206,11 @@ class TerraformSettings(BaseModel):
     @classmethod
     def inside_repository(cls, v: str) -> str:
         return _relative_path(v)
+
+    @field_validator("variables")
+    @classmethod
+    def variable_names(cls, v: Dict[str, Any]) -> Dict[str, Any]:
+        return _variable_names(v)
 
 
 class ArgoCDSettings(BaseModel):

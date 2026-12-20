@@ -81,13 +81,15 @@ async def deployment_refusal(db, deployment, change) -> str:
 
     Rollbacks (dep-rb-*) skip the approval re-check: undoing a deployment must stay
     possible whatever the change or branch has done since. Their order must still
-    be authentic.
+    be authentic, and they still run only inside their deployment window.
     """
     if not order_is_authentic(deployment):
         return ("its deployment order is unsigned or the signature does not match -- it was not "
                 "queued by Diffplane, or was altered after it was")
     if deployment.deployment_id.startswith("dep-rb-"):
-        return ""
+        # A rollback needs no approval of the change's current commit, but it still
+        # runs only inside its deployment window.
+        return await window_refusal(deployment, change) if change is not None else ""
     if change is None:
         return f"change {deployment.change_id} no longer exists"
     commit = change_commit(change)

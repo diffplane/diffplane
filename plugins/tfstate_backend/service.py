@@ -246,7 +246,9 @@ def release_lock(db: Session, ws: Workspace, lock_id: str, *, tx: Optional[Trans
     lock = db.get(Lock, lock_id)
     if lock is None or lock.workspace != ws.name:
         return 0
-    if tx is not None and lock.tx_id != tx.id:
+    if lock.tx_id != owner:
+        # At the whole-state address only whole-state locks; at a transaction's
+        # address only that transaction's lock.
         raise BackendError(409, "this lock belongs to another transaction", _lock_body(lock))
     db.delete(lock)
     return 1

@@ -880,3 +880,50 @@ def test_a_saved_plan_is_stale_when_its_own_resources_changed(env):
     # A serial this workspace never had.
     r = env.client.post(url, json={"workspace": "production", "scope": ["module.db"], "base_serial": 999})
     assert r.status_code == 409
+
+
+# --- who may use the backend address ------------------------------------------------
+
+def _as_user(monkeypatch, role):
+    from types import SimpleNamespace
+    import core.security as security
+    from core.settings import settings
+    monkeypatch.setattr(settings, "auth_mode", "basic")
+    monkeypatch.setattr(security, "authenticate_basic_user",
+                        lambda u, p: SimpleNamespace(username=u, role=role) if p == "pw" else None)
+    return {"username": "bob", "password": "pw"}
+
+
+@pytest.mark.parametrize("role", ["viewer", "auditor"])
+def test_users_below_editor_cannot_read_raw_state(env, monkeypatch, role):
+    """The backend serves the whole state unmasked; the API shows attributes only to
+    editors and up, so a viewer's own credentials get nothing here."""
+    seed(env)
+    r = TF(env.client, "/tf/production", _as_user(monkeypatch, role)).get()
+    assert r.status_code == 403
+
+
+def test_editor_credentials_still_work(env, monkeypatch):
+    seed(env)
+    assert TF(env.client, "/tf/production", _as_user(monkeypatch, "editor")).get().status_code == 200
+
+
+def test_only_a_transactions_own_credentials_work_at_its_address(env):
+    """A token, even one that may write the workspace, cannot act at a transaction's
+    address: the transaction may cover protected resources of an approved change."""
+    seed(env)
+    tx, own = open_tx(env, "production", ["module.net"])
+    other = TF(env.client, f"/tf/production/tx/{tx['id']}", env.creds)
+    assert other.get().status_code == 403
+    assert other.lock().status_code == 403
+    assert own.get().status_code == 200
+
+
+def test_whole_state_address_cannot_release_a_transactions_lock(env):
+    seed(env)
+    tx, own = open_tx(env, "production", ["module.net"])
+    assert own.lock().status_code == 200
+    whole = TF(env.client, "/tf/production", env.creds)
+    r = whole.unlock(body={"ID": own.lock_id})
+    assert r.status_code == 409
+    assert own.unlock().status_code == 200

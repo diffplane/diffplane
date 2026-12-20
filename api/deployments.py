@@ -495,6 +495,20 @@ def _sign_or_503(deployment: Deployment) -> None:
         raise HTTPException(status_code=503, detail=f"The deployment order cannot be signed: {e}")
 
 
+
+def _commit_rollback(db: Session, dep: Deployment) -> None:
+    """Commit a queued rollback; a 409 when a concurrent request queued a deployment
+    there first (the unique index on active deployments, migration 0021)."""
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        running = active_deployment(db, dep.change_id, dep.environment, dep.datacenter)
+        if running is None:
+            raise
+        raise HTTPException(status_code=409, detail=(f"Deployment {running.deployment_id} is {running.status} "
+                                                     "there; wait for it to finish before rolling back."))
+
 @router.post("/api/changes/{change_id}/rollback", response_model=DeploymentModel)
 async def rollback_change(
     change_id: str,
@@ -558,6 +572,29 @@ async def rollback_change(
         raise HTTPException(status_code=409, detail=(f"Deployment {running.deployment_id} is {running.status} "
                                                      "there; wait for it to finish before rolling back."))
 
+    # A rollback deploys too (for a configured repository, an earlier commit), so the
+    # deployment window applies to it as to any deployment.
+    opa_client = core_policy.get_opa_client()
+    if opa_client:
+        try:
+            window = await opa_client.check_deployment_window(window_input(
+                change, last_ok.environment, last_ok.datacenter, last_ok.executor or "ansible"))
+        except Exception as e:
+            handle_opa_failure("deployment window", e, audit, user, change_id, {"environment": environment})
+        else:
+            if window.get("allow") is not True:
+                deny_reasons = window.get("deny", ["Blocked by OPA deployment window policy"])
+                deny_reason = ", ".join(deny_reasons) if isinstance(deny_reasons, list) else str(deny_reasons)
+                audit.log_failure(
+                    actor=user["username"],
+                    action=AuditAction.DEPLOYMENT_ROLLBACK,
+                    error=f"OPA window block: {deny_reason}",
+                    resource_type="change",
+                    resource_id=change_id,
+                    details={"environment": environment},
+                )
+                raise HTTPException(status_code=400, detail=f"Deployment window block: {deny_reason}")
+
     rollback_id = f"dep-rb-{secrets.token_hex(8)}"
     if last_ok.executor_config:
         # A configured repository rolls back by deploying again what the previous
@@ -595,7 +632,7 @@ async def rollback_change(
         _sign_or_503(rollback_dep)
         db.add(rollback_dep)
         change.deployment_status = "pending"
-        db.commit()
+        _commit_rollback(db, rollback_dep)
         db.refresh(rollback_dep)
         audit.log_success(
             actor=user["username"],
@@ -625,7 +662,7 @@ async def rollback_change(
     _sign_or_503(rollback_dep)
     db.add(rollback_dep)
     change.deployment_status = "pending"
-    db.commit()
+    _commit_rollback(db, rollback_dep)
     db.refresh(rollback_dep)
 
     audit.log_success(

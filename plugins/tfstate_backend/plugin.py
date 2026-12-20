@@ -94,8 +94,14 @@ def backend_principal(request: Request, db) -> svc.Principal:
     user = authenticate_basic_user(username, password)
     if user is None:
         raise _unauthorized("Invalid credentials")
-    return svc.Principal(name=user.username, kind="user",
-                         permission="write" if ROLE_LEVELS.get(user.role, 0) >= ROLE_LEVELS["editor"] else "read")
+    # The backend serves whole, unmasked states. A user below editor may not see
+    # attributes in the API either, so they get no backend access at all: viewers
+    # and auditors read states through the API (auditors masked), and pipelines
+    # that only read use a read token.
+    if ROLE_LEVELS.get(user.role, 0) < ROLE_LEVELS["editor"]:
+        raise HTTPException(status_code=403, detail="Only editors and admins may use the state backend "
+                                                    "with their own credentials; use a backend token")
+    return svc.Principal(name=user.username, kind="user", permission="write")
 
 
 def _authorize(principal: svc.Principal, workspace: str, *, write: bool, tx_id: Optional[str]) -> None:
@@ -106,6 +112,10 @@ def _authorize(principal: svc.Principal, workspace: str, *, write: bool, tx_id: 
     if principal.tx_id and principal.tx_id != tx_id:
         raise HTTPException(status_code=403, detail="A transaction's credentials work only at its own address "
                                                     f"(/tf/{workspace}/tx/{principal.tx_id})")
+    if tx_id and principal.tx_id != tx_id:
+        # A transaction may cover protected resources of an approved change; only the
+        # credentials issued for it may act there.
+        raise HTTPException(status_code=403, detail="Use the transaction's own credentials at its address")
 
 
 def transaction_actor(required_role: str):
