@@ -15,6 +15,7 @@ import io
 import json
 import re
 import zipfile
+import zlib
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 SEVERITIES = ("critical", "high", "medium", "low", "info", "unknown")
@@ -23,6 +24,11 @@ CWE = re.compile(r"\bCWE[-_ :]?(\d{1,5})\b", re.IGNORECASE)
 
 # Report files looked for inside a CI job's artifacts archive.
 MAX_REPORT_BYTES = 20 * 1024 * 1024
+# A job's artifacts: at most this much report JSON in all, from this many files.
+# Sizes in a zip's headers are the uploader's to set; a small, highly compressed
+# archive could otherwise expand to many gigabytes in memory.
+MAX_ARCHIVE_REPORT_BYTES = 100 * 1024 * 1024
+MAX_ARCHIVE_REPORTS = 50
 MAX_FINDINGS_PER_REPORT = 5000
 MAX_PACKAGES = 20000
 
@@ -430,7 +436,7 @@ SBOM_SUFFIXES = (".cdx.json", ".spdx.json", ".cyclonedx.json")
 
 def reports_in_archive(data: bytes) -> List[Tuple[str, Dict[str, Any]]]:
     """(file name, parsed JSON) for every security report in a job's artifacts zip."""
-    out = []
+    out, total = [], 0
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -443,9 +449,14 @@ def reports_in_archive(data: bytes) -> List[Tuple[str, Dict[str, Any]]]:
             base.endswith(".json") and base.startswith(REPORT_PREFIXES)) or base.endswith(SBOM_SUFFIXES)
         if not wanted or info.is_dir() or info.file_size > MAX_REPORT_BYTES:
             continue
+        if len(out) >= MAX_ARCHIVE_REPORTS or total + info.file_size > MAX_ARCHIVE_REPORT_BYTES:
+            break
+        total += info.file_size
         try:
+            # zipfile stops at the size the header gives (and fails the CRC if the
+            # data says otherwise), so the counts above hold.
             out.append((name, json.loads(archive.read(info))))
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError):
             continue
     return out
 

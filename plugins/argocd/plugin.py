@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Any
 from datetime import datetime, timedelta
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from plugins.base import BasePlugin
 from core import get_db, require_role
@@ -61,6 +61,14 @@ def _audit(db, user, action, resource_id, details, status="success", reason=None
         audit.log_success(**common)
 
 # ArgoCD Client
+
+class RepositoryIn(BaseModel):
+    repo_url: str
+    username: Optional[str] = None
+    password: Optional[SecretStr] = None
+    ssh_private_key: Optional[SecretStr] = None
+    insecure: bool = False
+
 class ArgoCDClient:
     """Client for interacting with ArgoCD API"""
     
@@ -569,16 +577,16 @@ class ArgoCDPlugin(BasePlugin):
         
         @self.router.post("/repositories")
         async def create_repository(
-            repo_url: str,
-            username: Optional[str] = None,
-            password: Optional[str] = None,
-            ssh_private_key: Optional[str] = None,
-            insecure: bool = False,
+            body: RepositoryIn,
             db = Depends(get_db),
             user = Depends(require_role("admin"))
         ):
-            """Register a new repository with ArgoCD"""
+            """Register a new repository with ArgoCD. A JSON body: as query parameters,
+            the password and SSH key ended up in access and proxy logs."""
             from audit_log import AuditLogger
+            repo_url, username, insecure = body.repo_url, body.username, body.insecure
+            password = body.password.get_secret_value() if body.password else None
+            ssh_private_key = body.ssh_private_key.get_secret_value() if body.ssh_private_key else None
             # Credentials are never written to the audit log, only whether they were given.
             details = {"repo_url": repo_url, "insecure": insecure, "username": username,
                        "password_supplied": bool(password), "ssh_key_supplied": bool(ssh_private_key)}

@@ -172,7 +172,10 @@ services:
       TFSTATE_EXECUTOR_URL: http://app:8080
       TFSTATE_AUTOCREATE_WORKSPACES: "true"
     ports:
-      - "8080:8080"
+      # Loopback only, like every other service here: this stack runs in DEV mode
+      # with published demo passwords. To reach it from other machines, put a
+      # reverse proxy with TLS in front, or change this deliberately.
+      - "127.0.0.1:8080:8080"
     # The image runs as a non-root user. Receptor's control socket is owned by
     # the receptor uid/gid (998) inside its own container, so the API needs that
     # group to submit work over /tmp/receptor.sock.

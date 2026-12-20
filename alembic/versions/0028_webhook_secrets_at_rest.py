@@ -1,11 +1,12 @@
-"""webhook secrets at rest
+"""webhook and secret-backend credentials at rest
 
 webhook_events.headers held every request header, and GitLab sends its webhook
 secret itself in X-Gitlab-Token: the stored headers are cleared (new events keep
 only the event, delivery and sender headers, webhook_replay_protection.STORED_HEADERS).
 The connections' webhook_secret columns are now EncryptedString; existing values
 are encrypted here when ENCRYPTION_KEY is set (without it they stay readable as
-they are, and are encrypted when next written).
+they are, and are encrypted when next written). So are secret_backends.config
+documents (core.crypto.EncryptedJSON).
 
 Revision ID: 0028_webhook_secrets_at_rest
 Revises: 0027_governed_runners
@@ -38,6 +39,17 @@ def upgrade() -> None:
             if encrypted != secret:
                 bind.execute(sa.text(f"UPDATE {table} SET webhook_secret = :s WHERE id = :id"),
                              {"s": encrypted, "id": row_id})
+
+    # Secret backend configs (Vault tokens, cloud keys): core.crypto.EncryptedJSON.
+    import json
+    key = ENC_PREFIX.rstrip(":")
+    for row_id, config in bind.execute(sa.text("SELECT id, config FROM secret_backends")).fetchall():
+        if not isinstance(config, dict) or set(config) == {key}:
+            continue
+        token = encrypt_value(json.dumps(config, sort_keys=True))
+        if token and token.startswith(ENC_PREFIX):
+            bind.execute(sa.text("UPDATE secret_backends SET config = CAST(:c AS JSONB) WHERE id = :id"),
+                         {"c": json.dumps({key: token}), "id": row_id})
 
 
 def downgrade() -> None:

@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from plugins.base import BasePlugin
 from core import Base, get_db, require_role
+from core.crypto import EncryptedJSON
 from .discovery import SecretDiscoveryEngine, SecretReference
 from .clients import SecretManagerFactory, SecretManagerClient
 
@@ -61,7 +62,9 @@ class SecretBackend(Base):
     id = Column(Integer, primary_key=True, index=True)
     backend_name = Column(String, unique=True, nullable=False, index=True)
     backend_type = Column(String, nullable=False)  # aws, vault, azure, gcp
-    config = Column(JSONB, nullable=False)  # Connection config (encrypted in production)
+    # Connection config: tokens, keys, client secrets. Encrypted at rest when
+    # ENCRYPTION_KEY is set (still a JSONB column; see core.crypto.EncryptedJSON).
+    config = Column(EncryptedJSON, nullable=False)
     is_active = Column(Boolean, default=True)
     backend_metadata = Column(JSONB, default={})
     created_at = Column(DateTime, default=datetime.utcnow)
