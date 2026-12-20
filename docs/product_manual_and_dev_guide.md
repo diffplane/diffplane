@@ -340,6 +340,7 @@ matter most:
 | Variable | Required | Purpose | Default |
 |---|---|---|---|
 | `DATABASE_URL` | **Yes** | PostgreSQL connection string. Postgres only — there is no SQLite fallback. | — |
+| `DB_LOCK_TIMEOUT_MS` | No | Longest a statement waits for a row, table or advisory lock before it fails (Postgres `lock_timeout`); `0` waits forever | `15000` |
 | `SESSION_SECRET` | **Yes** | Signs the session cookie (HMAC-SHA256). Must be stable across restarts and identical across replicas. | — |
 | `BASIC_AUTH_USERS` | Yes (basic mode) | Comma-separated `user:password:role` entries | See below |
 | `COOKIE_SECURE` | No | Send the session cookie only over HTTPS | `true` |

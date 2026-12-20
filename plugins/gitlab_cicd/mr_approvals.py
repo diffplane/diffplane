@@ -134,8 +134,17 @@ async def _record(db, audit, change_id: str, head: str, environment: str, user, 
     from services import approvals as A
     from services import targets as targets_service
 
-    change = db.query(Change).filter(Change.id == change_id).with_for_update().first()
-    if change is None or A.change_commit(change) != head:
+    # Thresholds first: nothing may wait on the policy engine under the row lock
+    # (services.approvals.required_by_target).
+    current = db.query(Change).filter(Change.id == change_id).first()
+    if current is None:
+        db.rollback()
+        return {"gitlab_user": gitlab_user.get("username"), "counted": False, "reason": "the change is gone"}
+    thresholds = await A.required_by_target(current)
+    fingerprint = A.policy_fingerprint(current)
+    change = db.query(Change).filter(Change.id == change_id).with_for_update().populate_existing().first()
+    if change is None or A.change_commit(change) != head or A.policy_fingerprint(change) != fingerprint \
+            or environment not in thresholds:
         db.rollback()
         return {"gitlab_user": gitlab_user.get("username"), "counted": False,
                 "reason": "the branch moved while the approvals were read"}
@@ -150,7 +159,7 @@ async def _record(db, audit, change_id: str, head: str, environment: str, user, 
         return {"gitlab_user": gitlab_user.get("username"), "diffplane_user": user.username,
                 "environment": environment, "counted": False, "reason": "already decided in Diffplane"}
     authors = A.change_authors(db, change)
-    required = await A.required_approvers_for(change, environment)
+    required = thresholds[environment]
     if len(A.current_approvers(decisions, head, authors, environment)) >= required:
         db.rollback()
         return {"gitlab_user": gitlab_user.get("username"), "diffplane_user": user.username,
@@ -175,7 +184,7 @@ async def _record(db, audit, change_id: str, head: str, environment: str, user, 
     old_status = change.status
     promoted = collected >= required
     if targets_service.is_multi_target(change):
-        status = A.overall_status(await A.target_states(db, change))
+        status = A.overall_status(A.states_for(db, change, thresholds))
         if status != change.status:
             change.status = status
             change.updated_at = datetime.utcnow()

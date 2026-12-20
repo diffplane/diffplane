@@ -229,9 +229,34 @@ async def required_approvers_for(change, environment: Optional[str] = None) -> i
     return MIN_APPROVERS
 
 
-async def target_states(db, change, decisions=None):
-    """Per target (in promotion order): approvals collected and needed for the
-    current commit, who approved or rejected, and whether it is approved."""
+class PolicyInputChanged(Exception):
+    """The change was updated between reading its policy thresholds and locking it."""
+
+
+def policy_fingerprint(change) -> str:
+    """What the approval thresholds are decided on: the policy input and the targets.
+    Equal fingerprints mean thresholds read earlier still hold."""
+    from services import targets as targets_service
+    return json.dumps({"input": core_policy.risk_input_for_change(change),
+                       "targets": targets_service.change_targets(change)}, sort_keys=True, default=str)
+
+
+async def required_by_target(change, *, own: bool = True) -> Dict[Optional[str], int]:
+    """required_approvers_for the change itself (key None) and for each target.
+
+    Callers that lock the change's row read these first: nothing may wait on the
+    policy engine while the lock is held, or a second request for the same change,
+    blocked on the lock in the event loop's thread, would stop the whole process."""
+    from services import targets as targets_service
+    out: Dict[Optional[str], int] = {None: await required_approvers_for(change)} if own else {}
+    for env in targets_service.change_targets(change):
+        out[env] = await required_approvers_for(change, env)
+    return out
+
+
+def states_for(db, change, required: Dict[Optional[str], int]):
+    """target_states with thresholds already read (required_by_target); no I/O
+    beyond the database. Raises PolicyInputChanged for a target it has none for."""
     from services import targets as targets_service
 
     # Always the authenticated set: a caller's own query could include unsigned rows.
@@ -240,18 +265,25 @@ async def target_states(db, change, decisions=None):
     authors = change_authors(db, change)
     states = []
     for env in targets_service.change_targets(change):
+        if env not in required:
+            raise PolicyInputChanged(env)
         approved_by = current_approvers(decisions, commit, authors, env)
-        required = await required_approvers_for(change, env)
         states.append({
             "environment": env,
             "label": targets_service.label(env),
-            "required_approvers": required,
+            "required_approvers": required[env],
             "approvals_collected": len(approved_by),
             "approved_by": sorted(approved_by),
             "rejected_by": sorted(current_rejecters(decisions, commit, env)),
-            "approved": len(approved_by) >= required,
+            "approved": len(approved_by) >= required[env],
         })
     return states
+
+
+async def target_states(db, change, decisions=None):
+    """Per target (in promotion order): approvals collected and needed for the
+    current commit, who approved or rejected, and whether it is approved."""
+    return states_for(db, change, await required_by_target(change, own=False))
 
 
 def overall_status(states) -> str:

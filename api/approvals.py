@@ -26,6 +26,7 @@ from core import signer
 from services.approvals import (
     change_authors, change_commit, current_approvers, current_rejecters, decision_is_authentic, is_current,
     load_decisions, overall_status, required_approvers_for, sign_decision, subject_hash, target_states,
+    PolicyInputChanged, policy_fingerprint, required_by_target, states_for,
 )
 
 
@@ -175,6 +176,39 @@ async def list_change_approvals(
     }
 
 
+
+STALE = "The change was updated while your decision was being recorded; reload it and decide again."
+
+
+async def _locked_with_thresholds(db: Session, change_id: str):
+    """The change, its row locked, and its approval thresholds per target.
+
+    The thresholds come from the policy engine, so they are read before the lock is
+    taken: nothing may wait on OPA while holding it, or a second decision on the same
+    change (blocked on the lock in the event loop's own thread) stops the process.
+    If the policy input changed in between, the decision is refused, not guessed."""
+    current = db.query(Change).filter(Change.id == change_id).first()
+    if not current:
+        raise HTTPException(status_code=404, detail="Change not found")
+    required = await required_by_target(current)
+    fingerprint = policy_fingerprint(current)
+    change = db.query(Change).filter(Change.id == change_id).with_for_update().populate_existing().first()
+    if not change:
+        raise HTTPException(status_code=404, detail="Change not found")
+    if policy_fingerprint(change) != fingerprint:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=STALE)
+    return change, required
+
+
+def _states(db: Session, change: Change, required):
+    try:
+        return states_for(db, change, required)
+    except PolicyInputChanged:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=STALE)
+
+
 @router.post("/api/changes/{change_id}/approve", response_model=ChangeModel)
 async def approve_change(
     change_id: str,
@@ -195,16 +229,14 @@ async def approve_change(
     """
     # Locked so the release sync cannot move the commit between the check below and
     # the count that may promote the change.
-    change = db.query(Change).filter(Change.id == change_id).with_for_update().first()
-    if not change:
-        raise HTTPException(status_code=404, detail="Change not found")
+    change, thresholds = await _locked_with_thresholds(db, change_id)
     environment = _target(change, decision)
     multi = targets_service.is_multi_target(change)
     if not multi and change.status == "approved":
         raise HTTPException(status_code=400, detail="Change is already approved")
     commit = _check_reviewed_commit(change, decision)
     if multi:
-        state = next(s for s in await target_states(db, change) if s["environment"] == environment)
+        state = next(s for s in _states(db, change, thresholds) if s["environment"] == environment)
         if state["approved"]:
             raise HTTPException(status_code=400, detail=f"Change is already approved{_for(change, environment)}")
 
@@ -229,7 +261,10 @@ async def approve_change(
             detail="You authored this change and cannot approve it. Four-eyes requires a different approver.",
         )
 
-    required = await required_approvers_for(change, environment)
+    if environment not in thresholds:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=STALE)
+    required = thresholds[environment]
 
     # One person, one decision per target -- but they may revise it. Someone who rejected and is
     # then satisfied by a follow-up commit should be able to approve, and that is a
@@ -261,7 +296,7 @@ async def approve_change(
     if multi:
         # The target is approved once its count is reached; the change as a whole
         # once every target is.
-        status = overall_status(await target_states(db, change))
+        status = overall_status(_states(db, change, thresholds))
         if status != change.status:
             change.status = status
             change.updated_at = datetime.utcnow()
@@ -309,9 +344,7 @@ async def reject_change(
     audit: AuditLogger = Depends(get_audit_logger)
 ):
     """Reject a change (for a commit-bound change: reject its current commit)"""
-    change = db.query(Change).filter(Change.id == change_id).with_for_update().first()
-    if not change:
-        raise HTTPException(status_code=404, detail="Change not found")
+    change, thresholds = await _locked_with_thresholds(db, change_id)
     environment = _target(change, decision)
     multi = targets_service.is_multi_target(change)
     if not multi and change.status == "rejected":
@@ -330,7 +363,7 @@ async def reject_change(
 
     if multi:
         db.flush()
-        change.status = overall_status(await target_states(db, change))
+        change.status = overall_status(_states(db, change, thresholds))
     else:
         change.status = "rejected"
     change.updated_at = datetime.utcnow()
