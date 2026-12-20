@@ -281,7 +281,12 @@ class C3xPlugin(BasePlugin):
                                    "variables": s.get("variables", {}), "executor_id": s.get("executor_id")}
         if payload.get("project_id") and payload.get("head_sha"):
             import base64
+            from api.deployments import source_matches_repository
             from services.executors import fetch_source
+            # The payload names the project; it must be this change's repository, or a
+            # change could plan another project's code with this repository's settings.
+            if not source_matches_repository(db, payload["project_id"], change.repository):
+                raise RuntimeError(f"project {payload['project_id']} is not the repository {change.repository}")
             archive = await fetch_source({
                 "source": {"platform": payload.get("platform") or "gitlab", "project_id": payload["project_id"]},
                 "commit_sha": payload["head_sha"],

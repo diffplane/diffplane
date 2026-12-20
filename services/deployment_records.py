@@ -152,10 +152,16 @@ async def _authorisation(db, deployment, change) -> Dict[str, Any]:
     counted = approvals.current_approvers(in_force, commit, authors, environment)
     decisions = [d for d in in_force if approvals.is_current(d, commit)
                  and getattr(d, "environment", None) in (environment, None)]
+    try:
+        required = await approvals.required_approvers_for(change, environment)
+    except approvals.PolicyUnavailable as e:
+        # The record states what is known; it does not guess a threshold.
+        required = None
+        section["required_approvers_unavailable"] = str(e)
     section.update({
         "environment": environment,
         "subject_hash": approvals.subject_hash(change),
-        "required_approvers": await approvals.required_approvers_for(change, environment),
+        "required_approvers": required,
         "counted_approvers": sorted(counted),
         "excluded_as_authors": sorted(authors),
         "approvals": [{

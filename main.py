@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from core.static_files import RevalidatingStaticFiles
 
@@ -34,6 +35,7 @@ import plugins
 from plugins import registry as plugin_registry
 
 from api import api_docs, approvals, audit, changes, ci_deploy, compliance, compliance_templates, deploy_configs, deployment_records, deployments, identities, notifications, plans, policies, release_notes, security_keys, system
+from services.approvals import PolicyUnavailable
 from services.reconciliation import report_queue_state
 from services import worker as deployment_worker
 from services.notifications import init_notification_manager
@@ -101,6 +103,15 @@ else:
 
 
 app.mount("/static", RevalidatingStaticFiles(directory="web"), name="static")
+
+
+# A policy engine that is configured but gave no usable answer: nothing that depends
+# on the decision goes ahead (services.approvals.required_approvers_for).
+@app.exception_handler(PolicyUnavailable)
+async def policy_unavailable(request: Request, exc: PolicyUnavailable):
+    logger.error("Policy unavailable for %s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse(status_code=503, content={"detail": "The policy engine could not be consulted; "
+                                                            "try again shortly."})
 
 
 # Request logging. Headers are deliberately never logged: they carry the session

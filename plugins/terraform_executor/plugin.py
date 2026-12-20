@@ -5,9 +5,10 @@ Integrates GitLab CI Terraform Executor for infrastructure-as-code deployments.
 Based on: https://github.com/osbuild/gitlab-ci-terraform-executor
 """
 import os
+import secrets
 import logging
 import httpx
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -40,6 +41,37 @@ def executor_auth_headers() -> Dict[str, str]:
     """Bearer token for the executor (examples/terraform/terraform_server.py)."""
     token = os.getenv("TERRAFORM_EXECUTOR_TOKEN", "").strip()
     return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def approved_run_settings(db, change_id: str, environment: str, workspace: Optional[str],
+                          variables: Optional[Dict[str, Any]]) -> Tuple[Optional[str], Dict[str, Any]]:
+    """Workspace and variables for a state-changing run of an approved change.
+
+    The approval covers the change, not whatever a caller adds to it: a repository's
+    deploy settings name the workspace and variables, and a request may only repeat
+    them. Without deploy settings the executor's own configuration decides, so the
+    request may set neither. Raises HTTPException(400)."""
+    from core.change_ref import resolve_change
+    from services import deploy_config
+
+    change = resolve_change(db, change_id)
+    resolved = deploy_config.resolve(db, change.repository, environment)
+    if not resolved or resolved["executor"] != "terraform":
+        if variables or workspace:
+            raise HTTPException(status_code=400, detail=(
+                "This change has no Terraform deploy settings, so a state-changing run may not set a "
+                "workspace or variables; the executor's own configuration applies."))
+        return None, {}
+    try:
+        settings = deploy_config.for_datacenter(resolved, None)["settings"]
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"{e}; deploy it through the deployments API")
+    approved_ws, approved_vars = settings.get("workspace"), settings.get("variables") or {}
+    if workspace not in (None, "", approved_ws) or (variables and variables != approved_vars):
+        raise HTTPException(status_code=400, detail=(
+            f"The workspace and variables of {change.id} come from its deploy settings for {environment}; "
+            "leave them out of the request"))
+    return approved_ws, approved_vars
 
 
 def redact_execution(execution) -> Dict[str, Any]:
@@ -326,10 +358,13 @@ class TerraformExecutorPlugin(BasePlugin):
                     resource_id=request.executor_id,
                     details={"command": command, "workspace": request.workspace},
                 )
+                request.workspace, request.variables = approved_run_settings(
+                    db, change_id, environment, request.workspace, request.variables)
 
             # Create execution record. Variable values may hold secrets: only their
             # names are kept.
-            execution_id = f"tf-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}-{request.executor_id}"
+            execution_id = (f"tf-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}-{request.executor_id}"
+                            f"-{secrets.token_hex(3)}")  # two runs in one second must not collide
 
             execution = TerraformExecution(
                 execution_id=execution_id,

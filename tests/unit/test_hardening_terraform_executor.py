@@ -19,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 
 import core.policy
 from core import get_db
-from core.models import Change
+from core.models import Change, DeployConfig
 from core.security import require_auth
 from core.settings import settings
 from plugins.terraform_executor import plugin as tf
@@ -80,7 +80,7 @@ class FakeAsyncClient:
 @pytest.fixture
 def env(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for model in (tf.TerraformExecutor, tf.TerraformExecution, Change):
+    for model in (tf.TerraformExecutor, tf.TerraformExecution, Change, DeployConfig):
         model.__table__.create(engine)
     db = sessionmaker(bind=engine)()
     db.add(tf.TerraformExecutor(executor_id="ex1", executor_name="Ex 1", address="tf-production.internal:9090",
@@ -158,7 +158,15 @@ def test_environment_not_targeted_by_the_change_is_refused(env):
     assert not FakeAsyncClient.calls
 
 
-def test_approved_apply_runs_on_registered_executor_with_token(env):
+def _deploy_settings(monkeypatch, workspace="prod", variables=None):
+    from services import deploy_config
+    resolved = {"executor": "terraform", "settings": {"workspace": workspace, "variables": variables or {}}}
+    monkeypatch.setattr(deploy_config, "resolve", lambda db, repo, env: resolved)
+    monkeypatch.setattr(deploy_config, "for_datacenter", lambda r, dc: r)
+
+
+def test_approved_apply_runs_on_registered_executor_with_token(env, monkeypatch):
+    _deploy_settings(monkeypatch, variables={"db_password": "hunter2"})
     r = _execute(env, command="apply", change_id="chg-ok", variables={"db_password": "hunter2"})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -175,6 +183,28 @@ def test_approved_apply_runs_on_registered_executor_with_token(env):
 
     listed = env.client.get("/executions").json()
     assert "hunter2" not in json.dumps(listed)
+
+
+def test_apply_takes_workspace_and_variables_from_deploy_settings(env, monkeypatch):
+    _deploy_settings(monkeypatch, workspace="prod", variables={"size": "m"})
+    assert _execute(env, command="apply", change_id="chg-ok").status_code == 200
+    assert FakeAsyncClient.calls[-1]["json"]["workspace"] == "prod"
+    assert FakeAsyncClient.calls[-1]["json"]["variables"] == {"size": "m"}
+
+
+@pytest.mark.parametrize("extra", [{"variables": {"size": "xxl"}}, {"workspace": "other"}])
+def test_apply_may_not_add_to_what_was_approved(env, monkeypatch, extra):
+    """The approval is of the change; a caller must not pick other values for it."""
+    _deploy_settings(monkeypatch, workspace="prod", variables={"size": "m"})
+    r = _execute(env, command="apply", change_id="chg-ok", **extra)
+    assert r.status_code == 400 and not FakeAsyncClient.calls
+
+
+def test_apply_without_deploy_settings_sets_no_variables(env, monkeypatch):
+    from services import deploy_config
+    monkeypatch.setattr(deploy_config, "resolve", lambda db, repo, env: None)
+    assert _execute(env, command="apply", change_id="chg-ok", variables={"x": "1"}).status_code == 400
+    assert _execute(env, command="apply", change_id="chg-ok").status_code == 200
 
 
 def test_legacy_variable_values_are_redacted(env):

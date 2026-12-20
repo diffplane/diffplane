@@ -206,27 +206,40 @@ def current_rejecters(decisions: Iterable, commit: Optional[str], environment: O
             and (environment is None or d.environment == environment)}
 
 
+class PolicyUnavailable(RuntimeError):
+    """The policy engine is configured but gave no usable approval threshold."""
+
+
 async def required_approvers_for(change, environment: Optional[str] = None) -> int:
     """How many distinct approvers this change needs (for `environment`, one of its
     targets; by default its own environment).
 
     At least MIN_APPROVERS, raised by the policy engine (`required_approvers` in
-    diffplane.approval) when it asks for more. An unconfigured or unreachable engine
-    leaves the minimum in place rather than weakening the control.
+    diffplane.approval) when it asks for more. Without a policy engine, the minimum.
+
+    An engine that is configured but gives no usable answer (unreachable, a policy
+    error such as two conflicting `required_approvers` rules, a value that is not a
+    number) raises PolicyUnavailable: falling back to the minimum would quietly let
+    a change the policy wants three or more people for deploy with two. OPA_FAIL_OPEN
+    accepts that risk, with a warning in the log.
     """
     opa_client = core_policy.get_opa_client()
-    if opa_client:
-        try:
-            policy_input = core_policy.risk_input_for_change(change)
-            if environment:
-                policy_input = {**policy_input, "environment": environment}
-            decision = await opa_client.check_approval(policy_input)
-            required = int(decision.get("required_approvers", MIN_APPROVERS))
-            return max(MIN_APPROVERS, required)
-        except Exception as e:
-            logger.warning("Could not determine required approvers from policy: %s", e)
-
-    return MIN_APPROVERS
+    if not opa_client:
+        return MIN_APPROVERS
+    try:
+        policy_input = core_policy.risk_input_for_change(change)
+        if environment:
+            policy_input = {**policy_input, "environment": environment}
+        decision = await opa_client.check_approval(policy_input)
+        required = int(decision.get("required_approvers", MIN_APPROVERS))
+    except Exception as e:
+        from core.settings import settings
+        if settings.opa_fail_open:
+            logger.warning("Required approvers for %s not evaluated (%s); OPA_FAIL_OPEN uses the minimum, %d",
+                           getattr(change, "id", "?"), e, MIN_APPROVERS)
+            return MIN_APPROVERS
+        raise PolicyUnavailable(f"the approval policy could not be evaluated ({e})") from e
+    return max(MIN_APPROVERS, required)
 
 
 class PolicyInputChanged(Exception):

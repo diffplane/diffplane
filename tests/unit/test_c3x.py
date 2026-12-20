@@ -236,3 +236,32 @@ def test_invalid_rules_are_refused(values):
 def test_valid_rule_is_normalised():
     v = rules.validate({"workspace": " payments-production ", "extra_approver_threshold": 250, "far_multiplier": 3})
     assert v["workspace"] == "payments-production" and str(v["extra_approver_threshold"]) == "250.00"
+
+
+def test_estimate_refuses_code_from_another_project(monkeypatch):
+    """The payload names the project to fetch; it must be the change's repository."""
+    import asyncio
+    import json as _json
+    from types import SimpleNamespace
+
+    import pytest
+
+    import api.deployments as deployments
+    from plugins.c3x.plugin import C3xPlugin
+    from services import deploy_config, executors
+
+    monkeypatch.setattr(deploy_config, "resolve", lambda db, repo, env: {"executor": "terraform", "settings": {}})
+    monkeypatch.setattr(deploy_config, "for_datacenter", lambda r, dc: r)
+    monkeypatch.setattr(deployments, "source_matches_repository", lambda db, pid, repo: False)
+    fetched = []
+
+    async def fetch(spec):
+        fetched.append(spec)
+        return b""
+
+    monkeypatch.setattr(executors, "fetch_source", fetch)
+    change = SimpleNamespace(repository="infra/network", environment="production",
+                             payload=_json.dumps({"project_id": 99, "head_sha": "abc"}))
+    with pytest.raises(RuntimeError, match="not the repository"):
+        asyncio.run(C3xPlugin.__new__(C3xPlugin)._source(None, change))
+    assert fetched == []

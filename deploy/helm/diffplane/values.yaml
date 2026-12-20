@@ -77,6 +77,7 @@ secrets: {}
   # VAULT_TRANSIT_TOKEN: ""         # may only call transit/sign and read transit/keys
   # OPA_TOKEN: ""                   # shared with OPA (--authentication=token)
   # TERRAFORM_EXECUTOR_TOKEN: ""    # shared with the Terraform executor (EXECUTOR_TOKEN)
+  # PULUMI_EXECUTOR_TOKEN: ""       # sent to the Pulumi executor as a bearer token
   # AUDIT_ANCHOR_TOKEN: ""          # bearer token for AUDIT_ANCHOR_URL
   # GITLAB_WEBHOOK_SECRET: ""
   # GITHUB_WEBHOOK_SECRET: ""

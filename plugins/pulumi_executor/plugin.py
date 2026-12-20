@@ -141,6 +141,13 @@ class PulumiExecutorModel(BaseModel):
         from_attributes = True
 
 
+def executor_auth_headers() -> Dict[str, str]:
+    """Bearer token for the Pulumi executor (PULUMI_EXECUTOR_TOKEN), as the Terraform
+    executor has; an executor that checks it refuses calls from anyone else."""
+    token = os.getenv("PULUMI_EXECUTOR_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 class PulumiExecutorRequest(BaseModel):
     executor_id: str
     executor_name: str
@@ -269,7 +276,7 @@ class PulumiExecutorPlugin(BasePlugin):
                 
             try:
                 async with httpx.AsyncClient(timeout=5.0) as client:
-                    response = await client.get(f"{executor_base_url(executor.address)}/health")
+                    response = await client.get(f"{executor_base_url(executor.address)}/health", headers=executor_auth_headers())
                     if response.status_code == 200:
                         executor.status = "active"
                         executor.last_seen_at = datetime.utcnow()
@@ -313,6 +320,10 @@ class PulumiExecutorPlugin(BasePlugin):
                     resource_id=request.executor_id,
                     details={"command": command, "stack": request.stack},
                 )
+                if request.variables:
+                    # The approval is of the change, not of values a caller adds to it.
+                    raise HTTPException(status_code=400, detail="A state-changing run may not set variables; "
+                                                                "the stack's own configuration applies")
 
             # Create execution record (variable values are never stored: they may
             # hold secrets)
@@ -356,7 +367,7 @@ class PulumiExecutorPlugin(BasePlugin):
                         "stack": request.stack,
                         "variables": request.variables or {}
                     }
-                    response = await client.post(url, json=payload)
+                    response = await client.post(url, json=payload, headers=executor_auth_headers())
                     
                     if response.status_code == 200:
                         res_data = response.json()

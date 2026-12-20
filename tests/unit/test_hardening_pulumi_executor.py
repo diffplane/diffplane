@@ -110,11 +110,22 @@ def test_unapproved_change_refused(client):
 
 
 def test_approved_up_runs_and_records_trigger(client):
-    r = _run(client, command="up", change_id="chg-ok", variables={"k": "secret-v"})
+    r = _run(client, command="up", change_id="chg-ok")
     assert r.status_code == 200, r.text
     meta = r.json()["execution_metadata"]
     assert meta["triggered_by"] == "bob" and meta["environment"] == "staging"
-    assert "secret-v" not in str(meta)
+
+
+def test_approved_up_may_not_add_variables(client):
+    """The approval is of the change, not of values the caller adds to it."""
+    assert _run(client, command="up", change_id="chg-ok", variables={"k": "secret-v"}).status_code == 400
+    assert not FakeAsyncClient.calls
+
+
+def test_preview_variables_are_not_stored(client):
+    r = _run(client, command="preview", variables={"k": "secret-v"})
+    assert r.status_code == 200, r.text
+    assert "secret-v" not in str(r.json()["execution_metadata"])
 
 
 def test_window_fails_closed(client):

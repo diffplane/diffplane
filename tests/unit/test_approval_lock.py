@@ -97,3 +97,28 @@ def test_states_without_a_threshold_for_a_target_are_refused():
 
     with pytest.raises(approvals.PolicyInputChanged):
         approvals.states_for(DB(), change, {None: 2, "staging": 2})
+
+
+class _BrokenOPA:
+    async def check_approval(self, policy_input):
+        raise RuntimeError("conflicting rules for required_approvers")
+
+
+def test_an_unusable_policy_decision_does_not_lower_the_threshold(monkeypatch):
+    """Two required_approvers rules that disagree make OPA fail the package; falling
+    back to two approvers would let a change that needs three deploy with two."""
+    from core.settings import settings
+    monkeypatch.setattr(approvals.core_policy, "get_opa_client", lambda: _BrokenOPA())
+    monkeypatch.setattr(settings, "opa_fail_open", False)
+    with pytest.raises(approvals.PolicyUnavailable):
+        asyncio.run(approvals.required_approvers_for(_change()))
+    with pytest.raises(approvals.PolicyUnavailable):
+        asyncio.run(approvals.is_approved_for(None, Change(id="CHG-1", environment="production", status="approved",
+                                                            payload="{}"), "production"))
+
+
+def test_fail_open_uses_the_minimum(monkeypatch):
+    from core.settings import settings
+    monkeypatch.setattr(approvals.core_policy, "get_opa_client", lambda: _BrokenOPA())
+    monkeypatch.setattr(settings, "opa_fail_open", True)
+    assert asyncio.run(approvals.required_approvers_for(_change())) == approvals.MIN_APPROVERS
