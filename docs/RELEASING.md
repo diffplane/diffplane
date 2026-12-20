@@ -76,12 +76,21 @@ Nothing is published until all of this passes, in order:
 
 * **Before the images are pushed** (CI or the version check): fix it on `main`, delete
   the tag (`git push --delete origin v0.6.0 && git tag -d v0.6.0`) and tag again.
-* **After the images are pushed:** do not reuse the version. Bump to the next patch
+* **A step failed for a reason outside the code** (a setting, a permission, a runner
+  problem), and no release or chart was published yet: fix the setting and use **Re-run
+  failed jobs** on the same run. The tag stays; images already pushed are pushed again.
+* **The code needs a fix after the images are pushed,** or after the release is out:
+  do not reuse the version. Bump to the next patch
   version (`0.6.1`) with its own `CHANGELOG.md` section and release that. Published
   chart versions are immutable, and an image tag that someone may already have pulled
   must not change.
 
 ## Once, for a new organization
+
+Build provenance attestations need a **public repository** on GitHub's free plan
+(a private one needs a paid plan): otherwise the image jobs fail at
+`attest-build-provenance` with "Feature not available for the … organization", after
+the image is pushed. Make the repository public before the first tag.
 
 GitHub creates the packages as private on their first push. To let anyone pull them,
 open each package under the organization's **Packages** tab: `diffplane`,
