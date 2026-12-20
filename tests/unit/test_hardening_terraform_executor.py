@@ -286,3 +286,83 @@ def test_server_refuses_to_start_without_token(monkeypatch):
 def test_server_unauthenticated_only_when_explicitly_allowed(monkeypatch):
     assert not _load_server(monkeypatch).token_ok(None)
     assert _load_server(monkeypatch, allow="true").token_ok(None)
+
+
+def test_server_runs_an_apply_once_per_idempotency_key(monkeypatch):
+    """A worker that lost its lease dropped the connection; the one taking over sends
+    the same apply again and must get the first run's result, not a second apply."""
+    import http.client
+    import threading
+    import time
+
+    server = _load_server(monkeypatch, allow="true")
+    calls = []
+
+    def fake_execute(self, req, command):
+        calls.append(command)
+        time.sleep(0.3)
+        return 200, {"status": "completed", "output": f"{command} #{len(calls)}"}
+
+    monkeypatch.setattr(server.TerraformHandler, "_execute", fake_execute)
+    httpd = server.http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.TerraformHandler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+
+    def post(body):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("POST", "/execute", json.dumps(body), {"Content-Type": "application/json"})
+        res = conn.getresponse()
+        return res.status, json.loads(res.read())
+
+    try:
+        apply = {"command": "apply", "working_dir": ".", "variables": {}, "idempotency_key": "dep-1:apply",
+                 "archive_b64": "first", "backend": {"password": "tx-1"}}
+        results = []
+        workers = [threading.Thread(target=lambda b=b: results.append(post(b)))
+                   for b in (apply, {**apply, "archive_b64": "refetched", "backend": {"password": "tx-2"}})]
+        for w in workers:
+            w.start()
+            time.sleep(0.05)
+        for w in workers:
+            w.join()
+        assert calls == ["apply"]
+        assert sorted(r[1].get("repeated", False) for r in results) == [False, True]
+        assert [r[0] for r in results] == [200, 200]
+        assert {r[1]["output"] for r in results} == {"apply #1"}
+
+        # Afterwards too, within the retention time.
+        assert post(apply)[1]["output"] == "apply #1" and calls == ["apply"]
+        # The same key for a different request is refused.
+        assert post({**apply, "variables": {"x": "1"}})[0] == 409
+        # Plans are not deduplicated; without a key nothing is.
+        post({"command": "plan", "idempotency_key": "dep-1:apply"})
+        post({**apply, "idempotency_key": None})
+        assert calls == ["apply", "plan", "apply"]
+    finally:
+        httpd.shutdown()
+
+
+def test_worker_sends_the_deployment_as_idempotency_key(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+    from services import executors
+
+    sent = []
+
+    async def fake_source(config):
+        return b"archive"
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "completed", "output": "ok"})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(executors, "fetch_source", fake_source)
+    monkeypatch.setattr(executors.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setenv("TERRAFORM_EXECUTOR_ADDRESS", "executor:8080")
+    out = asyncio.run(executors._run_terraform(SimpleNamespace(deployment_id="dep-42"),
+                                               {"settings": {"command": "apply", "working_dir": "."}}, None))
+    assert out.state == "succeeded" and sent[0]["idempotency_key"] == "dep-42:apply"

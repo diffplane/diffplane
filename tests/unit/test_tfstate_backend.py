@@ -953,3 +953,48 @@ def test_scope_patterns_cannot_stall_matching():
     assert time.monotonic() - start < 0.5
     assert sm.matches("module.*.aws_*", "module.net.aws_vpc.main")
     assert not sm.matches("module.ne", "module.net")
+
+
+# --- hashing on writes -------------------------------------------------------------
+
+def _count_whole_state_hashes(monkeypatch):
+    seen = []
+    real = sm.digest
+
+    def counting(value):
+        if isinstance(value, dict) and "resources" in value:
+            seen.append(1)
+        return real(value)
+
+    monkeypatch.setattr(sm, "digest", counting)
+    return seen
+
+
+def test_a_write_hashes_the_whole_state_only_to_verify_and_seal(env, monkeypatch):
+    tf = seed(env)
+    tx, run = open_tx(env, "production", ["module.app"])
+    assert run.lock().status_code == 200
+    seen = run.get().json()
+
+    hashes = _count_whole_state_hashes(monkeypatch)
+    assert run.push(state(seen["serial"] + 1, NET, changed(APP, id="app-2"), DB)).status_code == 200
+    # Verifying the live version, and sealing the new one; the base is the live version.
+    assert len(hashes) == 2
+    run.unlock()
+    assert env.client.post(f"{tfb.PREFIX}/transactions/{tx['id']}/commit").status_code == 200
+
+    assert tf.lock().status_code == 200
+    current = live(env, "production")
+    hashes.clear()
+    assert tf.push({**current, "serial": current["serial"] + 1,
+                    "resources": state(0, NET, changed(APP, id="app-3"), DB)["resources"]}).status_code == 200
+    assert len(hashes) == 2
+
+    # Pushing the same content again is still "unchanged", by a full comparison.
+    current = live(env, "production")
+    r = tf.push(current)
+    assert r.status_code == 200
+    tf.unlock()
+    db = env.Session()
+    assert db.query(StateVersion).count() == 3
+    db.close()

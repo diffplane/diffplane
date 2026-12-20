@@ -20,6 +20,7 @@ requires a shared bearer token:
 |----------|-------|---------|
 | `EXECUTOR_TOKEN` | executor | Shared secret. Every request except `GET /healthz` must send `Authorization: Bearer <token>` (compared in constant time); others get `401` |
 | `EXECUTOR_ALLOW_UNAUTHENTICATED` | executor | Default `false`. Without `EXECUTOR_TOKEN` the server refuses to start unless this is `true` (local experiments only) |
+| `EXECUTOR_IDEMPOTENCY_TTL_SECONDS` | executor | Default `86400`. How long the result of an apply or destroy is kept for its idempotency key (the deployment id). A worker that takes over a deployment after a lost lease sends the same request again and gets that result, instead of applying twice. Results are kept in memory, so run one executor per address |
 | `TERRAFORM_EXECUTOR_TOKEN` | Diffplane app | The same token; the `terraform_executor` plugin sends it on every call |
 
 `GET /healthz` stays unauthenticated so container health checks work; it reports only

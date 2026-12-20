@@ -273,8 +273,10 @@ def _protected_hits(ws: Workspace, addresses) -> List[str]:
     return sorted(a for a in addresses if patterns and sm.in_scope(patterns, a))
 
 
-def _same_content(a: Optional[Dict[str, Any]], b: Dict[str, Any]) -> bool:
-    if a is None:
+def _same_content(a: Optional[Dict[str, Any]], b: Dict[str, Any], d: Dict[str, Any]) -> bool:
+    """a and b equal but for the serial. `d` is sm.diff(a, b): a changed instance or
+    output already means they differ, without hashing both whole states again."""
+    if a is None or d["resources"] or d["outputs"]:
         return False
     strip = lambda s: {k: v for k, v in s.items() if k != "serial"}  # noqa: E731
     return sm.digest(strip(a)) == sm.digest(strip(b))
@@ -309,13 +311,13 @@ def _write_whole(db, ws, incoming, current, locks, *, principal, lock_id, source
                                 f"backend address.")
     if locks and lock_id not in {l.id for l in locks if l.tx_id is None}:
         raise BackendError(423, "the state is locked by someone else", _lock_body(locks[0]))
+    d = sm.diff(current or EMPTY_STATE, incoming)
     if current is not None and incoming["serial"] <= ws.serial:
-        if _same_content(current, incoming):
+        if _same_content(current, incoming, d):
             return {"result": "unchanged", "version_id": ws.current_version_id, "serial": ws.serial}
         raise BackendError(409, f"State serial {incoming['serial']} is not newer than the stored "
                                 f"{ws.serial}: someone else wrote this state since it was read. "
                                 f"Run `terraform refresh`/plan again.")
-    d = sm.diff(current or EMPTY_STATE, incoming)
     hits = _protected_hits(ws, sm.managed_changes(d))
     if hits:
         raise BackendError(403, "These resources are protected and change only through a transaction of an "
@@ -335,7 +337,9 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
                                 f"({tx.last_client_serial})")
 
     base_id = tx.opened_version_id if serves_base(tx) else tx.base_version_id
-    base = version_state(db, base_id)
+    # live_state() verified the live version already; don't load and hash it twice.
+    base_is_live = current is not None and base_id == ws.current_version_id
+    base = current if base_is_live else version_state(db, base_id)
     d = sm.diff(base, incoming)
     changed = sm.managed_changes(d)
 
@@ -365,7 +369,8 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
         raise BackendError(409, "These resources were changed by someone else since this run read the state: "
                                 + ", ".join(conflicts[:20]) + ". Plan again.", {"conflicts": conflicts})
 
-    if current is not None and _same_content(current, incoming):
+    d_current = d if base_is_live else sm.diff(current or EMPTY_STATE, incoming)
+    if current is not None and _same_content(current, incoming, d_current):
         tx.last_client_serial = incoming["serial"]
         return {"result": "unchanged", "version_id": ws.current_version_id, "serial": ws.serial}
 
@@ -376,7 +381,8 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
         new_state = incoming
         source = "terraform"
     serial = max(ws.serial + 1, incoming["serial"])
-    d_live = sm.diff(current or EMPTY_STATE, {**new_state, "serial": serial})
+    # The serial is not part of a diff, so without a merge the live diff is d_current.
+    d_live = sm.diff(current or EMPTY_STATE, new_state) if source == "merge" else d_current
     if not d_live["resources"] and not d_live["outputs"] and current is not None and source == "merge":
         tx.last_client_serial = incoming["serial"]
         return {"result": "unchanged", "version_id": ws.current_version_id, "serial": ws.serial}

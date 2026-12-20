@@ -564,7 +564,10 @@ class TerraformStateBackendPlugin(BasePlugin):
                     tx = svc.open_transaction_for(db, ws, tx_id) if tx_id else None
                     result = svc.write_state(db, ws, incoming, principal=principal,
                                              lock_id=request.query_params.get("ID"), tx=tx)
-                    new_state = svc.live_state(db, ws) if result["result"] != "unchanged" else None
+                    # The version this request just sealed, from the session: verifying it
+                    # again would hash the whole state once more.
+                    new_state = (db.get(StateVersion, result["version_id"]).state
+                                 if result["result"] != "unchanged" else None)
                     change_id = tx.change_id if tx else None
                     db.commit()
                     if new_state is not None:
