@@ -10,6 +10,7 @@
 [![CI](https://github.com/diffplane/diffplane/actions/workflows/ci.yml/badge.svg)](https://github.com/diffplane/diffplane/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](.github/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/diffplane/diffplane?sort=semver)](https://github.com/diffplane/diffplane/releases)
 
 **Self-hosted change approval, policy gates and a tamper-evident audit trail for
 OpenTofu, Ansible and GitOps.**
@@ -187,7 +188,11 @@ python3 -c "import secrets; print('SESSION_SECRET=' + secrets.token_urlsafe(48))
 docker compose up -d --build
 ```
 
-The default stack is nine services, including MiniStack as a local AWS Secrets Manager,
+On Kubernetes, install a release instead:
+`helm install diffplane oci://ghcr.io/diffplane/charts/diffplane --version <version>`
+([Installing with Helm](docs/HELP_INSTALL_HELM.md)).
+
+The default stack is twelve services, including MiniStack as a local AWS Secrets Manager,
 and takes a few minutes on a cold build. Watch for the app to become ready:
 
 ```bash
@@ -394,6 +399,8 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 
 ### Deployment
 * **[Helm chart](deploy/helm/diffplane/README.md)** — Kubernetes install, security posture, scaling and standalone workers
+* **[Installing with Helm](docs/HELP_INSTALL_HELM.md)** — a released chart from `oci://ghcr.io/diffplane/charts/diffplane`, verified with cosign
+* **[Releases](https://github.com/diffplane/diffplane/releases)** · **[Changelog](CHANGELOG.md)** · **[Releasing](docs/RELEASING.md)** — what each release publishes (images on GHCR, a signed chart) and how to cut one
 
 ---
 

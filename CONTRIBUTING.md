@@ -99,6 +99,12 @@ Run autogenerate against a database built from the baseline; see
 * Security-relevant defaults (fail-closed policy, signed webhooks, CORS allowlist,
   author cannot approve) are deliberate. Changing one needs a clear reason in the PR.
 
+## Releases
+
+Maintainers tag releases from `main`; [docs/RELEASING.md](docs/RELEASING.md) has the
+steps. A pull request that users should hear about adds a line to the topmost section of
+[CHANGELOG.md](CHANGELOG.md) once a release is being prepared.
+
 ## Licence of contributions
 
 Diffplane is licensed under GPL-3.0-or-later. By submitting a contribution you agree

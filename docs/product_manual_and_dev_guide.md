@@ -12,7 +12,7 @@ From a clean checkout to a working control plane.
 
 * Docker Engine 20.10+
 * Docker Compose v2 (`docker compose`, not `docker-compose`)
-* Roughly 4 GB free RAM — the stack is eleven containers
+* Roughly 4 GB free RAM — the stack is twelve containers
 
 ### Step 1 — Configure
 
@@ -160,6 +160,9 @@ see exactly what will execute.
 ### Optional: Vault test secrets
 
 ```bash
+# Vault is not started by default
+docker compose --profile vault up -d vault
+
 # Wait for Vault to be ready, then initialize with test secrets
 ./scripts/init-vault.sh
 
@@ -205,16 +208,25 @@ OPA is unreachable and policy decisions fail closed. Bring OPA back, or set
 
 ## 📦 What's Included
 
-Diffplane comes with a complete stack:
+Diffplane comes with a complete stack (`docker compose up -d`, every port on
+127.0.0.1 only):
 
-- **App** (FastAPI): Main application on port 8080
-- **PostgreSQL 16**: Primary database on port 5432  
-- **HashiCorp Vault**: Secret management on port 8200 (dev mode, token: `root`)
-- **Keycloak 23**: Identity provider on port 8180 (optional)
-- **Redis 7**: Port 6379. Used only by `argocd-repo-server`; Diffplane itself does not connect to it.
-- **ArgoCD**: GitOps controller for Kubernetes deployments
-- **Receptor Nodes**: Distributed Ansible execution across datacenters
-- **OpenTofu Executor**: Managed OpenTofu execution (`tofu`, from the official OpenTofu image; Terraform configurations and state work unchanged, `TF_BINARY=terraform` selects Terraform)
+- **App** (FastAPI): main application on port 8080
+- **PostgreSQL 16** (`db`): primary database on port 5432
+- **OPA**: the policy engine; only callers with `OPA_TOKEN` may use its API
+- **Keycloak 23**: identity provider on port 8180 (used with `AUTH_MODE=keycloak` or `hybrid`)
+- **OpenTofu Executor**: runs `tofu` from the official OpenTofu image (Terraform configurations and state work unchanged, `TF_BINARY=terraform` selects Terraform)
+- **Receptor node** (`receptor-node-01`): Ansible execution, as a datacenter's node would
+- **Facts database** (`facts-db`): the `ansible_facts` plugin's own Postgres
+- **State database** (`tfstate-db`): the `tfstate_backend` plugin's own Postgres
+- **Trivy scanner**: scans a governed commit's code for the `security_scan` plugin; holds no credentials
+- **ArgoCD mock** (`argocd-server`, port 8081): what the ArgoCD plugin talks to in this stack
+- **ministack**: a local AWS emulator (Secrets Manager) for the secrets manager plugin and the smoke tests
+- **Redis 7**: port 6379, used only by the real ArgoCD components (`--profile argocd-real`); Diffplane itself does not connect to it
+
+Not started by default: **HashiCorp Vault** (`docker compose --profile vault up -d vault`,
+port 8200) for trying the Vault backend, and the real ArgoCD components
+(`--profile argocd-real`).
 
 ## 🎯 Key Features
 
@@ -229,7 +241,7 @@ Diffplane comes with a complete stack:
 | **Cookie-based Authentication** | HMAC-SHA256 signed session cookie with a server-side expiry, keyed on `SESSION_SECRET` | ✅ Active |
 | **RBAC Roles** | Four roles: viewer, auditor, editor, admin (see [Roles](#roles)) | ✅ Active |
 | **Change Management & Governance**| Approval, rejection, and deletion workflows | ✅ Active |
-| **Audit Logging** | Comprehensive audit trail for compliance with web UI | ✅ Active |
+| **Audit Logging** | Audit trail of every action, with a web UI | ✅ Active |
 | **Notifications Configuration** | Dynamic Slack, Teams, and Email alert notification channels | ✅ Active |
 | **OPA Policy Engine** | Policy-as-code enforcement via open policy agent | ✅ Active |
 | **Plan Ingestion** | Ingestion and management of OpenTofu/Ansible plan outputs | ✅ Active |
@@ -240,6 +252,21 @@ Diffplane comes with a complete stack:
 | **GitLab CI/CD Integration** | Pipeline monitoring, webhooks, approval gates | ✅ Active |
 | **GitHub Actions Integration** | Workflow monitoring, webhooks, approval gates | ✅ Active |
 | **Secrets Management** | Discover secrets in IaC, rotate across Vault/AWS/Azure/GCP | ✅ Active |
+| **Keycloak / OIDC sign-in** | `AUTH_MODE=keycloak`: tokens verified against the realm's JWKS, roles mapped from Keycloak ([examples](keycloak-auth-examples.md)) | ✅ Active |
+| **Governed runners** | OpenTofu runs in a container Diffplane starts per deployment on ECS Fargate or EKS; Ansible on a datacenter's Receptor node; runners approved by two admins ([guide](GOVERNED_RUNNERS.md)) | ✅ Active |
+| **Deployment records** | One signed ledger record per deployment, verifiable without Diffplane, exported to PDF ([guide](HELP_DEPLOYMENT_LEDGER.md)) | ✅ Active |
+| **Tamper-evident audit log** | Hash-chained log, signed checkpoints, Ed25519-signed attestations ([ledger](TAMPER_EVIDENT_LEDGER.md)) | ✅ Active |
+| **Code freezes and deployment windows** | Declared as OPA data; a change outside its window waits, rollbacks too | ✅ Active |
+| **GitLab merge request approvals** | Approvals given on a merge request count, signed by Diffplane | ✅ Active |
+| **Cost estimation (c3x)** | Each OpenTofu plan priced; a rise above the workspace's cost rule asks for a third approver ([guide](TOFU_COST_ESTIMATION.md)) | ✅ Active |
+| **Drift check** | Hourly OpenTofu drift checks, including resources outside every state ([guide](DRIFT_CHECK.md)) | ✅ Active |
+| **Terraform state backend** | Optional: state in its own Postgres, per-resource transactions, protected resources, versions and rollback ([guide](TFSTATE_BACKEND.md)) | ✅ Active |
+| **Security scan** | CI and Trivy results checked against CISA KEV, EPSS, OSV; elevated results ask for a third approver ([guide](SECURITY_SCAN.md)) | ✅ Active |
+| **Ansible facts** | Every host's facts before and after each deployment, in a Postgres of its own ([guide](ANSIBLE_FACTS.md)) | ✅ Active |
+| **Signed release notes** | Release notes signed with hardware security keys and exported to PDF ([guide](RELEASE_NOTES_SIGNING.md)) | ✅ Active |
+| **FluxCD and Renovate** | Flux alerts and Renovate updates through the same gate | ✅ Active |
+| **Pulumi executor** | Pulumi runs on the approved stack (earlier support: no governed runner or drift check yet) | ✅ Active |
+| **Plugin APIs** | Each plugin serves its own OpenAPI document and Swagger docs ([list](PLUGIN_APIS.md)) | ✅ Active |
 | **Docker Build** | Python 3.14-slim image | ✅ Active |
 | **Helm Chart** | Kubernetes deployment templates | ✅ Active |
 
@@ -247,10 +274,9 @@ Diffplane comes with a complete stack:
 
 | Feature | Description | Status |
 |---|---|---|
-| Keycloak/OIDC Auth | OAuth2/OIDC with JWT validation | 🔮 Planned |
-| Signed Evidence Bundles | Tamper-evident audit exports | 🔮 Planned |
-| Historical Timelines | State transitions over time | 🔮 Planned |
-| Audit Log UI | Web interface for audit viewer | 🔮 Planned |
+| Historical Timelines | State transitions of a change over time | 🔮 Planned |
+| Governed runner for Pulumi | Pulumi in a per-deployment container, like OpenTofu | 🔮 Planned |
+| Drift check for Pulumi | The hourly drift check for Pulumi stacks | 🔮 Planned |
 
 ## 🏗️ Architecture
 
@@ -520,37 +546,20 @@ deploy time:
 
 ### Plugin Endpoints
 
-Plugins mount routes under `/api/plugins/{plugin_name}/`:
+Each plugin mounts its routes under `/api/plugins/{plugin_name}/` and serves its own
+API description. Rather than a copy here that falls behind, ask the app:
 
 ```
-# ArgoCD Plugin
-GET  /api/plugins/argocd/health
-GET  /api/plugins/argocd/applications
-POST /api/plugins/argocd/applications/{app_name}/sync
-
-# Receptor Plugin
-GET    /api/plugins/ansible_receptor/health
-GET    /api/plugins/ansible_receptor/nodes
-POST   /api/plugins/ansible_receptor/nodes
-GET    /api/plugins/ansible_receptor/nodes/{node_id}
-PUT    /api/plugins/ansible_receptor/nodes/{node_id}
-DELETE /api/plugins/ansible_receptor/nodes/{node_id}
-GET    /api/plugins/ansible_receptor/datacenters
-# Playbooks are not executed through this plugin directly; deployments are
-# triggered with POST /api/changes/{change_id}/deploy.
-
-# OpenTofu Executor Plugin
-GET    /api/plugins/terraform_executor/health
-GET    /api/plugins/terraform_executor/executors
-POST   /api/plugins/terraform_executor/executors
-DELETE /api/plugins/terraform_executor/executors/{executor_id}
-POST   /api/plugins/terraform_executor/execute      # body selects plan | apply
-GET    /api/plugins/terraform_executor/executions
-GET    /api/plugins/terraform_executor/executions/{execution_id}
+GET /api/apis                                  # every API: version, endpoint count, links
+GET /api/plugins/{plugin_name}/openapi.json    # one plugin's OpenAPI document
+GET /api/plugins/{plugin_name}/docs            # and its Swagger UI
 ```
 
-> The full, always-current route table is served by the app itself:
-> `curl -s localhost:8080/openapi.json`
+The 17 plugins and their tables are listed in the
+[Architecture & Feature Matrix](project_architecture_and_feature_matrix.md#4-plugins);
+[Plugin APIs](PLUGIN_APIS.md) explains the documents. Deployments are not started
+through a plugin's routes: `POST /api/changes/{change_id}/deploy` starts one, once the
+change is approved.
 
 ## 🧪 Testing
 
@@ -654,15 +663,15 @@ helm upgrade diffplane ./deploy/helm/diffplane
 
 ### Next Steps
 
-1. **Add Keycloak/OIDC authentication** for enterprise SSO (Keycloak container is already run in stack, next is to implement app SSO authentication integration)
-2. **Add policy UI** for OPA rule management
-3. **Create REST API documentation** with OpenAPI/Swagger
+1. **Pulumi on governed runners**, with drift checks, to match OpenTofu
+2. **Historical change timelines** in the UI
+
+Policies stay in version control on purpose: they change through a reviewed commit,
+not a UI (`POST /api/policies/import` is off unless `POLICY_IMPORT_ENABLED=true`).
 
 ### Future Enhancements
 
-- Historical change timelines and state tracking
-- Signed evidence bundles for compliance
-- Integration with Backstage service catalog  
+- Integration with Backstage service catalog
 - OpenTelemetry tracing and metrics
 - Multi-tenancy support
 - Advanced RBAC with fine-grained permissions

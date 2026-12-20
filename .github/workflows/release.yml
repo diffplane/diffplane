@@ -8,9 +8,13 @@ name: Release
 # Helm chart is published with the same version, pinned to the image digest built
 # here, and signed:
 #   oci://ghcr.io/diffplane/charts/diffplane:0.1.0
+#
+# How to cut a release: docs/RELEASING.md. Run it by hand (Actions → Release → Run
+# workflow) for a dry run: the same checks and image builds, nothing published.
 on:
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: write   # create the GitHub release
@@ -19,23 +23,39 @@ permissions:
   attestations: write
 
 jobs:
-  test:
-    name: Unit tests before release
+  ci:
+    name: CI
+    # The same pipeline as every pull request: unit tests with Postgres, docs, chart
+    # and dependency audit, secret scan, integration tests. It does not publish the
+    # website (that happens only on a push to main).
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  version:
+    name: Check the version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-          cache: pip
-      - run: |
-          pip install -r requirements.txt -r requirements-dev.txt
-          pytest tests/unit -q
-          pip-audit --requirement requirements.txt --requirement requirements-dev.txt
+      - id: v
+        name: Tag, Chart.yaml and CHANGELOG.md agree
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          chart=$(sed -n 's/^version: *//p' deploy/helm/diffplane/Chart.yaml | tr -d '"')
+          app=$(sed -n 's/^appVersion: *//p' deploy/helm/diffplane/Chart.yaml | tr -d '"')
+          if [ "$EVENT" = push ]; then version="${TAG#v}"; else version="$chart"; fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::bad version: $version"; exit 1; }
+          [ "$chart" = "$version" ] || { echo "::error::Chart.yaml version is $chart, the tag says $version"; exit 1; }
+          [ "$app" = "$version" ] || { echo "::error::Chart.yaml appVersion is $app, the tag says $version"; exit 1; }
+          python3 scripts/release_notes.py "$version" > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   images:
-    name: Build and push ${{ matrix.image }}
-    needs: test
+    name: Build ${{ matrix.image }}${{ github.event_name == 'push' && ' and push' || ' (dry run)' }}
+    needs: [ci, version]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -56,6 +76,7 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
+        if: github.event_name == 'push'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -64,22 +85,25 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          # Pre-releases (v1.2.0-rc.1) get only their own tag: not 1.2, not latest.
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
       - id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platforms }}
-          push: true
+          push: ${{ github.event_name == 'push' }}
+          build-args: VERSION=${{ needs.version.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
       - uses: actions/attest-build-provenance@v2
+        if: github.event_name == 'push'
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
@@ -87,18 +111,21 @@ jobs:
 
   release:
     name: GitHub release
-    needs: images
+    if: github.event_name == 'push'
+    needs: [version, images]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Create release with generated notes
+      - name: Create the release (CHANGELOG.md section, then the merged pull requests)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease";; esac
-          gh release create "$TAG" --generate-notes --verify-tag $prerelease --title "Diffplane $TAG"
+          python3 scripts/release_notes.py "$VERSION" > notes.md
+          gh release create "$TAG" --notes-file notes.md --generate-notes --verify-tag $prerelease --title "Diffplane $TAG"
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           Images:
           - ghcr.io/${{ github.repository_owner }}/diffplane:${TAG#v}
@@ -110,6 +137,7 @@ jobs:
     name: Publish the Helm chart
     # Only after the images are pushed and attested and the release exists, so the
     # chart always points at a completed build -- the latest artifacts, every time.
+    if: github.event_name == 'push'
     needs: [images, release]
     runs-on: ubuntu-latest
     env:
@@ -174,6 +202,12 @@ jobs:
       - name: Sign the chart (keyless, tied to this workflow)
         run: cosign sign --yes "${CHART_REPO#oci://}/diffplane@${{ steps.push.outputs.digest }}"
 
+      - name: Attach the chart to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: gh release upload "$TAG" "dist/diffplane-$VERSION.tgz"
+
       - name: Summary
         env:
           VERSION: ${{ steps.build.outputs.version }}
@@ -187,3 +221,20 @@ jobs:
           helm install diffplane ${CHART_REPO}/diffplane --version ${VERSION}
           \`\`\`
           SUMMARY
+
+  chart_dry_run:
+    name: Check the Helm chart (dry run)
+    if: github.event_name != 'push'
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.2
+      - name: Check and package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          scripts/check-chart.sh deploy/helm/diffplane
+          helm package deploy/helm/diffplane --version "$VERSION" --app-version "$VERSION" --destination dist

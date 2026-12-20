@@ -1,5 +1,9 @@
 FROM python:3.14-slim
 
+# Set by the release workflow to the tag without the v; a local build reports "dev".
+ARG VERSION=dev
+ENV DIFFPLANE_VERSION=$VERSION
+
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/diffplane/diffplane"
 
