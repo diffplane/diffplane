@@ -5,7 +5,7 @@ import logging
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from api.deps import get_audit_logger
 from api.schemas import PlanCreate, PlanModel
@@ -14,6 +14,7 @@ from core.db import get_db
 from core.change_ref import resolve_change
 from core.models import Change, Plan
 from core.security import require_role
+from core.settings import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["plans"])
@@ -77,14 +78,17 @@ async def list_plans(
     user: Dict = Depends(require_role("viewer"))
 ):
     """List ingested plans, optionally filtered by change_id"""
-    query = db.query(Plan)
+    # plan_output can be megabytes of Terraform text: it is neither loaded nor
+    # returned here (GET /api/plans/{id} has it), and a page is bounded.
+    limit = max(1, min(limit, settings.max_page_size))
+    query = db.query(Plan).options(defer(Plan.plan_output))
     if change_id:
         query = query.filter(Plan.change_id == change_id)
-    plans = query.order_by(Plan.created_at.desc()).limit(limit).offset(offset).all()
-    # plan_output can be megabytes of Terraform text; it is excluded here and
-    # available from GET /api/plans/{id}.
+    plans = query.order_by(Plan.created_at.desc()).limit(limit).offset(max(0, offset)).all()
+    fields = [f for f in PlanModel.model_fields if f != "plan_output"]
     return [
-        PlanModel.model_validate(p).model_dump(by_alias=True, exclude={"plan_output"})
+        PlanModel.model_validate({**{f: getattr(p, f) for f in fields}, "plan_output": ""})
+        .model_dump(by_alias=True, exclude={"plan_output"})
         for p in plans
     ]
 

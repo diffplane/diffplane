@@ -239,6 +239,9 @@ async def lifespan(_app: FastAPI):
     finally:
         await deployment_worker.stop_embedded()
         _checkpoint_stop.set()
+        opa = core_policy.get_opa_client()
+        if opa is not None and hasattr(opa, "aclose"):
+            await opa.aclose()
         for plugin_name in plugin_registry.list_plugins():
             plugin = plugin_registry.get_plugin(plugin_name)
             try:

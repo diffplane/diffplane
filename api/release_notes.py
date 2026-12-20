@@ -70,8 +70,9 @@ async def generate(change_id: str, body: Dict[str, Any] = Body(default={}), db: 
 def versions(change_id: str, db: Session = Depends(get_db), user: Dict = Depends(require_role("viewer"))):
     docs = (db.query(ReleaseNotesDocument).filter(ReleaseNotesDocument.change_id == change_id)
             .order_by(ReleaseNotesDocument.created_at.desc()).all())
+    signed = release_notes.signatures_by_document(db, docs)
     return [{"id": d.id, "sha256": d.sha256, "created_at": d.created_at.isoformat(), "created_by": d.created_by,
-             "signatures": len(release_notes.signatures(db, d))} for d in docs]
+             "signatures": len(signed[d.id])} for d in docs]
 
 
 @router.get("/api/release-notes")
@@ -92,9 +93,10 @@ def archive(include_unsigned: bool = Query(False), limit: int = Query(500, ge=1,
             titles[d.template] = compliance_templates.title(db, d.template, d.content)
         return titles[d.template]
 
+    signed = release_notes.signatures_by_document(db, docs)
     out = []
     for d in docs:
-        sigs = [release_notes.signature_info(d, s) for s in release_notes.signatures(db, d)]
+        sigs = [release_notes.signature_info(d, s) for s in signed[d.id]]
         roles = {s["role"] for s in sigs}
         change = changes.get(d.change_id)
         out.append({

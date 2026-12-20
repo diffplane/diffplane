@@ -407,10 +407,18 @@ def _store(db: Session, ws: Workspace, state: Dict[str, Any], *, serial: int, so
     db.flush()
 
     entries = sm.instances(state)
+    # The rows of every changed address in one query per chunk, not one per address
+    # (an import of thousands of resources made thousands of round trips).
+    changed = list(d["resources"])
+    existing: Dict[str, ResourceInstance] = {}
+    for i in range(0, len(changed), 1000):
+        for row in db.query(ResourceInstance).filter(ResourceInstance.workspace == ws.name,
+                                                     ResourceInstance.address.in_(changed[i:i + 1000])):
+            existing[row.address] = row
     for address, op in d["resources"].items():
         db.add(ResourceChange(version_id=version.id, workspace=ws.name, address=address,
                               mode=d["modes"].get(address, "managed"), action=op, tx_id=tx.id if tx else None))
-        row = db.get(ResourceInstance, (ws.name, address))
+        row = existing.get(address)
         if op == "delete":
             if row is not None:
                 db.delete(row)

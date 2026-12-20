@@ -259,6 +259,18 @@ def signatures(db, doc: ReleaseNotesDocument) -> List[ReleaseNotesSignature]:
             .order_by(ReleaseNotesSignature.signed_at).all())
 
 
+def signatures_by_document(db, docs: List[ReleaseNotesDocument]) -> Dict[int, List[ReleaseNotesSignature]]:
+    """signatures() for many documents in one query (lists of up to 2000)."""
+    out: Dict[int, List[ReleaseNotesSignature]] = {d.id: [] for d in docs}
+    if not docs:
+        return out
+    rows = (db.query(ReleaseNotesSignature).filter(ReleaseNotesSignature.document_id.in_(list(out)))
+            .order_by(ReleaseNotesSignature.signed_at).all())
+    for row in rows:
+        out[row.document_id].append(row)
+    return out
+
+
 def may_sign(db, doc: ReleaseNotesDocument, change: Optional[Change], user: Dict[str, Any], role: str) -> Optional[str]:
     """None if `user` may sign `doc` as `role`, else why not."""
     spec = ROLE_BY_KEY.get(role)

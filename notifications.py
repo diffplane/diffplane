@@ -7,6 +7,7 @@ when infrastructure changes occur or require attention.
 Author: Diffplane
 """
 
+import asyncio
 import html
 import os
 import json
@@ -19,6 +20,8 @@ from email.mime.multipart import MIMEMultipart
 import smtplib
 
 logger = logging.getLogger(__name__)
+
+SMTP_TIMEOUT_SECONDS = float(os.getenv("SMTP_TIMEOUT_SECONDS", "15"))
 
 
 
@@ -355,12 +358,16 @@ class EmailNotificationClient(NotificationClient):
             msg.attach(MIMEText(text_body, "plain"))
             msg.attach(MIMEText(html_body, "html"))
             
-            # Send email
-            with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                if self.use_tls:
-                    server.starttls()
-                server.login(self.smtp_user, self.smtp_password)
-                server.send_message(msg)
+            # smtplib blocks: off the event loop (which the deployment worker shares),
+            # and bounded, so a black-holed mail server cannot hold a thread for good.
+            def deliver() -> None:
+                with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=SMTP_TIMEOUT_SECONDS) as server:
+                    if self.use_tls:
+                        server.starttls()
+                    server.login(self.smtp_user, self.smtp_password)
+                    server.send_message(msg)
+
+            await asyncio.to_thread(deliver)
             
             logger.info(f"Email notification sent: {notification.get('type')}")
             return True
