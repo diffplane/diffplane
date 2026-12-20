@@ -5,6 +5,8 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  # The release workflow runs this whole pipeline before it publishes anything.
+  workflow_call:
 
 jobs:
   # Fast feedback: syntax and unit tests. One Python version: the one the images

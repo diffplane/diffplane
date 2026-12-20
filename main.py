@@ -31,6 +31,7 @@ from core import security_headers
 from core.db import SessionLocal, database_url, redact_dsn, verify_connection
 from core.security import basic_users
 from core.settings import settings
+from core.version import VERSION
 
 import plugins
 from plugins import registry as plugin_registry
@@ -78,7 +79,7 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-app = FastAPI(title="Diffplane", version="1.0.0")
+app = FastAPI(title="Diffplane", version=VERSION)
 
 # CORS. Credentialed cross-origin requests require an explicit allowlist: with
 # allow_origins=["*"] Starlette echoes the caller's own Origin whenever the request

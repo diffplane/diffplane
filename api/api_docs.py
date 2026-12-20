@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html
 
 from core.security import require_role
+from core.version import VERSION
 from plugins import registry as plugin_registry
 
 router = APIRouter(tags=["apis"])
@@ -77,7 +78,7 @@ def _endpoint_count(paths: Dict[str, Any]) -> int:
 
 def _describe(name: str) -> Dict[str, Any]:
     if name == CORE:
-        return {"title": "Diffplane core API", "version": "1.0.0",
+        return {"title": "Diffplane core API", "version": VERSION,
                 "description": "Changes, approvals, plans, deployments, policies, audit and the platform itself."}
     plugin = plugin_registry.get_plugin(name)
     if plugin is None:

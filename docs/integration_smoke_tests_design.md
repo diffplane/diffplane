@@ -118,7 +118,7 @@ Running command: bash scripts/init-vault.sh
 ✅ PASS - GitHub Webhook Trigger
 
 🔟 Testing Core API Endpoints...
-✅ PASS - Plugin Registry List (11 plugins)
+✅ PASS - Plugin Registry List (17 plugins)
 ✅ PASS - Get Single Change
 ✅ PASS - Get Individual Deployment
 ✅ PASS - Get Deployment Logs

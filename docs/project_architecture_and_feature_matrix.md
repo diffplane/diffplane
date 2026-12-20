@@ -143,7 +143,7 @@ request
 
 ## 4. Plugins
 
-All eleven load at startup unless configuration turns them off: `PLUGINS_ENABLED` is
+All seventeen load at startup unless configuration turns them off: `PLUGINS_ENABLED` is
 an allowlist and `PLUGINS_DISABLED` a denylist (it wins), both comma-separated plugin
 names. Disabled plugins are skipped before import and listed in `GET /api/plugins`
 under `disabled`. Discovery failures are reported at `ERROR` and surfaced under
@@ -152,17 +152,21 @@ under `disabled`. Discovery failures are reported at `ERROR` and surfaced under
 
 | Plugin | Mounted at | Tables |
 |---|---|---|
+| `ansible_facts` | `/api/plugins/ansible_facts` | in its own Postgres (`FACTS_DATABASE_URL`): `fact_runs`, `fact_snapshots`, `fact_values`, `check_runs`, `check_results`; unset, no facts are captured |
 | `ansible_receptor` | `/api/plugins/ansible_receptor` | `receptor_nodes` |
 | `argocd` | `/api/plugins/argocd` | — |
+| `c3x` | `/api/plugins/c3x` | `cost_estimates`, `cost_policy_proposals`, `cost_policy_decisions` (append-only) |
 | `fluxcd` | `/api/plugins/fluxcd` | `flux_connections`, `flux_alerts` |
 | `github_actions` | `/api/plugins/github_actions` | `github_connections`, `github_repositories`, `github_workflow_runs`, `github_workflow_jobs` |
 | `governed_runner` | `/api/plugins/governed_runner` | `runner_proposals`, `runner_decisions` (append-only), `runner_launches` |
 | `gitlab_cicd` | `/api/plugins/gitlab_cicd` | `gitlab_connections`, `gitlab_projects`, `gitlab_pipelines`, `gitlab_jobs` |
 | `pulumi_executor` | `/api/plugins/pulumi_executor` | `pulumi_executors`, `pulumi_executions` |
 | `renovate` | `/api/plugins/renovate` | `renovate_connections`, `renovate_updates` |
+| `security_scan` | `/api/plugins/security_scan` | `security_scans`, `security_findings`, `security_advisories`, `security_feed_status`, `security_mitigations`, `security_approvers` |
 | `soc2` | — (registers the SOC2 controls with the compliance core) | — |
 | `secrets_manager` | `/api/plugins/secrets_manager` | `secret_backends`, `discovered_secrets`, `secret_rotations` |
 | `terraform_executor` | `/api/plugins/terraform_executor` | `terraform_executors`, `terraform_executions` |
+| `tfstate_backend` | `/api/plugins/tfstate_backend` (the state HTTP backend at `…/tf/<workspace>`) | in its own Postgres (`TFSTATE_DATABASE_URL`): `tf_workspaces`, `tf_state_versions`, `tf_resource_instances`, `tf_resource_changes`, `tf_transactions`, `tf_locks`, `tf_tokens`, `tf_token_revocations`, `tf_workspace_settings` (append-only), `tf_installation_environments`; without `TFSTATE_DATABASE_URL` the plugin stays off |
 | `tfstate_parser` | `/api/plugins/tfstate_parser` | `terraform_states`, `terraform_state_resources` |
 | `tfdriftcheck` | `/api/plugins/tfdriftcheck` | `drift_targets`, `drift_checks` (append-only) |
 
