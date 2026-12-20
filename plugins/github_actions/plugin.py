@@ -32,7 +32,7 @@ class GitHubConnection(Base):
     connection_name = Column(String, unique=True, nullable=False, index=True)
     github_url = Column(String, nullable=False, default="https://api.github.com")  # GitHub Enterprise support
     access_token = Column(EncryptedString, nullable=False)  # PAT/App token, encrypted at rest
-    webhook_secret = Column(String, nullable=True)
+    webhook_secret = Column(EncryptedString, nullable=True)  # encrypted at rest when ENCRYPTION_KEY is set
     is_active = Column(Boolean, default=True)
     connection_metadata = Column(JSONB, default={})
     created_at = Column(DateTime, default=datetime.utcnow)

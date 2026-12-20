@@ -114,6 +114,28 @@ async def policy_unavailable(request: Request, exc: PolicyUnavailable):
                                                             "try again shortly."})
 
 
+# Browser security headers. The UI uses inline scripts and handlers, so the policy
+# does not restrict scripts yet; it stops framing (clickjacking an Approve or Deploy
+# button), plugins and <base> rewrites, and forms posting elsewhere.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if settings.cookie_secure:
+        # Served over HTTPS (that is what COOKIE_SECURE says): browsers keep to it.
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
 # Request logging. Headers are deliberately never logged: they carry the session
 # cookie and bearer tokens, and logs are routinely shipped to aggregators.
 @app.middleware("http")

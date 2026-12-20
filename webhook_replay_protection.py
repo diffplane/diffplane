@@ -41,6 +41,20 @@ class WebhookEvent(Base):
     )
 
 
+
+# Headers worth keeping with a webhook event: which event, which delivery, which
+# sender. Nothing else is stored: GitLab sends its webhook secret itself in
+# X-Gitlab-Token, and a proxy may forward Authorization or Cookie headers.
+STORED_HEADERS = frozenset({
+    "x-gitlab-event", "x-gitlab-event-uuid", "x-gitlab-webhook-uuid", "x-gitlab-instance",
+    "x-github-event", "x-github-delivery", "x-github-hook-id",
+    "content-type", "user-agent",
+})
+
+
+def stored_headers(headers: Optional[Dict[str, str]]) -> Dict[str, str]:
+    return {k: v for k, v in (headers or {}).items() if str(k).lower() in STORED_HEADERS}
+
 class WebhookReplayProtection:
     """Webhook replay protection and deduplication"""
     
@@ -205,7 +219,8 @@ class WebhookReplayProtection:
             event_id = f"{source}_{event_type}_{signature[:16]}_{int(datetime.utcnow().timestamp())}"
         
         import json
-        headers_json = json.dumps(headers) if headers else None
+        kept = stored_headers(headers)
+        headers_json = json.dumps(kept) if kept else None
         
         event = WebhookEvent(
             id=event_id,
@@ -337,7 +352,6 @@ def example_gitlab_webhook_handler(request, db_session):
         remote_ip=request.client.host,
         headers={
             "X-Gitlab-Event": event_type,
-            "X-Gitlab-Token": request.headers.get("X-Gitlab-Token", ""),
             "User-Agent": request.headers.get("User-Agent", "")
         }
     )

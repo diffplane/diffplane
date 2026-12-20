@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from plugins.base import BasePlugin
 from core import Base, get_db, require_role
+from core.crypto import EncryptedString
 from webhook_signatures import verify_hmac_webhook
 from audit_log import AuditLogger, AuditAction
 from notifications import get_notification_manager
@@ -52,7 +53,7 @@ class RenovateConnection(Base):
     id = Column(Integer, primary_key=True, index=True)
     connection_name = Column(String, unique=True, nullable=False, index=True)
     repository = Column(String, nullable=False)
-    webhook_secret = Column(String, nullable=True)
+    webhook_secret = Column(EncryptedString, nullable=True)  # encrypted at rest when ENCRYPTION_KEY is set
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
