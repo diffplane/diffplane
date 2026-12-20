@@ -85,9 +85,18 @@ username and its secret the password. The secret is shown once.
 | `read` | read the state (`plan -lock=false`, `state pull`, `output`) |
 | `write` | also lock and write it, and open, check and close transactions on its workspaces |
 
-Diffplane local users (AUTH_MODE `basic`/`hybrid`) can sign in with their own
-password too: editors get write access, viewers read access.
-`TFSTATE_ALLOW_USER_CREDENTIALS=false` turns this off.
+Diffplane local users (AUTH_MODE `basic`/`hybrid`) who are editors or admins can
+sign in with their own password too, with write access. Viewers and auditors cannot:
+the backend serves whole states, secrets included, which the API shows only to
+editors and up (auditors read them masked there). A read-only job uses a `read`
+token. `TFSTATE_ALLOW_USER_CREDENTIALS=false` turns user sign-in off.
+
+After `TFSTATE_AUTH_FAILURE_LIMIT` failed sign-ins (default 10) from one address
+within `TFSTATE_AUTH_FAILURE_WINDOW_SECONDS` (default 300), the backend answers 429
+to that address until the window has passed.
+
+A transaction's address (`…/tf/<workspace>/tx/<id>`) accepts only that
+transaction's own credentials, and a lock taken at it can be released only there.
 
 ### The backend block
 

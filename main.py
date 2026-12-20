@@ -22,10 +22,12 @@ from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from core.static_files import RevalidatingStaticFiles
 
 from core import policy as core_policy
+from core import security_headers
 from core.db import SessionLocal, database_url, redact_dsn, verify_connection
 from core.security import basic_users
 from core.settings import settings
@@ -34,13 +36,16 @@ import plugins
 from plugins import registry as plugin_registry
 
 from api import api_docs, approvals, audit, changes, ci_deploy, compliance, compliance_templates, deploy_configs, deployment_records, deployments, identities, notifications, plans, policies, release_notes, security_keys, system
+from services.approvals import PolicyUnavailable
 from services.reconciliation import report_queue_state
 from services import worker as deployment_worker
 from services.notifications import init_notification_manager
 from services import audit_integrity
+import webhook_replay_protection
 
 _checkpoint_stop = asyncio.Event()
 _checkpoint_task = None
+_webhook_cleanup_task = None
 
 load_dotenv()
 
@@ -101,6 +106,19 @@ else:
 
 
 app.mount("/static", RevalidatingStaticFiles(directory="web"), name="static")
+
+
+# A policy engine that is configured but gave no usable answer: nothing that depends
+# on the decision goes ahead (services.approvals.required_approvers_for).
+@app.exception_handler(PolicyUnavailable)
+async def policy_unavailable(request: Request, exc: PolicyUnavailable):
+    logger.error("Policy unavailable for %s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse(status_code=503, content={"detail": "The policy engine could not be consulted; "
+                                                            "try again shortly."})
+
+
+# Browser security headers (core/security_headers.py).
+security_headers.install(app)
 
 
 # Request logging. Headers are deliberately never logged: they carry the session
@@ -173,6 +191,9 @@ async def _startup() -> None:
     # Signed audit checkpoints, exported outside the database (services.audit_integrity).
     global _checkpoint_task
     _checkpoint_task = asyncio.create_task(audit_integrity.run_periodic_checkpoints(_checkpoint_stop))
+    # Old webhook events (replay protection looks back only over its window).
+    global _webhook_cleanup_task
+    _webhook_cleanup_task = asyncio.create_task(webhook_replay_protection.run_periodic_cleanup(_checkpoint_stop))
 
     logger.info("🔌 Discovering plugins...")
     plugins.discover_plugins()
@@ -201,6 +222,9 @@ async def lifespan(_app: FastAPI):
     finally:
         await deployment_worker.stop_embedded()
         _checkpoint_stop.set()
+        opa = core_policy.get_opa_client()
+        if opa is not None and hasattr(opa, "aclose"):
+            await opa.aclose()
         for plugin_name in plugin_registry.list_plugins():
             plugin = plugin_registry.get_plugin(plugin_name)
             try:

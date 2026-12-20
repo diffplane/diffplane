@@ -240,7 +240,7 @@ environment and targets, the commit and source project, and -- for changes witho
 deploy settings -- the declared run (`payload.deploy`). Changing any of them leaves
 earlier approvals behind. The worker also re-checks, for every deployment except a
 rollback, that the change is still approved on the same subject; `changes.status`
-alone is never enough.
+alone is never enough. Rollbacks, too, run only inside their deployment window.
 
 Decisions are **append-only**. Changing your mind adds a row; each person's newest
 row per target is the one in force. History is never rewritten.

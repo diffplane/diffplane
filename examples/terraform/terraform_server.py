@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import hmac
 import http.server
 import json
@@ -8,6 +9,8 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 
 # Shared bearer token. When set, every request except the liveness probe
 # (/healthz, which reports status only) must carry "Authorization: Bearer <token>".
@@ -208,6 +211,60 @@ def drift_check(run_dir, req, run):
     return result
 
 
+# One run per idempotency key. Diffplane sends the deployment id with apply and
+# destroy: when a worker loses its lease it drops the connection, but the run goes
+# on here, and the worker that takes the deployment over sends the same request
+# again. That request waits for the first run and gets its result instead of
+# applying a second time. Kept in memory: a restarted executor has stopped its runs.
+IDEMPOTENCY_TTL_SECONDS = int(os.getenv("EXECUTOR_IDEMPOTENCY_TTL_SECONDS", "86400"))
+_runs = {}
+_runs_lock = threading.Lock()
+
+
+class _Run:
+    def __init__(self, digest):
+        self.digest = digest
+        self.done = threading.Event()
+        self.result = None
+        self.finished_at = None
+
+
+def request_digest(req):
+    """What a repeat must match: not the archive (refetched, maybe not byte for byte the
+    same) nor the backend (each attempt opens its own state transaction)."""
+    stable = {k: req.get(k) for k in ("command", "working_dir", "workspace", "variables")}
+    return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
+
+
+def run_once(key, digest, execute):
+    """execute() at most once per key, within IDEMPOTENCY_TTL_SECONDS: a repeat with the
+    same request waits for, and returns, the first run's (code, body); a different
+    request under the same key is refused."""
+    if not key:
+        return execute()
+    with _runs_lock:
+        cutoff = time.monotonic() - IDEMPOTENCY_TTL_SECONDS
+        for k in [k for k, r in _runs.items() if r.finished_at is not None and r.finished_at < cutoff]:
+            del _runs[k]
+        existing = _runs.get(key)
+        if existing is None:
+            mine = _runs[key] = _Run(digest)
+    if existing is not None:
+        if not hmac.compare_digest(existing.digest, digest):
+            return 409, {"status": "failed", "output": f"idempotency_key {key!r} was used for a different request"}
+        existing.done.wait()
+        code, body = existing.result
+        return code, {**body, "repeated": True}
+    try:
+        mine.result = execute()
+    except Exception as e:
+        mine.result = (500, {"status": "failed", "output": f"executor error: {e}"})
+    finally:
+        mine.finished_at = time.monotonic()
+        mine.done.set()
+    return mine.result
+
+
 class TerraformHandler(http.server.BaseHTTPRequestHandler):
     def _authorized(self):
         if token_ok(self.headers.get('Authorization')):
@@ -255,6 +312,11 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
         command = req.get('command', 'plan')
         if command not in ('plan', 'apply', 'destroy', 'drift'):
             return self._reply(400, {"status": "failed", "output": f"Unsupported command {command!r}"})
+        key = req.get('idempotency_key') if command in ('apply', 'destroy') else None
+        self._reply(*run_once(key, request_digest(req), lambda: self._execute(req, command)))
+
+    def _execute(self, req, command):
+        """Run one request; returns (HTTP status, body)."""
         variables = req.get('variables', {})
 
         # A private directory per request, so concurrent runs cannot share files.
@@ -272,10 +334,10 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 root = os.path.join(src, tops[0]) if len(tops) == 1 and os.path.isdir(os.path.join(src, tops[0])) else src
                 working_dir = os.path.normpath(req.get('working_dir') or '.')
                 if working_dir.startswith('..') or os.path.isabs(working_dir):
-                    return self._reply(400, {"status": "failed", "output": "working_dir must be inside the repository"})
+                    return (400, {"status": "failed", "output": "working_dir must be inside the repository"})
                 run_dir = os.path.join(root, working_dir)
                 if not os.path.isdir(run_dir):
-                    return self._reply(400, {"status": "failed", "output": f"working_dir {working_dir!r} not found in the repository"})
+                    return (400, {"status": "failed", "output": f"working_dir {working_dir!r} not found in the repository"})
             else:
                 # Original behaviour: the bundled example configuration.
                 run_dir = os.path.join(base_dir, "tf")
@@ -290,10 +352,12 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
             # configuration declares; the address and credentials go in the environment,
             # never in a file.
             backend = req.get('backend') or None
-            env = dict(os.environ)
+            # Not the executor's own token: the code it plans could read it and send
+            # this executor (or one sharing the token) anything to run.
+            env = {k: v for k, v in os.environ.items() if k != "EXECUTOR_TOKEN"}
             if backend:
                 if backend.get('type') != 'http' or not backend.get('address'):
-                    return self._reply(400, {"status": "failed", "output": "backend: only type 'http' with an address"})
+                    return (400, {"status": "failed", "output": "backend: only type 'http' with an address"})
                 with open(os.path.join(run_dir, "zz_diffplane_backend_override.tf"), "w") as f:
                     f.write('terraform {\n  backend "http" {}\n}\n')
                 env.update({
@@ -317,15 +381,15 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 return run(args).returncode == 0
 
             if not step([TF_BINARY, "init", "-input=false", "-no-color"]):
-                return self._reply(400, {"status": "failed", "output": "\n".join(output)})
+                return (400, {"status": "failed", "output": "\n".join(output)})
             # The http backend has no workspaces: Diffplane's workspace is in the address.
             if req.get('workspace') and not backend and not step([TF_BINARY, "workspace", "select", "-or-create", req['workspace']]):
-                return self._reply(400, {"status": "failed", "output": "\n".join(output)})
+                return (400, {"status": "failed", "output": "\n".join(output)})
 
             if command == 'drift':
                 result = drift_check(run_dir, req, run)
                 ok = result["exit_code"] in (0, 2)
-                return self._reply(200 if ok else 400, {"status": "completed" if ok else "failed",
+                return (200 if ok else 400, {"status": "completed" if ok else "failed",
                                                         "output": "\n".join(output), **result})
 
             pricing = req.get('cost') if command == 'plan' else None
@@ -343,7 +407,7 @@ class TerraformHandler(http.server.BaseHTTPRequestHandler):
                 body["cost"], body["cost_error"] = price_plan(run_dir, pricing, output)
                 body["cost_tool"], body["cost_tool_version"] = "c3x", C3X_VERSION
             body["output"] = "\n".join(output)
-            self._reply(200 if ok else 400, body)
+            return 200 if ok else 400, body
         finally:
             shutil.rmtree(base_dir, ignore_errors=True)
 

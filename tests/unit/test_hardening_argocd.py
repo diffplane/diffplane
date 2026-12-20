@@ -106,7 +106,7 @@ def test_create_delete_and_repository_are_audited(make):
     env = make("admin")
     env.client.post("/applications", params={"name": "a", "repo_url": "https://g/x.git", "path": "k8s"})
     env.client.delete("/applications/a")
-    env.client.post("/repositories", params={"repo_url": "https://g/x.git", "password": "pw!", "username": "u"})
+    env.client.post("/repositories", json={"repo_url": "https://g/x.git", "password": "pw!", "username": "u"})
     actions = [str(getattr(kw["action"], "value", kw["action"])) for _, kw in FakeAudit.records]
     assert actions == ["argocd.app.create", "argocd.app.delete", "argocd.repository.create"]
     assert "pw!" not in str(FakeAudit.records)

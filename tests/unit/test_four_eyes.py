@@ -56,7 +56,17 @@ def test_policy_can_raise_the_floor(monkeypatch):
     assert _required(monkeypatch, "production", {"required_approvers": 3}) == 3
 
 
-def test_unreachable_policy_keeps_the_floor(monkeypatch):
+def test_unreachable_policy_refuses_rather_than_guess(monkeypatch):
+    """The floor is not a safe answer: the policy may want more than two."""
+    from core.settings import settings
+    monkeypatch.setattr(settings, "opa_fail_open", False)
+    with pytest.raises(approvals.PolicyUnavailable):
+        _required(monkeypatch, "production", opa_error=RuntimeError("down"))
+
+
+def test_unreachable_policy_with_fail_open_keeps_the_floor(monkeypatch):
+    from core.settings import settings
+    monkeypatch.setattr(settings, "opa_fail_open", True)
     assert _required(monkeypatch, "production", opa_error=RuntimeError("down")) == 2
 
 

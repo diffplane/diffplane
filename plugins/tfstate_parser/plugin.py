@@ -16,8 +16,33 @@ from sqlalchemy.orm import relationship
 from plugins.base import BasePlugin
 from plugins.tfstate_parser.validation import validate_state
 from core import Base, get_db, require_role
+from core.security import ROLE_LEVELS
 
 logger = logging.getLogger(__name__)
+
+
+HIDDEN = "(hidden)"
+
+
+# Snapshots are stored whole, and providers do not mark every secret as sensitive,
+# so attribute values are for editors and admins, as in the state backend. Others
+# (viewers, auditors) see which resources and attributes there are, not their
+# values; auditors read states masked through the state backend's API.
+def _sees_values(user: Dict[str, Any]) -> bool:
+    return ROLE_LEVELS.get((user or {}).get("role"), 0) >= ROLE_LEVELS["editor"]
+
+
+def _attributes_for(user: Dict[str, Any], attributes: Any) -> Any:
+    return attributes if _sees_values(user) else None
+
+
+def _changes_for(user: Dict[str, Any], changes: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """An attribute diff (diff_dicts): which attributes changed for everyone, their
+    values only for those who may see values."""
+    if _sees_values(user):
+        return changes
+    return {key: {"old": HIDDEN, "new": HIDDEN} for key in changes}
+
 
 # Database Models
 class TerraformState(Base):
@@ -334,16 +359,18 @@ class TerraformStateParserPlugin(BasePlugin):
         async def get_raw_state(
             state_id: int,
             db = Depends(get_db),
-            user = Depends(require_role("viewer"))
+            user = Depends(require_role("editor"))
         ):
-            """Get raw tfstate JSON for a specific state snapshot"""
+            """Get raw tfstate JSON for a specific state snapshot (editors and admins:
+            it holds every attribute value, secrets included)."""
             state = db.query(TerraformState).filter(TerraformState.id == state_id).first()
             if not state:
                 raise HTTPException(status_code=404, detail="State not found")
             try:
-                return json.loads(state.raw_state)
+                raw = json.loads(state.raw_state)
             except Exception:
-                return {"error": "Invalid raw state data in database", "data": state.raw_state}
+                raise HTTPException(status_code=500, detail="Invalid raw state data in database")
+            return raw
 
         @self.router.get("/states/{state_id}/resources", response_model=List[TerraformStateResourceModel])
         async def get_state_resources(
@@ -376,7 +403,7 @@ class TerraformStateParserPlugin(BasePlugin):
                     provider=r.provider,
                     address=r.address,
                     index_key=r.index_key,
-                    attributes=attrs,
+                    attributes=_attributes_for(user, attrs),
                     dependencies=deps,
                     created_at=r.created_at
                 )
@@ -452,7 +479,7 @@ class TerraformStateParserPlugin(BasePlugin):
                         "name": r_b.name,
                         "module": r_b.module,
                         "mode": r_b.mode,
-                        "attributes": attrs
+                        "attributes": _attributes_for(user, attrs)
                     })
                 else:
                     r_a = map_a[addr]
@@ -470,7 +497,7 @@ class TerraformStateParserPlugin(BasePlugin):
                             "name": r_b.name,
                             "module": r_b.module,
                             "mode": r_b.mode,
-                            "changes": diff
+                            "changes": _changes_for(user, diff)
                         })
 
             # Find removed
@@ -486,7 +513,7 @@ class TerraformStateParserPlugin(BasePlugin):
                         "name": r_a.name,
                         "module": r_a.module,
                         "mode": r_a.mode,
-                        "attributes": attrs
+                        "attributes": _attributes_for(user, attrs)
                     })
 
             return {

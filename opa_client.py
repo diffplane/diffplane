@@ -7,9 +7,11 @@ Policies control change approval, risk assessment, and deployment windows.
 Author: Diffplane
 """
 
+import asyncio
 import os
 import json
 import logging
+from contextlib import asynccontextmanager
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 import httpx
@@ -40,7 +42,24 @@ class OPAClient:
         # the same OPA_TOKEN.
         token = os.getenv("OPA_TOKEN", "").strip()
         self._headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self._http: Optional[httpx.AsyncClient] = None
+        self._http_loop = None
         logger.info(f"Initialized OPA client for {self.server_url}")
+
+    @asynccontextmanager
+    async def _session(self):
+        """One connection pool for every policy decision, instead of a TCP (and TLS)
+        handshake per call. Kept per event loop: an httpx client cannot be shared
+        between loops (tests and tools run their own)."""
+        loop = asyncio.get_running_loop()
+        if self._http is None or self._http.is_closed or self._http_loop is not loop:
+            self._http = httpx.AsyncClient(timeout=self.timeout, headers=self._headers)
+            self._http_loop = loop
+        yield self._http
+
+    async def aclose(self) -> None:
+        if self._http is not None and not self._http.is_closed:
+            await self._http.aclose()
     
     async def evaluate_policy(
         self,
@@ -64,7 +83,7 @@ class OPAClient:
             url = f"{url}/{rule}"
         
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
+            async with self._session() as client:
                 response = await client.post(
                     url,
                     json={"input": input_data}
@@ -179,7 +198,7 @@ class OPAClient:
     async def health_check(self) -> Dict[str, Any]:
         """Check OPA server health"""
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
+            async with self._session() as client:
                 response = await client.get(f"{self.server_url}/health")
                 return {
                     "healthy": response.status_code == 200,
@@ -192,7 +211,7 @@ class OPAClient:
     async def list_policies(self) -> List[str]:
         """List all loaded policies"""
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
+            async with self._session() as client:
                 response = await client.get(f"{self.server_url}/v1/policies")
                 if response.status_code == 200:
                     result = response.json()
@@ -218,7 +237,7 @@ class OPAClient:
             True if successful
         """
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
+            async with self._session() as client:
                 response = await client.put(
                     f"{self.server_url}/v1/policies/{policy_id}",
                     content=policy_content,
@@ -244,7 +263,7 @@ class OPAClient:
         """
         scratch_id = f"__diffplane_validate__{os.getpid()}"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
+            async with self._session() as client:
                 response = await client.put(
                     f"{self.server_url}/v1/policies/{scratch_id}",
                     content=policy_content,
@@ -294,7 +313,7 @@ class OPAClient:
             True if successful
         """
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, headers=self._headers) as client:
+            async with self._session() as client:
                 response = await client.put(
                     f"{self.server_url}/v1/data/{data_path.replace('.', '/')}",
                     json=data

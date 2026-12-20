@@ -415,3 +415,15 @@ def test_api_explains_a_missing_record(db, approved, client):
     add_deployment(db, approved, status="running")
     assert "sealed when it finishes" in client.http.get("/api/deployments/dep-1/record").json()["detail"]
     assert client.http.get("/api/deployments/nope/record").status_code == 404
+
+
+def test_record_says_when_the_threshold_could_not_be_read(db, approved, monkeypatch):
+    """With OPA down the record states what is known instead of guessing a threshold."""
+    async def unavailable(change, environment=None):
+        raise approvals.PolicyUnavailable("OPA unreachable")
+
+    monkeypatch.setattr(approvals, "required_approvers_for", unavailable)
+    auth = records.body_of(seal(db, add_deployment(db, approved)))["authorisation"]
+    assert auth["required_approvers"] is None
+    assert "OPA unreachable" in auth["required_approvers_unavailable"]
+    assert auth["counted_approvers"] == ["bob", "carol"]

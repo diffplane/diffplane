@@ -19,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 
 import core.policy
 from core import get_db
-from core.models import Change
+from core.models import Change, DeployConfig
 from core.security import require_auth
 from core.settings import settings
 from plugins.terraform_executor import plugin as tf
@@ -80,7 +80,7 @@ class FakeAsyncClient:
 @pytest.fixture
 def env(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    for model in (tf.TerraformExecutor, tf.TerraformExecution, Change):
+    for model in (tf.TerraformExecutor, tf.TerraformExecution, Change, DeployConfig):
         model.__table__.create(engine)
     db = sessionmaker(bind=engine)()
     db.add(tf.TerraformExecutor(executor_id="ex1", executor_name="Ex 1", address="tf-production.internal:9090",
@@ -158,7 +158,15 @@ def test_environment_not_targeted_by_the_change_is_refused(env):
     assert not FakeAsyncClient.calls
 
 
-def test_approved_apply_runs_on_registered_executor_with_token(env):
+def _deploy_settings(monkeypatch, workspace="prod", variables=None):
+    from services import deploy_config
+    resolved = {"executor": "terraform", "settings": {"workspace": workspace, "variables": variables or {}}}
+    monkeypatch.setattr(deploy_config, "resolve", lambda db, repo, env: resolved)
+    monkeypatch.setattr(deploy_config, "for_datacenter", lambda r, dc: r)
+
+
+def test_approved_apply_runs_on_registered_executor_with_token(env, monkeypatch):
+    _deploy_settings(monkeypatch, variables={"db_password": "hunter2"})
     r = _execute(env, command="apply", change_id="chg-ok", variables={"db_password": "hunter2"})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -175,6 +183,28 @@ def test_approved_apply_runs_on_registered_executor_with_token(env):
 
     listed = env.client.get("/executions").json()
     assert "hunter2" not in json.dumps(listed)
+
+
+def test_apply_takes_workspace_and_variables_from_deploy_settings(env, monkeypatch):
+    _deploy_settings(monkeypatch, workspace="prod", variables={"size": "m"})
+    assert _execute(env, command="apply", change_id="chg-ok").status_code == 200
+    assert FakeAsyncClient.calls[-1]["json"]["workspace"] == "prod"
+    assert FakeAsyncClient.calls[-1]["json"]["variables"] == {"size": "m"}
+
+
+@pytest.mark.parametrize("extra", [{"variables": {"size": "xxl"}}, {"workspace": "other"}])
+def test_apply_may_not_add_to_what_was_approved(env, monkeypatch, extra):
+    """The approval is of the change; a caller must not pick other values for it."""
+    _deploy_settings(monkeypatch, workspace="prod", variables={"size": "m"})
+    r = _execute(env, command="apply", change_id="chg-ok", **extra)
+    assert r.status_code == 400 and not FakeAsyncClient.calls
+
+
+def test_apply_without_deploy_settings_sets_no_variables(env, monkeypatch):
+    from services import deploy_config
+    monkeypatch.setattr(deploy_config, "resolve", lambda db, repo, env: None)
+    assert _execute(env, command="apply", change_id="chg-ok", variables={"x": "1"}).status_code == 400
+    assert _execute(env, command="apply", change_id="chg-ok").status_code == 200
 
 
 def test_legacy_variable_values_are_redacted(env):
@@ -256,3 +286,99 @@ def test_server_refuses_to_start_without_token(monkeypatch):
 def test_server_unauthenticated_only_when_explicitly_allowed(monkeypatch):
     assert not _load_server(monkeypatch).token_ok(None)
     assert _load_server(monkeypatch, allow="true").token_ok(None)
+
+
+def test_server_runs_an_apply_once_per_idempotency_key(monkeypatch):
+    """A worker that lost its lease dropped the connection; the one taking over sends
+    the same apply again and must get the first run's result, not a second apply."""
+    import http.client
+    import threading
+    import time
+
+    server = _load_server(monkeypatch, allow="true")
+    calls = []
+
+    def fake_execute(self, req, command):
+        calls.append(command)
+        time.sleep(0.3)
+        return 200, {"status": "completed", "output": f"{command} #{len(calls)}"}
+
+    monkeypatch.setattr(server.TerraformHandler, "_execute", fake_execute)
+    httpd = server.http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.TerraformHandler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+
+    def post(body):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("POST", "/execute", json.dumps(body), {"Content-Type": "application/json"})
+        res = conn.getresponse()
+        return res.status, json.loads(res.read())
+
+    try:
+        apply = {"command": "apply", "working_dir": ".", "variables": {}, "idempotency_key": "dep-1:apply",
+                 "archive_b64": "first", "backend": {"password": "tx-1"}}
+        results = []
+        workers = [threading.Thread(target=lambda b=b: results.append(post(b)))
+                   for b in (apply, {**apply, "archive_b64": "refetched", "backend": {"password": "tx-2"}})]
+        for w in workers:
+            w.start()
+            time.sleep(0.05)
+        for w in workers:
+            w.join()
+        assert calls == ["apply"]
+        assert sorted(r[1].get("repeated", False) for r in results) == [False, True]
+        assert [r[0] for r in results] == [200, 200]
+        assert {r[1]["output"] for r in results} == {"apply #1"}
+
+        # Afterwards too, within the retention time.
+        assert post(apply)[1]["output"] == "apply #1" and calls == ["apply"]
+        # The same key for a different request is refused.
+        assert post({**apply, "variables": {"x": "1"}})[0] == 409
+        # Plans are not deduplicated; without a key nothing is.
+        post({"command": "plan", "idempotency_key": "dep-1:apply"})
+        post({**apply, "idempotency_key": None})
+        assert calls == ["apply", "plan", "apply"]
+    finally:
+        httpd.shutdown()
+
+
+def test_worker_sends_the_deployment_as_idempotency_key(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+    from services import executors
+
+    sent = []
+
+    async def fake_source(config):
+        return b"archive"
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "completed", "output": "ok"})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(executors, "fetch_source", fake_source)
+    monkeypatch.setattr(executors.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setenv("TERRAFORM_EXECUTOR_ADDRESS", "executor:8080")
+    out = asyncio.run(executors._run_terraform(SimpleNamespace(deployment_id="dep-42"),
+                                               {"settings": {"command": "apply", "working_dir": "."}}, None))
+    assert out.state == "succeeded" and sent[0]["idempotency_key"] == "dep-42:apply"
+
+
+def test_terraform_does_not_see_the_executors_token(monkeypatch, tmp_path):
+    """The code an executor plans could read the token and have it run anything."""
+    server = _load_server(monkeypatch, token="t0ken")
+    seen = {}
+
+    def fake_run(args, cwd=None, capture_output=None, text=None, env=None):
+        seen.update(env)
+        return server.subprocess.CompletedProcess(args, 1, "", "stop")
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    monkeypatch.setattr(server.shutil, "copytree", lambda *a, **k: os.makedirs(a[1]))
+    handler = server.TerraformHandler.__new__(server.TerraformHandler)
+    assert handler._execute({"command": "plan"}, "plan")[0] == 400
+    assert seen and "EXECUTOR_TOKEN" not in seen

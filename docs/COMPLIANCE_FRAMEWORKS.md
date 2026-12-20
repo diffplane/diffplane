@@ -63,7 +63,7 @@ out). For an audited installation, disable the ones marked *not ready* below.
 | `ansible_facts` | Each host's facts before and after every deployment. | Yes. Set its retention to match your log retention. |
 | `gitlab_cicd` ([Deploying from GitLab CI](HELP_GITLAB_CI_DEPLOY.md)) | Pipelines deploy with a GitLab ID token, so no production credential lives in CI. | Yes |
 | `github_actions`, `argocd` | Pipeline and GitOps status, approval gates. | Yes |
-| `renovate` | Dependency updates. | **Not ready**: patch updates are approved automatically, with no human. Disable it, or add an OPA rule that requires approval for every update. |
+| `renovate` | Dependency updates. | **Not ready**: without an OPA `diffplane.renovate` policy, patch updates are approved automatically, with no human. Disable it, or add that policy: when it is defined, its decision stands, and a deny or an OPA error leaves the update pending. |
 | `fluxcd` | Flux webhook alerts (signed, audited). | **Not ready**: the Kustomization list is placeholder data and reconcile does nothing. |
 | `pulumi_executor` | Pulumi runs behind approval. | **Not ready**: no executor ships with it, so runs fail. |
 

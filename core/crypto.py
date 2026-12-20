@@ -21,7 +21,7 @@ import os
 import secrets
 from typing import Optional
 
-from sqlalchemy import String
+from sqlalchemy import JSON, String
 from sqlalchemy.types import TypeDecorator
 
 logger = logging.getLogger(__name__)
@@ -171,3 +171,35 @@ class EncryptedString(TypeDecorator):
 
     def process_result_value(self, value, dialect):
         return decrypt_value(value)
+
+
+class EncryptedJSON(TypeDecorator):
+    """A JSON(B) column whose document is encrypted at rest, as EncryptedString does
+    for strings: stored as {"enc:v1": "<token>"} when ENCRYPTION_KEY is set.
+
+    Documents written before (or without) a key stay readable as they are, and are
+    encrypted when next written."""
+
+    impl = JSON
+    cache_ok = True
+    KEY = ENC_PREFIX.rstrip(":")
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import JSONB
+            return dialect.type_descriptor(JSONB())
+        return dialect.type_descriptor(JSON())
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        import json
+        token = encrypt_value(json.dumps(value, sort_keys=True))
+        return {self.KEY: token} if token and token.startswith(ENC_PREFIX) else value
+
+    def process_result_value(self, value, dialect):
+        if isinstance(value, dict) and set(value) == {self.KEY}:
+            import json
+            plain = decrypt_value(value[self.KEY])
+            return json.loads(plain) if plain is not None else None
+        return value

@@ -304,6 +304,10 @@ async def _run_terraform(deployment, config: Dict[str, Any], db, backend: Option
         "workspace": s.get("workspace"),
         "variables": s.get("variables", {}),
         "archive_b64": base64.b64encode(archive).decode(),
+        # A worker that loses its lease drops the connection, but the executor's run
+        # goes on; the worker taking over sends this again and gets that run's result
+        # rather than applying twice (examples/terraform/terraform_server.py, run_once).
+        "idempotency_key": f"{deployment.deployment_id}:{s['command']}",
     }
     if backend:
         # Terraform's http backend at a state transaction (examples/terraform/terraform_server.py).

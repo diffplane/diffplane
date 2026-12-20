@@ -32,7 +32,7 @@ from plugins.tfstate_backend import plugin as tfb
 from plugins.tfstate_backend import service as svc
 from plugins.tfstate_backend import statemodel as sm
 from plugins.tfstate_backend.db import StateBase
-from plugins.tfstate_backend.models import Lock, ResourceChange, StateVersion, Transaction, Workspace
+from plugins.tfstate_backend.models import Lock, ResourceChange, ResourceInstance, StateVersion, Transaction, Workspace
 
 LINEAGE = "1b6a7c1e-0000-4000-8000-000000000001"
 
@@ -880,3 +880,146 @@ def test_a_saved_plan_is_stale_when_its_own_resources_changed(env):
     # A serial this workspace never had.
     r = env.client.post(url, json={"workspace": "production", "scope": ["module.db"], "base_serial": 999})
     assert r.status_code == 409
+
+
+# --- who may use the backend address ------------------------------------------------
+
+def _as_user(monkeypatch, role):
+    from types import SimpleNamespace
+    import core.security as security
+    from core.settings import settings
+    monkeypatch.setattr(settings, "auth_mode", "basic")
+    monkeypatch.setattr(security, "authenticate_basic_user",
+                        lambda u, p: SimpleNamespace(username=u, role=role) if p == "pw" else None)
+    return {"username": "bob", "password": "pw"}
+
+
+@pytest.mark.parametrize("role", ["viewer", "auditor"])
+def test_users_below_editor_cannot_read_raw_state(env, monkeypatch, role):
+    """The backend serves the whole state unmasked; the API shows attributes only to
+    editors and up, so a viewer's own credentials get nothing here."""
+    seed(env)
+    r = TF(env.client, "/tf/production", _as_user(monkeypatch, role)).get()
+    assert r.status_code == 403
+
+
+def test_editor_credentials_still_work(env, monkeypatch):
+    seed(env)
+    assert TF(env.client, "/tf/production", _as_user(monkeypatch, "editor")).get().status_code == 200
+
+
+def test_only_a_transactions_own_credentials_work_at_its_address(env):
+    """A token, even one that may write the workspace, cannot act at a transaction's
+    address: the transaction may cover protected resources of an approved change."""
+    seed(env)
+    tx, own = open_tx(env, "production", ["module.net"])
+    other = TF(env.client, f"/tf/production/tx/{tx['id']}", env.creds)
+    assert other.get().status_code == 403
+    assert other.lock().status_code == 403
+    assert own.get().status_code == 200
+
+
+def test_whole_state_address_cannot_release_a_transactions_lock(env):
+    seed(env)
+    tx, own = open_tx(env, "production", ["module.net"])
+    assert own.lock().status_code == 200
+    whole = TF(env.client, "/tf/production", env.creds)
+    r = whole.unlock(body={"ID": own.lock_id})
+    assert r.status_code == 409
+    assert own.unlock().status_code == 200
+
+
+def test_repeated_failed_sign_ins_are_slowed(env, monkeypatch):
+    """Each failure costs a scrypt verification; guessing is capped per address,
+    and successful calls (a Terraform run makes several) do not count."""
+    monkeypatch.setattr(tfb, "AUTH_FAILURE_LIMIT", 3)
+    monkeypatch.setattr(tfb, "_auth_failures", {})
+    seed(env)
+    good = TF(env.client, "/tf/production", env.creds)
+    for _ in range(5):
+        assert good.get().status_code == 200
+    bad = TF(env.client, "/tf/production", {"username": env.creds["username"], "password": "wrong"})
+    assert [bad.get().status_code for _ in range(4)] == [401, 401, 401, 429]
+    assert good.get().status_code == 429  # the same address, until the window passes
+
+
+def test_scope_patterns_cannot_stall_matching():
+    """Joined into a regex, 'a*a*a*...Z' backtracked exponentially; patterns come
+    from whoever opens a transaction."""
+    import time
+    start = time.monotonic()
+    assert not sm.matches("a*" * 30 + "Z", "a" * 500)
+    assert not svc.name_matches("a*" * 30 + "Z", "a" * 500)
+    assert time.monotonic() - start < 0.5
+    assert sm.matches("module.*.aws_*", "module.net.aws_vpc.main")
+    assert not sm.matches("module.ne", "module.net")
+
+
+# --- hashing on writes -------------------------------------------------------------
+
+def _count_whole_state_hashes(monkeypatch):
+    seen = []
+    real = sm.digest
+
+    def counting(value):
+        if isinstance(value, dict) and "resources" in value:
+            seen.append(1)
+        return real(value)
+
+    monkeypatch.setattr(sm, "digest", counting)
+    return seen
+
+
+def test_a_write_hashes_the_whole_state_only_to_verify_and_seal(env, monkeypatch):
+    tf = seed(env)
+    tx, run = open_tx(env, "production", ["module.app"])
+    assert run.lock().status_code == 200
+    seen = run.get().json()
+
+    hashes = _count_whole_state_hashes(monkeypatch)
+    assert run.push(state(seen["serial"] + 1, NET, changed(APP, id="app-2"), DB)).status_code == 200
+    # Verifying the live version, and sealing the new one; the base is the live version.
+    assert len(hashes) == 2
+    run.unlock()
+    assert env.client.post(f"{tfb.PREFIX}/transactions/{tx['id']}/commit").status_code == 200
+
+    assert tf.lock().status_code == 200
+    current = live(env, "production")
+    hashes.clear()
+    assert tf.push({**current, "serial": current["serial"] + 1,
+                    "resources": state(0, NET, changed(APP, id="app-3"), DB)["resources"]}).status_code == 200
+    assert len(hashes) == 2
+
+    # Pushing the same content again is still "unchanged", by a full comparison.
+    current = live(env, "production")
+    r = tf.push(current)
+    assert r.status_code == 200
+    tf.unlock()
+    db = env.Session()
+    assert db.query(StateVersion).count() == 3
+    db.close()
+
+
+def test_a_write_loads_the_changed_rows_in_chunks_not_one_by_one(env, store):
+    """An import of thousands of resources made a round trip per resource."""
+    from sqlalchemy import event
+
+    many = [res("null_resource", f"r{i}", {"id": f"v{i}"}) for i in range(2500)]
+    tf = seed(env, st=state(1, *many[:1200]))
+    engine = store.kw["bind"]
+    selects = []
+    listener = lambda c, cur, stmt, *a: selects.append(stmt) if "FROM tf_resource_instances" in stmt else None  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert tf.lock().status_code == 200
+        r = tf.push(state(2, *[changed(m, id="new") for m in many[:1200]], *many[1200:]))
+        assert r.status_code == 200, r.text
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert len(selects) == 3  # 2500 changed addresses, 1000 a query
+    db = env.Session()
+    rows = {row.address: row for row in db.query(ResourceInstance)}
+    db.close()
+    assert len(rows) == 2500
+    assert rows["null_resource.r0"].attributes == {"id": "new"}
+    assert rows["null_resource.r2499"].attributes == {"id": "v2499"}

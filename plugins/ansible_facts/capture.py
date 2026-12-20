@@ -23,9 +23,25 @@ import gzip
 import json
 import os
 import re
+import zlib
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 BEGIN, END = "DIFFPLANE-FACTS-BEGIN", "DIFFPLANE-FACTS-END"
+# Decompressed facts per block. The block is printed by the playbook, so its
+# contents are whatever ran there: a few kilobytes of gzip can expand to gigabytes.
+MAX_FACTS_BYTES = int(os.getenv("FACTS_MAX_BYTES", str(64 * 1024 * 1024)))
+
+
+def _gunzip(data: bytes, limit: int) -> bytes:
+    d = zlib.decompressobj(wbits=31)  # gzip framing
+    out = d.decompress(data, limit + 1)
+    if len(out) > limit or d.unconsumed_tail:
+        raise ValueError(f"facts larger than {limit // (1024 * 1024)} MB uncompressed")
+    if not d.eof:
+        raise ValueError("truncated gzip data")
+    return out
+
+
 _BLOCK = re.compile(rf"^{BEGIN} (\w+)[ \t]*\r?\n(.*?)^{END} \1[ \t]*\r?$\n?", re.M | re.S)
 
 # Keys tried, in order, to identify an item in a list of objects.
@@ -85,8 +101,8 @@ def split_logs(logs: str) -> Tuple[str, Dict[str, Dict[str, Any]]]:
         phase = m.group(1)
         try:
             raw = base64.b64decode("".join(m.group(2).split()))
-            blocks[phase] = json.loads(gzip.decompress(raw))
-        except (ValueError, OSError) as e:
+            blocks[phase] = json.loads(_gunzip(raw, MAX_FACTS_BYTES))
+        except (ValueError, OSError, zlib.error) as e:
             return f"[diffplane] facts ({phase}) could not be read: {e}\n"
         hosts = blocks[phase].get("hosts") or {}
         return f"[diffplane] facts ({phase}) captured for {len(hosts)} host(s)\n"

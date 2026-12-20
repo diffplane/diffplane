@@ -1,5 +1,6 @@
 """Session endpoints, health probes, plugin registry and the served UI."""
 
+import asyncio
 import html
 import logging
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import text
 
@@ -86,7 +88,8 @@ async def login(
         logger.warning("Login rate limit exceeded for %s", client_ip)
         raise HTTPException(status_code=429, detail="Too many login attempts. Try again shortly.")
 
-    user = authenticate_basic_user(username, password)
+    # scrypt (~16 MB, tens of ms): off the event loop.
+    user = await run_in_threadpool(authenticate_basic_user, username, password)
     if not user:
         # Log failed login attempt
         audit.log_failure(
@@ -205,19 +208,26 @@ async def get_user(user: Dict = Depends(require_auth)):
     """Get current user info"""
     return user
 
+PLUGIN_HEALTH_TIMEOUT_SECONDS = 6.0
+
+
+async def _bounded_health(plugin) -> Dict:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(plugin.health_check), PLUGIN_HEALTH_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        return {"status": "unhealthy", "name": getattr(plugin, "name", "?"), "error": "health check timed out"}
+    except Exception as e:  # noqa: BLE001 - one plugin's failure is its own status
+        return {"status": "unhealthy", "name": getattr(plugin, "name", "?"), "error": str(e)[:200]}
+
+
 @router.get("/api/plugins")
 async def list_plugins(user: Dict = Depends(require_role("viewer"))):
     """List all available plugins and their status"""
-    plugins_list = []
-    for plugin_name in plugin_registry.list_plugins():
-        plugin = plugin_registry.get_plugin(plugin_name)
-        if plugin:
-            info = plugin.get_info()
-            health = plugin.health_check()
-            plugins_list.append({
-                **info,
-                "health": health
-            })
+    # Health checks make blocking network calls (ArgoCD, executors: seconds each when
+    # a backend is down): run them side by side in threads, each bounded.
+    loaded = [p for p in (plugin_registry.get_plugin(n) for n in plugin_registry.list_plugins()) if p]
+    healths = await asyncio.gather(*(_bounded_health(p) for p in loaded))
+    plugins_list = [{**p.get_info(), "health": h} for p, h in zip(loaded, healths)]
     # Report plugins that failed to import too; otherwise a broken plugin is
     # indistinguishable from one that was never installed.
     return {
@@ -236,7 +246,7 @@ async def plugin_health(plugin_name: str, user: Dict = Depends(require_role("vie
     plugin = plugin_registry.get_plugin(plugin_name)
     if not plugin:
         raise HTTPException(status_code=404, detail="Plugin not found")
-    return plugin.health_check()
+    return await _bounded_health(plugin)
 
 @router.get("/", response_class=HTMLResponse)
 async def root(request: Request, diffplane_auth: Optional[str] = Cookie(None)):

@@ -213,7 +213,7 @@ async def reconcile_change(db, change) -> Optional[str]:
     from services import targets as targets_service
     from services.approvals import (MIN_APPROVERS, change_authors, change_commit, current_approvers,
                                     current_rejecters, load_decisions, overall_status, required_approvers_for,
-                                    target_states)
+                                    target_states, PolicyUnavailable)
 
     try:
         result = await risk_service.assess(change)
@@ -224,11 +224,19 @@ async def reconcile_change(db, change) -> Optional[str]:
 
     previous = change.status
     if previous in ("approved", "pending_review"):
-        if targets_service.is_multi_target(change):
-            status = overall_status(await target_states(db, change))
-        else:
+        try:
+            if targets_service.is_multi_target(change):
+                status = overall_status(await target_states(db, change))
+            else:
+                required = await required_approvers_for(change)
+        except PolicyUnavailable as e:
+            # Leave the status as it is; deployments re-check approval themselves
+            # and refuse while the policy cannot be consulted.
+            logger.warning("Approvals of %s not re-evaluated: %s", change.id, e)
+            db.commit()
+            return None
+        if not targets_service.is_multi_target(change):
             status = previous
-            required = await required_approvers_for(change)
             # Only signed decisions about the change as it is now (services.approvals).
             decisions = load_decisions(db, change)
             commit = change_commit(change)

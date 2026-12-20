@@ -7,6 +7,8 @@ when infrastructure changes occur or require attention.
 Author: Diffplane
 """
 
+import asyncio
+import html
 import os
 import json
 import logging
@@ -19,6 +21,14 @@ import smtplib
 
 logger = logging.getLogger(__name__)
 
+SMTP_TIMEOUT_SECONDS = float(os.getenv("SMTP_TIMEOUT_SECONDS", "15"))
+
+
+
+def safe_link(url: Any) -> str:
+    """`url` if it is an http(s) link, else "#": no javascript: or data: links."""
+    text = str(url or "").strip()
+    return text if text.lower().startswith(("https://", "http://")) else "#"
 
 class NotificationClient:
     """Base notification client"""
@@ -348,12 +358,16 @@ class EmailNotificationClient(NotificationClient):
             msg.attach(MIMEText(text_body, "plain"))
             msg.attach(MIMEText(html_body, "html"))
             
-            # Send email
-            with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                if self.use_tls:
-                    server.starttls()
-                server.login(self.smtp_user, self.smtp_password)
-                server.send_message(msg)
+            # smtplib blocks: off the event loop (which the deployment worker shares),
+            # and bounded, so a black-holed mail server cannot hold a thread for good.
+            def deliver() -> None:
+                with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=SMTP_TIMEOUT_SECONDS) as server:
+                    if self.use_tls:
+                        server.starttls()
+                    server.login(self.smtp_user, self.smtp_password)
+                    server.send_message(msg)
+
+            await asyncio.to_thread(deliver)
             
             logger.info(f"Email notification sent: {notification.get('type')}")
             return True
@@ -394,7 +408,18 @@ Diffplane - Infrastructure Change Management
         """Build HTML email body"""
         change = notification.get("change", {})
         risk_color = self._get_risk_color(change.get("risk_level", "medium"))
-        
+        # Titles, authors and messages come from merge requests and commits: escaped,
+        # so a title cannot add links or markup to an email Diffplane sends.
+        e = lambda value: html.escape(str(value), quote=True)  # noqa: E731
+        kind = e(str(notification.get('type', 'notification')).replace('_', ' ').title())
+        title = e(change.get('title', 'Infrastructure Change'))
+        change_id = e(change.get('change_id', 'Unknown'))
+        environment = e(change.get('environment', 'unknown'))
+        risk = e(str(change.get('risk_level', 'unknown')).upper())
+        author = e(change.get('author', 'unknown'))
+        message = e(notification.get('message', ''))
+        url = e(safe_link(change.get('url')))
+
         return f"""
 <!DOCTYPE html>
 <html>
@@ -413,16 +438,16 @@ Diffplane - Infrastructure Change Management
     <div class="container">
         <div class="header">
             <h2>Diffplane</h2>
-            <p>{notification.get('type', 'notification').replace('_', ' ').title()}</p>
+            <p>{kind}</p>
         </div>
         <div class="content">
-            <h3>{change.get('title', 'Infrastructure Change')}</h3>
-            <p><strong>Change ID:</strong> {change.get('change_id', 'Unknown')}</p>
-            <p><strong>Environment:</strong> {change.get('environment', 'unknown')}</p>
-            <p><strong>Risk Level:</strong> <span class="badge risk-{risk_color}">{change.get('risk_level', 'unknown').upper()}</span></p>
-            <p><strong>Author:</strong> {change.get('author', 'unknown')}</p>
-            <p>{notification.get('message', '')}</p>
-            <p><a href="{change.get('url', '#')}" class="button">View Change</a></p>
+            <h3>{title}</h3>
+            <p><strong>Change ID:</strong> {change_id}</p>
+            <p><strong>Environment:</strong> {environment}</p>
+            <p><strong>Risk Level:</strong> <span class="badge risk-{risk_color}">{risk}</span></p>
+            <p><strong>Author:</strong> {author}</p>
+            <p>{message}</p>
+            <p><a href="{url}" class="button">View Change</a></p>
         </div>
     </div>
 </body>

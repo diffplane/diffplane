@@ -7,11 +7,20 @@ on:
     branches: [ main, master ]
 
 jobs:
-  # Fast feedback: syntax and unit tests. No services needed. One Python version:
-  # the one the images ship (Dockerfile), so CI tests what runs in production.
+  # Fast feedback: syntax and unit tests. One Python version: the one the images
+  # ship (Dockerfile), so CI tests what runs in production. The only service is a
+  # throwaway Postgres for the migration test (tests/unit/test_postgres_migration_0028.py).
   python:
     name: Python 3.14 unit tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,6 +34,8 @@ jobs:
       - name: Compile check
         run: python -m compileall -q main.py webhook_signatures.py audit_log.py opa_client.py notifications.py webhook_replay_protection.py migrate.py api/ core/ services/ plugins/ alembic/ scripts/receptor_control_tls.py
       - name: Unit tests
+        env:
+          MIGRATION_TEST_DATABASE_URL: postgresql+psycopg://postgres:ci-only@localhost:5432/postgres
         run: pytest tests/unit -v
 
   # Docs, chart and dependency checks. Run once, not per Python version.

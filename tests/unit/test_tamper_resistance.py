@@ -283,6 +283,21 @@ def test_a_signed_rollback_runs_without_a_fresh_approval(signing):
     assert asyncio.run(deployment_refusal(_DB([]), d, _change())) == ""
 
 
+def test_a_rollback_still_waits_for_its_deployment_window(signing, monkeypatch):
+    """A rollback can deploy an earlier commit; a change freeze applies to it too."""
+    from core import policy as core_policy
+    from services.deployment import deployment_refusal
+
+    class Frozen:
+        async def check_deployment_window(self, input_data):
+            return {"allow": False, "deny": ["production is frozen"]}
+
+    monkeypatch.setattr(core_policy, "get_opa_client", lambda: Frozen())
+    d = _deployment(deployment_id="dep-rb-1")
+    deploy_orders.sign_order(d)
+    assert "frozen" in asyncio.run(deployment_refusal(_DB([]), d, _change()))
+
+
 # --- the manual Ansible flow: what runs is what was approved -------------------------
 
 def _request(**kw):

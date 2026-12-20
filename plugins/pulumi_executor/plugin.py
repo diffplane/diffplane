@@ -29,6 +29,25 @@ def is_state_changing(command: str) -> bool:
     return (command or "").strip().lower() not in READ_ONLY_COMMANDS
 
 
+def approved_stack(executor, environment: str, requested: Optional[str]) -> str:
+    """The stack a state-changing run may use: the one an admin mapped to the approved
+    environment in the executor's metadata ({"stacks": {"production": "org/app/prod"}}),
+    or else the stack named after the environment. The request may only repeat it, so
+    an approval for staging cannot run `up` on production's stack."""
+    stacks = (executor.executor_metadata or {}).get("stacks")
+    if isinstance(stacks, dict):
+        allowed = stacks.get(environment)
+        if not isinstance(allowed, str) or not allowed:
+            raise HTTPException(status_code=400, detail=f"Executor {executor.executor_id} maps no stack to "
+                                                        f"environment '{environment}' (executor_metadata.stacks)")
+    else:
+        allowed = environment
+    if requested not in (None, "", allowed):
+        raise HTTPException(status_code=400, detail=f"A change approved for '{environment}' runs on stack "
+                                                    f"{allowed!r}, not {requested!r}")
+    return allowed
+
+
 def executor_base_url(address: str) -> str:
     """The registered executor's address as a base URL (http:// when no scheme)."""
     address = (address or "").strip().rstrip("/")
@@ -141,6 +160,13 @@ class PulumiExecutorModel(BaseModel):
         from_attributes = True
 
 
+def executor_auth_headers() -> Dict[str, str]:
+    """Bearer token for the Pulumi executor (PULUMI_EXECUTOR_TOKEN), as the Terraform
+    executor has; an executor that checks it refuses calls from anyone else."""
+    token = os.getenv("PULUMI_EXECUTOR_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 class PulumiExecutorRequest(BaseModel):
     executor_id: str
     executor_name: str
@@ -153,7 +179,9 @@ class PulumiExecutionRequest(BaseModel):
     # Required for state-changing commands (up, destroy, refresh, ...): an approved change.
     change_id: Optional[str] = None
     command: str  # preview, up, destroy
-    stack: Optional[str] = "dev"
+    # Read-only commands default to "dev"; a state-changing run gets the stack of the
+    # approved environment (approved_stack).
+    stack: Optional[str] = None
     # The environment being changed; defaults to the change's environment.
     environment: Optional[str] = None
     variables: Optional[Dict] = {}
@@ -269,7 +297,7 @@ class PulumiExecutorPlugin(BasePlugin):
                 
             try:
                 async with httpx.AsyncClient(timeout=5.0) as client:
-                    response = await client.get(f"{executor_base_url(executor.address)}/health")
+                    response = await client.get(f"{executor_base_url(executor.address)}/health", headers=executor_auth_headers())
                     if response.status_code == 200:
                         executor.status = "active"
                         executor.last_seen_at = datetime.utcnow()
@@ -304,6 +332,7 @@ class PulumiExecutorPlugin(BasePlugin):
             command = (request.command or "").strip()
             state_changing = is_state_changing(command)
             change_id, environment = request.change_id, request.environment
+            stack = request.stack or "dev"
             if state_changing:
                 change_id, environment = await authorize_state_change(
                     db, audit, user,
@@ -313,6 +342,11 @@ class PulumiExecutorPlugin(BasePlugin):
                     resource_id=request.executor_id,
                     details={"command": command, "stack": request.stack},
                 )
+                if request.variables:
+                    # The approval is of the change, not of values a caller adds to it.
+                    raise HTTPException(status_code=400, detail="A state-changing run may not set variables; "
+                                                                "the stack's own configuration applies")
+                stack = approved_stack(executor, environment, request.stack)
 
             # Create execution record (variable values are never stored: they may
             # hold secrets)
@@ -323,7 +357,7 @@ class PulumiExecutorPlugin(BasePlugin):
                 executor_id=request.executor_id,
                 change_id=change_id,
                 command=command,
-                stack=request.stack,
+                stack=stack,
                 status="running",
                 execution_metadata={
                     "variable_names": sorted((request.variables or {}).keys()),
@@ -342,7 +376,7 @@ class PulumiExecutorPlugin(BasePlugin):
                 actor_role=user.get("role"),
                 resource_type="pulumi_execution",
                 resource_id=execution_id,
-                details={"executor_id": request.executor_id, "command": command, "stack": request.stack,
+                details={"executor_id": request.executor_id, "command": command, "stack": stack,
                          "change_id": change_id, "environment": environment,
                          "triggered_by": user.get("username")}
             )
@@ -353,10 +387,10 @@ class PulumiExecutorPlugin(BasePlugin):
                     url = f"{executor_base_url(executor.address)}/execute"
                     payload = {
                         "command": command,
-                        "stack": request.stack,
+                        "stack": stack,
                         "variables": request.variables or {}
                     }
-                    response = await client.post(url, json=payload)
+                    response = await client.post(url, json=payload, headers=executor_auth_headers())
                     
                     if response.status_code == 200:
                         res_data = response.json()

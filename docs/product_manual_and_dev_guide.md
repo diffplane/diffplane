@@ -262,29 +262,38 @@ Diffplane comes with a complete stack:
                      │ HTTP/REST
 ┌────────────────────▼────────────────────────────────────┐
 │            FastAPI Application (main.py)                │
-│  ┌──────────────────────────────────────────────────┐  │
+│  ┌───────────────────────────────────────────────────┐  │
+│  │  Security headers (core/security_headers.py)      │  │
+│  │  - CSP: no framing, plugins or <base> rewrites    │  │
+│  │  - X-Frame-Options, nosniff, Referrer-Policy      │  │
+│  │  - HSTS when served over HTTPS                    │  │
+│  └───────────────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────────────┐  │
 │  │  Authentication & Authorization                   │  │
-│  │  - Cookie-based auth                             │  │
-│  │  - RBAC (viewer/editor/admin)                    │  │
-│  └──────────────────────────────────────────────────┘  │
-│  ┌──────────────────────────────────────────────────┐  │
+│  │  - Cookie-based auth                              │  │
+│  │  - RBAC (viewer/auditor/editor/admin)             │  │
+│  └───────────────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────────────┐  │
 │  │  Core API Routes                                  │  │
-│  │  - Changes management                            │  │
-│  │  - Deployments tracking                          │  │
-│  │  - Health checks                                 │  │
-│  └──────────────────────────────────────────────────┘  │
-│  ┌──────────────────────────────────────────────────┐  │
+│  │  - Changes, approvals, deployments                │  │
+│  │  - Health checks                                  │  │
+│  │  - Blocking calls (login, SMTP, plugin            │  │
+│  │    health, audit checks) run in threads           │  │
+│  └───────────────────────────────────────────────────┘  │
+│  ┌───────────────────────────────────────────────────┐  │
 │  │  Plugin System                                    │  │
-│  │  - Auto-discovery from plugins/                  │  │
-│  │  - Dynamic route mounting                        │  │
-│  │  - Health checks per plugin                      │  │
-│  └──────────────────────────────────────────────────┘  │
-└───────┬──────────────┬──────────────┬──────────────┬───┘
+│  │  - Auto-discovery from plugins/                   │  │
+│  │  - Dynamic route mounting                         │  │
+│  │  - Health checks per plugin, 6 s each             │  │
+│  └───────────────────────────────────────────────────┘  │
+└───────┬──────────────┬──────────────┬──────────────┬────┘
         │              │              │              │
         ▼              ▼              ▼              ▼
     ┌───────┐    ┌──────────┐   ┌──────────┐   ┌──────────┐
-    │  DB   │    │  ArgoCD  │   │ Receptor │   │OpenTofu  │
-    │ (PG)  │    │  Plugin  │   │  Plugin  │   │  Plugin  │
+    │  DB   │    │   OPA    │   │ Receptor │   │ Executor │
+    │ (PG)  │    │  (fails  │   │  Plugin  │   │ plugins  │
+    │ lock  │    │  closed) │   │          │   │ (tofu,   │
+    │timeout│    │          │   │          │   │ ArgoCD)  │
     └───────┘    └──────────┘   └──────────┘   └──────────┘
 ```
 
@@ -340,6 +349,7 @@ matter most:
 | Variable | Required | Purpose | Default |
 |---|---|---|---|
 | `DATABASE_URL` | **Yes** | PostgreSQL connection string. Postgres only — there is no SQLite fallback. | — |
+| `DB_LOCK_TIMEOUT_MS` | No | Longest a statement waits for a row, table or advisory lock before it fails (Postgres `lock_timeout`); `0` waits forever | `15000` |
 | `SESSION_SECRET` | **Yes** | Signs the session cookie (HMAC-SHA256). Must be stable across restarts and identical across replicas. | — |
 | `BASIC_AUTH_USERS` | Yes (basic mode) | Comma-separated `user:password:role` entries | See below |
 | `COOKIE_SECURE` | No | Send the session cookie only over HTTPS | `true` |
@@ -352,6 +362,8 @@ matter most:
 | `OPA_FAIL_OPEN` | No | Allow deployment when a policy decision is unavailable | `false` |
 | `GITLAB_WEBHOOK_SECRET` etc. | In practice | Verified against inbound webhooks | — |
 | `WEBHOOK_REQUIRE_SIGNATURE` | No | Reject webhooks that cannot be verified | `true` |
+| `SMTP_TIMEOUT_SECONDS` | No | Longest an email notification may take to send | `15` |
+| `WEBHOOK_EVENT_RETENTION_DAYS` | No | Days webhook events (replay protection) are kept; deleted daily. `0` keeps them | `30` |
 | `DEPLOYMENT_TIMEOUT_SECONDS` | No | Deployment ceiling | `1800` |
 | `LOG_LEVEL` | No | `DEBUG`/`INFO`/`WARNING`/`ERROR`. Request headers are never logged at any level. | `INFO` |
 | `PLUGINS_STRICT` | No | Make a plugin import failure fatal | `false` |

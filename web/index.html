@@ -9,7 +9,10 @@
     <link rel="apple-touch-icon" href="/static/icon.png?v=18">
     <meta name="theme-color" content="#4F46E5">
     <link rel="stylesheet" href="/static/styles.css?v=35">
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+    <!-- Pinned by hash: the CDN cannot serve other code (same file as the npm tarball's dist/mermaid.min.js). -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"
+            integrity="sha384-WmdflGW9aGfoBdHc4rRyWzYuAjEmDwMdGdiPNacbwfGKxBW/SO6guzuQ76qjnSlr"
+            crossorigin="anonymous"></script>
     <script>
         try { if (localStorage.getItem('diffplane-theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
         try { const w = parseInt(localStorage.getItem('diffplane-sidebar-width'), 10); if (w) document.documentElement.style.setProperty('--sidebar-width', w + 'px'); } catch (e) {}
@@ -18,7 +21,7 @@
         // Initialize Mermaid
         document.addEventListener("DOMContentLoaded", () => {
             if (window.mermaid) {
-                window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', maxTextSize: 2000000, maxEdges: 20000 });
+                window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', maxTextSize: 2000000, maxEdges: 20000 });
             }
         });
     </script>

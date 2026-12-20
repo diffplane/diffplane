@@ -5,7 +5,7 @@ Integrates Renovate webhooks to track, review, and auto-gate dependency updates.
 """
 import json
 import logging
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request, Header
 from pydantic import BaseModel
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from plugins.base import BasePlugin
 from core import Base, get_db, require_role
+from core.crypto import EncryptedString
 from webhook_signatures import verify_hmac_webhook
 from audit_log import AuditLogger, AuditAction
 from notifications import get_notification_manager
@@ -21,6 +22,30 @@ from notifications import get_notification_manager
 logger = logging.getLogger(__name__)
 
 # Database Models
+
+async def decide_update(opa_client, input_data: Dict[str, Any]) -> Tuple[str, str]:
+    """(status, reason) for an update. OPA decides when it defines diffplane.renovate;
+    a deny, or an error reaching OPA, leaves the update pending. The built-in rule
+    (patch updates are approved) applies only when no policy decides: OPA is not
+    configured, or has no diffplane.renovate."""
+    if opa_client:
+        try:
+            result = await opa_client.evaluate_policy("diffplane/renovate", input_data)
+        except Exception as e:
+            logger.warning("OPA policy check failed, leaving the update pending: %s", e)
+            return "pending", "Policy check failed; requires operator review"
+        if result:
+            if result.get("allow") is True:
+                return "approved", "Auto-approved by OPA policy"
+            return "pending", result.get("reason", "Denied by OPA policy")
+    update_type = input_data.get("update_type")
+    if update_type == "patch":
+        return "approved", "Auto-approved patch update"
+    if update_type == "minor":
+        return "pending", "Minor update requires operator review"
+    return "pending", "Major update requires verification"
+
+
 class RenovateConnection(Base):
     """Renovate webhook connection configuration"""
     __tablename__ = "renovate_connections"
@@ -28,7 +53,7 @@ class RenovateConnection(Base):
     id = Column(Integer, primary_key=True, index=True)
     connection_name = Column(String, unique=True, nullable=False, index=True)
     repository = Column(String, nullable=False)
-    webhook_secret = Column(String, nullable=True)
+    webhook_secret = Column(EncryptedString, nullable=True)  # encrypted at rest when ENCRYPTION_KEY is set
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -183,7 +208,7 @@ class RenovatePlugin(BasePlugin):
                 dependency = payload.get("dependency", "")
                 old_version = payload.get("oldVersion", "")
                 new_version = payload.get("newVersion", "")
-                update_type = payload.get("updateType", "patch")  # major, minor, patch
+                update_type = str(payload.get("updateType") or "unknown")  # major, minor, patch, pin
                 pr_number = payload.get("prNumber")
                 
                 # Authenticate the sender. Verification is unconditional: the
@@ -202,44 +227,16 @@ class RenovatePlugin(BasePlugin):
                 )
 
                 # Evaluate Policy logic: check if auto-approval is permitted
-                status = "pending"
-                policy_reason = "Required manual approval by default"
-                
-                # Policy engine, if one is configured
                 from core.policy import get_opa_client
-                opa_client = get_opa_client()
-                if opa_client:
-                    try:
-                        input_data = {
-                            "provider": "renovate",
-                            "repository": repository,
-                            "dependency": dependency,
-                            "update_type": update_type,
-                            "old_version": old_version,
-                            "new_version": new_version
-                        }
-                        # Query OPA policy
-                        opa_res = await opa_client.evaluate_policy("diffplane/renovate", input_data)
-                        if opa_res.get("allow", False):
-                            status = "approved"
-                            policy_reason = "Auto-approved by OPA policy"
-                        else:
-                            policy_reason = opa_res.get("reason", "Denied by OPA policy")
-                    except Exception as opa_ex:
-                        logger.warning(f"OPA policy check failed, falling back: {opa_ex}")
-                        
-                # Out-of-the-box fallback policy (if OPA not configured or failed)
-                if status == "pending":
-                    if update_type == "patch":
-                        status = "approved"
-                        policy_reason = "Auto-approved patch update"
-                    elif update_type == "minor":
-                        status = "pending"
-                        policy_reason = "Minor update requires operator review"
-                    else:
-                        status = "pending"
-                        policy_reason = "Major update requires verification"
-                
+                status, policy_reason = await decide_update(get_opa_client(), {
+                    "provider": "renovate",
+                    "repository": repository,
+                    "dependency": dependency,
+                    "update_type": update_type,
+                    "old_version": old_version,
+                    "new_version": new_version
+                })
+
                 # Record the update event
                 renovate_update = RenovateUpdate(
                     connection_name=connection_name,

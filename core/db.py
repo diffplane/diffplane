@@ -14,6 +14,7 @@ scripts and tests can get a session without booting the whole control plane.
 """
 
 import logging
+import os
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -50,7 +51,20 @@ database_url = normalize_database_url(settings.database_url)
 # No SQLite fallback. The schema is Postgres-only (JSONB, ARRAY) and is created
 # by migrations, so falling back would produce a process that reports healthy
 # and fails on every query.
-engine = create_engine(database_url, pool_pre_ping=True)
+def _connect_args(url: str) -> dict:
+    """A bound on how long a statement waits for a lock (row, table or advisory), so
+    a request stuck behind another never hangs for good: it fails, and is retried.
+    DB_LOCK_TIMEOUT_MS, default 15000; 0 turns the bound off."""
+    if not url.startswith("postgresql"):
+        return {}
+    try:
+        ms = int(os.getenv("DB_LOCK_TIMEOUT_MS", "15000"))
+    except ValueError:
+        ms = 15000
+    return {"options": f"-c lock_timeout={ms}"} if ms > 0 else {}
+
+
+engine = create_engine(database_url, pool_pre_ping=True, connect_args=_connect_args(database_url))
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

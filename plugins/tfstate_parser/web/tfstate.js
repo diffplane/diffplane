@@ -155,9 +155,9 @@ async function loadTFStates() {
                     <td style="padding:10px 12px;">${s.change_id ? `<span class="badge" style="background:var(--border);">${esc(s.change_id)}</span>` : '<span style="color:var(--text-muted)">None</span>'}</td>
                     <td style="padding:10px 12px; color:var(--text-muted);">${created}</td>
                     <td style="padding:10px 12px; text-align:right;">
-                        <button class="btn-secondary-small" onclick="selectStateInViewer(${esc(s.id)})">View</button>
-                        <button class="btn-secondary-small" onclick="selectStateForCompare(${esc(s.id)})">Compare</button>
-                        <button class="btn-secondary-small" onclick="editStateInEditor(${esc(s.id)})">Edit</button>
+                        <button class="btn-secondary-small" onclick="selectStateInViewer(${Number(s.id)})">View</button>
+                        <button class="btn-secondary-small" onclick="selectStateForCompare(${Number(s.id)})">Compare</button>
+                        <button class="btn-secondary-small" onclick="editStateInEditor(${Number(s.id)})">Edit</button>
                     </td>
                 </tr>
             `;
@@ -298,7 +298,7 @@ function renderCompareResults() {
                     <div style="font-family:monospace; margin-top:6px; font-size:0.85rem;">Address: ${esc(item.address)}</div>
                     <details style="margin-top:8px;">
                         <summary style="cursor:pointer; font-size:0.8rem; color:var(--text-muted);">View Resource Configuration</summary>
-                        <pre style="background:var(--background); padding:10px; border-radius:4px; font-size:0.8rem; overflow-x:auto; margin-top:5px;">${JSON.stringify(item.attributes, null, 2)}</pre>
+                        <pre style="background:var(--background); padding:10px; border-radius:4px; font-size:0.8rem; overflow-x:auto; margin-top:5px;">${esc(JSON.stringify(item.attributes, null, 2))}</pre>
                     </details>
                 </div>
             `;
@@ -311,9 +311,9 @@ function renderCompareResults() {
             Object.entries(item.changes).forEach(([key, val]) => {
                 changesHTML += `
                     <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; font-size:0.8rem; border-bottom:1px dashed var(--border); padding:4px 0;">
-                        <span style="font-family:monospace; font-weight:bold; color:var(--text-muted);">${key}</span>
-                        <span style="color:#dc2626; text-decoration:line-through; font-family:monospace; word-break:break-all;">${val.old !== null ? JSON.stringify(val.old) : 'null'}</span>
-                        <span style="color:#0891b2; font-family:monospace; word-break:break-all;">${val.new !== null ? JSON.stringify(val.new) : 'null'}</span>
+                        <span style="font-family:monospace; font-weight:bold; color:var(--text-muted);">${esc(key)}</span>
+                        <span style="color:#dc2626; text-decoration:line-through; font-family:monospace; word-break:break-all;">${val.old !== null ? esc(JSON.stringify(val.old)) : 'null'}</span>
+                        <span style="color:#0891b2; font-family:monospace; word-break:break-all;">${val.new !== null ? esc(JSON.stringify(val.new)) : 'null'}</span>
                     </div>
                 `;
             });
@@ -461,7 +461,7 @@ function renderViewerResources() {
                 <td style="padding:10px 12px; font-family:monospace; font-size:0.8rem;">
                     <details>
                         <summary style="cursor:pointer; color:var(--text); font-weight:bold;">${esc(r.address)}</summary>
-                        <pre style="background:var(--background); padding:10px; border-radius:4px; font-size:0.75rem; overflow-x:auto; margin-top:5px; text-align:left; color:var(--text); max-width: 600px;">${JSON.stringify(r.attributes, null, 2)}</pre>
+                        <pre style="background:var(--background); padding:10px; border-radius:4px; font-size:0.75rem; overflow-x:auto; margin-top:5px; text-align:left; color:var(--text); max-width: 600px;">${esc(JSON.stringify(r.attributes, null, 2))}</pre>
                     </details>
                 </td>
             </tr>

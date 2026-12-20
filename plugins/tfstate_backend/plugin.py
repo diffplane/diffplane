@@ -30,10 +30,12 @@ import base64
 import json
 import logging
 import os
+import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, text
@@ -64,10 +66,40 @@ def _unauthorized(message: str = "Authentication required") -> HTTPException:
     return HTTPException(status_code=401, detail=message, headers={"WWW-Authenticate": 'Basic realm="diffplane-tfstate"'})
 
 
+# Failed sign-ins at the backend, per client address. The login form has its own
+# limiter (api/system.py); this one counts failures only, since one Terraform run
+# makes several authenticated calls.
+AUTH_FAILURE_LIMIT = int(os.getenv("TFSTATE_AUTH_FAILURE_LIMIT", "10"))
+AUTH_FAILURE_WINDOW_SECONDS = int(os.getenv("TFSTATE_AUTH_FAILURE_WINDOW_SECONDS", "300"))
+_auth_failures: Dict[str, List[float]] = {}
+
+
+def _recent_failures(client: str) -> List[float]:
+    cutoff = time.monotonic() - AUTH_FAILURE_WINDOW_SECONDS
+    recent = [t for t in _auth_failures.get(client, []) if t > cutoff]
+    if len(_auth_failures) > 10_000:  # bound memory: forget quiet addresses
+        for key in [k for k, v in _auth_failures.items() if not any(t > cutoff for t in v)]:
+            _auth_failures.pop(key, None)
+    if recent:
+        _auth_failures[client] = recent
+    else:
+        _auth_failures.pop(client, None)
+    return recent
+
+
+def _failed(client: str, message: str) -> HTTPException:
+    _auth_failures.setdefault(client, []).append(time.monotonic())
+    return _unauthorized(message)
+
+
 def backend_principal(request: Request, db) -> svc.Principal:
     """HTTP Basic, as Terraform's http backend sends it (username/password, or
     TF_HTTP_USERNAME/TF_HTTP_PASSWORD): a backend token (tfb_...), or a Diffplane
     local user when AUTH_MODE allows them."""
+    client = request.client.host if request.client else "unknown"
+    if len(_recent_failures(client)) >= AUTH_FAILURE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many failed sign-ins; try again later",
+                            headers={"Retry-After": str(AUTH_FAILURE_WINDOW_SECONDS)})
     header = request.headers.get("Authorization") or ""
     scheme, _, value = header.partition(" ")
     if scheme.lower() != "basic" or not value:
@@ -80,7 +112,7 @@ def backend_principal(request: Request, db) -> svc.Principal:
     if username.startswith(svc.TOKEN_PREFIX):
         token = svc.verify_token(db, username, password)
         if token is None:
-            raise _unauthorized("Invalid or expired token")
+            raise _failed(client, "Invalid or expired token")
         token.last_used_at = svc.now()
         # A transaction's credential acts for whoever opened the transaction.
         name = f"{token.created_by} (transaction {token.tx_id[:8]})" if token.tx_id else f"token:{token.name}"
@@ -93,9 +125,15 @@ def backend_principal(request: Request, db) -> svc.Principal:
         raise _unauthorized("Use a backend token")
     user = authenticate_basic_user(username, password)
     if user is None:
-        raise _unauthorized("Invalid credentials")
-    return svc.Principal(name=user.username, kind="user",
-                         permission="write" if ROLE_LEVELS.get(user.role, 0) >= ROLE_LEVELS["editor"] else "read")
+        raise _failed(client, "Invalid credentials")
+    # The backend serves whole, unmasked states. A user below editor may not see
+    # attributes in the API either, so they get no backend access at all: viewers
+    # and auditors read states through the API (auditors masked), and pipelines
+    # that only read use a read token.
+    if ROLE_LEVELS.get(user.role, 0) < ROLE_LEVELS["editor"]:
+        raise HTTPException(status_code=403, detail="Only editors and admins may use the state backend "
+                                                    "with their own credentials; use a backend token")
+    return svc.Principal(name=user.username, kind="user", permission="write")
 
 
 def _authorize(principal: svc.Principal, workspace: str, *, write: bool, tx_id: Optional[str]) -> None:
@@ -106,6 +144,10 @@ def _authorize(principal: svc.Principal, workspace: str, *, write: bool, tx_id: 
     if principal.tx_id and principal.tx_id != tx_id:
         raise HTTPException(status_code=403, detail="A transaction's credentials work only at its own address "
                                                     f"(/tf/{workspace}/tx/{principal.tx_id})")
+    if tx_id and principal.tx_id != tx_id:
+        # A transaction may cover protected resources of an approved change; only the
+        # credentials issued for it may act there.
+        raise HTTPException(status_code=403, detail="Use the transaction's own credentials at its address")
 
 
 def transaction_actor(required_role: str):
@@ -478,7 +520,8 @@ class TerraformStateBackendPlugin(BasePlugin):
 
         async def handle(request: Request, db, workspace: str, tx_id: Optional[str]) -> Response:
             method = request.method.upper()
-            principal = backend_principal(request, db)
+            # scrypt, for a user's password: off the event loop.
+            principal = await run_in_threadpool(backend_principal, request, db)
             write = method != "GET"
             _authorize(principal, workspace, write=write, tx_id=tx_id)
             autocreate = _flag("TFSTATE_AUTOCREATE_WORKSPACES")
@@ -521,7 +564,10 @@ class TerraformStateBackendPlugin(BasePlugin):
                     tx = svc.open_transaction_for(db, ws, tx_id) if tx_id else None
                     result = svc.write_state(db, ws, incoming, principal=principal,
                                              lock_id=request.query_params.get("ID"), tx=tx)
-                    new_state = svc.live_state(db, ws) if result["result"] != "unchanged" else None
+                    # The version this request just sealed, from the session: verifying it
+                    # again would hash the whole state once more.
+                    new_state = (db.get(StateVersion, result["version_id"]).state
+                                 if result["result"] != "unchanged" else None)
                     change_id = tx.change_id if tx else None
                     db.commit()
                     if new_state is not None:

@@ -63,7 +63,7 @@ async def get_audit_log(
 
 
 @router.get("/api/audit-log/verify")
-async def verify_audit_log(
+def verify_audit_log(
     db: Session = Depends(get_db),
     user: Dict = Depends(require_read("admin"))
 ):
@@ -74,14 +74,15 @@ async def verify_audit_log(
     (AUDIT_ANCHOR_FILE) -- must still match: that is what detects deleted recent
     records or a chain rebuilt by someone holding LEDGER_HMAC_KEY. Records without a
     hash that appear after the chain began are reported as tampering.
-    See services.audit_integrity.
+    See services.audit_integrity. A plain def: FastAPI runs it in a thread, so a long
+    chain does not hold up the event loop (and the deployment worker on it).
     """
     from services import audit_integrity
     return audit_integrity.verify(db)
 
 
 @router.post("/api/audit-log/checkpoints")
-async def create_audit_checkpoint(
+def create_audit_checkpoint(
     db: Session = Depends(get_db),
     user: Dict = Depends(require_role("admin")),
 ):

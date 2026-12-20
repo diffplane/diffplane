@@ -69,9 +69,21 @@ class Principal:
 
 
 def name_matches(pattern: str, name: str) -> bool:
-    """A workspace name pattern: '*' matches any run of characters, nothing else is special."""
-    import re
-    return re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), name) is not None
+    """A workspace name pattern: '*' matches any run of characters, nothing else is
+    special. A scan, not a regex (statemodel.matches says why)."""
+    parts = pattern.split("*")
+    if len(parts) == 1:
+        return pattern == name
+    first, last = parts[0], parts[-1]
+    if len(name) < len(first) + len(last) or not name.startswith(first) or not name.endswith(last):
+        return False
+    pos, end = len(first), len(name) - len(last)
+    for part in parts[1:-1]:
+        found = name.find(part, pos, end)
+        if found < 0:
+            return False
+        pos = found + len(part)
+    return True
 
 
 def now() -> datetime:
@@ -246,7 +258,9 @@ def release_lock(db: Session, ws: Workspace, lock_id: str, *, tx: Optional[Trans
     lock = db.get(Lock, lock_id)
     if lock is None or lock.workspace != ws.name:
         return 0
-    if tx is not None and lock.tx_id != tx.id:
+    if lock.tx_id != owner:
+        # At the whole-state address only whole-state locks; at a transaction's
+        # address only that transaction's lock.
         raise BackendError(409, "this lock belongs to another transaction", _lock_body(lock))
     db.delete(lock)
     return 1
@@ -259,8 +273,10 @@ def _protected_hits(ws: Workspace, addresses) -> List[str]:
     return sorted(a for a in addresses if patterns and sm.in_scope(patterns, a))
 
 
-def _same_content(a: Optional[Dict[str, Any]], b: Dict[str, Any]) -> bool:
-    if a is None:
+def _same_content(a: Optional[Dict[str, Any]], b: Dict[str, Any], d: Dict[str, Any]) -> bool:
+    """a and b equal but for the serial. `d` is sm.diff(a, b): a changed instance or
+    output already means they differ, without hashing both whole states again."""
+    if a is None or d["resources"] or d["outputs"]:
         return False
     strip = lambda s: {k: v for k, v in s.items() if k != "serial"}  # noqa: E731
     return sm.digest(strip(a)) == sm.digest(strip(b))
@@ -295,13 +311,13 @@ def _write_whole(db, ws, incoming, current, locks, *, principal, lock_id, source
                                 f"backend address.")
     if locks and lock_id not in {l.id for l in locks if l.tx_id is None}:
         raise BackendError(423, "the state is locked by someone else", _lock_body(locks[0]))
+    d = sm.diff(current or EMPTY_STATE, incoming)
     if current is not None and incoming["serial"] <= ws.serial:
-        if _same_content(current, incoming):
+        if _same_content(current, incoming, d):
             return {"result": "unchanged", "version_id": ws.current_version_id, "serial": ws.serial}
         raise BackendError(409, f"State serial {incoming['serial']} is not newer than the stored "
                                 f"{ws.serial}: someone else wrote this state since it was read. "
                                 f"Run `terraform refresh`/plan again.")
-    d = sm.diff(current or EMPTY_STATE, incoming)
     hits = _protected_hits(ws, sm.managed_changes(d))
     if hits:
         raise BackendError(403, "These resources are protected and change only through a transaction of an "
@@ -321,7 +337,9 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
                                 f"({tx.last_client_serial})")
 
     base_id = tx.opened_version_id if serves_base(tx) else tx.base_version_id
-    base = version_state(db, base_id)
+    # live_state() verified the live version already; don't load and hash it twice.
+    base_is_live = current is not None and base_id == ws.current_version_id
+    base = current if base_is_live else version_state(db, base_id)
     d = sm.diff(base, incoming)
     changed = sm.managed_changes(d)
 
@@ -351,7 +369,8 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
         raise BackendError(409, "These resources were changed by someone else since this run read the state: "
                                 + ", ".join(conflicts[:20]) + ". Plan again.", {"conflicts": conflicts})
 
-    if current is not None and _same_content(current, incoming):
+    d_current = d if base_is_live else sm.diff(current or EMPTY_STATE, incoming)
+    if current is not None and _same_content(current, incoming, d_current):
         tx.last_client_serial = incoming["serial"]
         return {"result": "unchanged", "version_id": ws.current_version_id, "serial": ws.serial}
 
@@ -362,7 +381,8 @@ def _write_tx(db, ws, incoming, current, locks, *, principal, lock_id, tx):
         new_state = incoming
         source = "terraform"
     serial = max(ws.serial + 1, incoming["serial"])
-    d_live = sm.diff(current or EMPTY_STATE, {**new_state, "serial": serial})
+    # The serial is not part of a diff, so without a merge the live diff is d_current.
+    d_live = sm.diff(current or EMPTY_STATE, new_state) if source == "merge" else d_current
     if not d_live["resources"] and not d_live["outputs"] and current is not None and source == "merge":
         tx.last_client_serial = incoming["serial"]
         return {"result": "unchanged", "version_id": ws.current_version_id, "serial": ws.serial}
@@ -393,10 +413,18 @@ def _store(db: Session, ws: Workspace, state: Dict[str, Any], *, serial: int, so
     db.flush()
 
     entries = sm.instances(state)
+    # The rows of every changed address in one query per chunk, not one per address
+    # (an import of thousands of resources made thousands of round trips).
+    changed = list(d["resources"])
+    existing: Dict[str, ResourceInstance] = {}
+    for i in range(0, len(changed), 1000):
+        for row in db.query(ResourceInstance).filter(ResourceInstance.workspace == ws.name,
+                                                     ResourceInstance.address.in_(changed[i:i + 1000])):
+            existing[row.address] = row
     for address, op in d["resources"].items():
         db.add(ResourceChange(version_id=version.id, workspace=ws.name, address=address,
                               mode=d["modes"].get(address, "managed"), action=op, tx_id=tx.id if tx else None))
-        row = db.get(ResourceInstance, (ws.name, address))
+        row = existing.get(address)
         if op == "delete":
             if row is not None:
                 db.delete(row)

@@ -34,7 +34,7 @@ class GitLabConnection(Base):
     connection_name = Column(String, unique=True, nullable=False, index=True)
     gitlab_url = Column(String, nullable=False)
     access_token = Column(EncryptedString, nullable=False)  # encrypted at rest when ENCRYPTION_KEY is set
-    webhook_secret = Column(String, nullable=True)
+    webhook_secret = Column(EncryptedString, nullable=True)  # encrypted at rest when ENCRYPTION_KEY is set
     is_active = Column(Boolean, default=True)
     connection_metadata = Column(JSONB, default={})
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -554,18 +554,28 @@ class GitLabAPIClient:
             return response.json()
 
     async def download(self, path: str, max_bytes: int) -> bytes:
+        """GET `path`, following redirects by hand: GitLab sends job artifacts to
+        object storage (a presigned URL), and the token goes only to GitLab itself.
+        httpx strips only Authorization on a cross-origin redirect, not PRIVATE-TOKEN."""
         chunks, size = [], 0
+        url = httpx.URL(f"{self.gitlab_url}/api/v4{path}")
+        gitlab = httpx.URL(self.gitlab_url)
         async with httpx.AsyncClient(verify=gitlab_tls_verify()) as client:
-            async with client.stream("GET", f"{self.gitlab_url}/api/v4{path}",
-                                     headers={"PRIVATE-TOKEN": self.access_token},
-                                     timeout=120.0, follow_redirects=True) as response:
-                response.raise_for_status()
-                async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > max_bytes:
-                        raise ValueError(f"Download exceeds {max_bytes // (1024 * 1024)} MB")
-                    chunks.append(chunk)
-        return b"".join(chunks)
+            for _ in range(6):
+                same_origin = (url.scheme, url.host, url.port) == (gitlab.scheme, gitlab.host, gitlab.port)
+                headers = {"PRIVATE-TOKEN": self.access_token} if same_origin else {}
+                async with client.stream("GET", url, headers=headers, timeout=120.0) as response:
+                    if response.is_redirect:
+                        url = response.url.join(response.headers["location"])
+                        continue
+                    response.raise_for_status()
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise ValueError(f"Download exceeds {max_bytes // (1024 * 1024)} MB")
+                        chunks.append(chunk)
+                    return b"".join(chunks)
+        raise ValueError("Too many redirects")
 
     async def get_archive(self, project_id: int, sha: str, max_bytes: int) -> bytes:
         """The repository at `sha` as a .tar.gz, refusing anything over max_bytes."""

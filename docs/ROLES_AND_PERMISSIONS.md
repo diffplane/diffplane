@@ -117,6 +117,22 @@ A masked file is for reading. Its content differs from the stored version, so it
 not match the version's digest. To check a version's integrity, use **Verify ledger**,
 which the auditor can also run.
 
+### Terraform's own access to state
+
+Terraform reads and writes state through the backend's HTTP address (`/tf/...`), which
+returns state as stored, secrets included. So a Diffplane password works there only
+for **editors and admins**. Viewers and auditors get `403`: read the masked state
+through the API above, and give read-only jobs a backend token with `read`
+permission. At a transaction's address only that transaction's own credentials work,
+and repeated failed sign-ins from one address get `429` for a few minutes
+([TFSTATE_BACKEND.md](TFSTATE_BACKEND.md)).
+
+### The state parser plugin
+
+The `tfstate_parser` plugin's resource lists and comparisons show attribute **values**
+to editors and admins only. Viewers and auditors see which attributes exist and which
+changed, with each value shown as `(hidden)`. The raw state (`/raw`) needs an editor.
+
 ## In the web interface
 
 Auditors see the admin pages (nodes, executors, repositories, notifications) and the
@@ -131,5 +147,9 @@ the action anyway; hiding the button only keeps the page honest.
 * `tests/unit/test_auditor_role.py`: role levels, precedence, `require_read`, the
   notification settings.
 * `tests/unit/test_tfstate_backend.py`: `test_auditors_read_like_admins_and_change_nothing`,
-  `test_auditors_download_state_with_secrets_masked`, `test_secret_names`.
+  `test_auditors_download_state_with_secrets_masked`, `test_secret_names`,
+  `test_users_below_editor_cannot_read_raw_state`, `test_editor_credentials_still_work`,
+  `test_only_a_transactions_own_credentials_work_at_its_address`,
+  `test_repeated_failed_sign_ins_are_slowed`.
+* `tests/unit/test_tfstate_parser_access.py`: values hidden below editor.
 * `tests/unit/test_deployment_records.py`: the period export for auditors.

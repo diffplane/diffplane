@@ -12,7 +12,11 @@ The core does not depend on this plugin: it adds `input.change.cost` to the poli
 input through core.policy.register_input_provider. policies/cost.rego decides what a
 cost means (a change above the threshold needs a third approver, and adds risk).
 
-Estimates run on the executor (Dockerfile.terraform ships the c3x binary). c3x sends
+Estimates run on the executor (Dockerfile.terraform ships the c3x binary). An estimate
+of a change's own code plans code nobody has approved yet, and `tofu plan` can run
+what that code asks (providers, external data sources), so it goes to a separate
+estimate executor without deploy credentials (C3X_EXECUTOR_ID or C3X_EXECUTOR_ADDRESS;
+estimate_address). c3x sends
 resource types and pricing attributes to its pricing API (pricing.c3x.dev, or a
 self-hosted one), never the plan file, state or credentials.
 """
@@ -281,7 +285,12 @@ class C3xPlugin(BasePlugin):
                                    "variables": s.get("variables", {}), "executor_id": s.get("executor_id")}
         if payload.get("project_id") and payload.get("head_sha"):
             import base64
+            from api.deployments import source_matches_repository
             from services.executors import fetch_source
+            # The payload names the project; it must be this change's repository, or a
+            # change could plan another project's code with this repository's settings.
+            if not source_matches_repository(db, payload["project_id"], change.repository):
+                raise RuntimeError(f"project {payload['project_id']} is not the repository {change.repository}")
             archive = await fetch_source({
                 "source": {"platform": payload.get("platform") or "gitlab", "project_id": payload["project_id"]},
                 "commit_sha": payload["head_sha"],
@@ -290,14 +299,39 @@ class C3xPlugin(BasePlugin):
             return request, "repository"
         return request, "executor-config"
 
+    @staticmethod
+    def estimate_address(db, config_source: str, deploy_executor_id: Optional[str]) -> Tuple[str, Dict[str, str]]:
+        """Where to plan, and the headers to send. The executor's own configuration plans
+        on the deploy executor. The change's code -- not reviewed yet -- only on the
+        estimate executor, with its own token (C3X_EXECUTOR_TOKEN): code that read the
+        deploy executors' token there could have them run anything. Unless an admin set
+        C3X_ALLOW_DEPLOY_EXECUTOR=true."""
+        from plugins.terraform_executor.plugin import executor_auth_headers
+        from services.executors import _terraform_address
+
+        if config_source != "repository":
+            return _terraform_address(deploy_executor_id, db), executor_auth_headers()
+        token = os.getenv("C3X_EXECUTOR_TOKEN", "").strip()
+        own = {"Authorization": f"Bearer {token}"} if token else {}
+        executor_id = os.getenv("C3X_EXECUTOR_ID", "").strip()
+        if executor_id:
+            return _terraform_address(executor_id, db), own
+        address = os.getenv("C3X_EXECUTOR_ADDRESS", "").strip()
+        if address:
+            return address, own
+        if os.getenv("C3X_ALLOW_DEPLOY_EXECUTOR", "false").strip().lower() == "true":
+            return _terraform_address(deploy_executor_id, db), executor_auth_headers()
+        raise RuntimeError("estimating a change's own code needs an estimate executor without deploy "
+                           "credentials (C3X_EXECUTOR_ID or C3X_EXECUTOR_ADDRESS): the code is not reviewed "
+                           "yet, and planning it runs what it asks on the executor")
+
     async def estimate(self, db, change, user: Dict[str, Any]) -> CostEstimate:
         """Plan the change on the executor, price it with c3x, store and audit the result."""
-        from plugins.terraform_executor.plugin import executor_auth_headers, executor_base_url
-        from services.executors import _terraform_address
+        from plugins.terraform_executor.plugin import executor_base_url
 
         try:
             request, config_source = await self._source(db, change)
-            address = _terraform_address(request.pop("executor_id", None), db)
+            address, headers = self.estimate_address(db, config_source, request.pop("executor_id", None))
         except Exception as e:
             return await self.record_result(db, change, {}, user, source="estimate", config_source=None,
                                             error=f"Could not prepare the plan: {e}")
@@ -308,7 +342,7 @@ class C3xPlugin(BasePlugin):
         try:
             async with httpx.AsyncClient(timeout=app_settings.deployment_timeout_seconds) as client:
                 response = await client.post(f"{executor_base_url(address)}/execute", json=request,
-                                             headers=executor_auth_headers())
+                                             headers=headers)
             try:
                 body = response.json()
             except ValueError:

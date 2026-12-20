@@ -124,11 +124,11 @@ deployment before a runner exists:
 flowchart TD
     M["commit X merged to main,<br/>deploy job asks Diffplane"] --> G1
     G1{"1. ID token from our GitLab,<br/>for this project and commit,<br/>protected branch?"} -- no --> STOP
-    G1 -- yes --> G2{"2. change approved at exactly<br/>commit X by two people,<br/>neither the author? (signed)"}
+    G1 -- yes --> G2{"2. change approved at exactly<br/>commit X by as many people as<br/>OPA requires (two or more), none<br/>the author? (signed; OPA down = no)"}
     G2 -- no --> STOP
     G2 -- yes --> G3{"3. may this pipeline deploy<br/>this repository to this<br/>environment?"}
     G3 -- no --> STOP
-    G3 -- yes --> G4{"4. OPA: deployment window<br/>open, no code freeze for this<br/>tool and datacenter? (OPA down = no)"}
+    G3 -- yes --> G4{"4. OPA: deployment window<br/>open, no code freeze for this<br/>tool and datacenter? Rollbacks too.<br/>(OPA down = no)"}
     G4 -- no --> STOP
     G4 -- yes --> G5{"5. not already deployed,<br/>nothing else running there?"}
     G5 -- no --> STOP
@@ -407,12 +407,20 @@ Deployment-relevant behaviour, all verified by the test suites:
   that cannot be verified is **rejected** — there is no unverified fallback.
 * Inbound webhooks are verified against a shared secret. A **missing** signature is
   rejected exactly like a wrong one.
-* Policy decisions **fail closed**. Policies change through reviewed commits, not an
-  API; OPA requires a token.
+* Policy decisions **fail closed**, including how many approvers a change needs: with
+  OPA unreachable, approvals and deployments answer 503 instead of assuming two.
+  Policies change through reviewed commits, not an API; OPA requires a token.
 * **What runs is what was approved.** Approvals are bound to the change's subject
   (repository, targets, commit, source project and declared run); deployment orders
   are signed and re-checked by the worker; OpenTofu, Pulumi and ArgoCD routes cannot
-  apply or sync outside an approved change.
+  apply or sync outside an approved change. A state-changing executor run takes its
+  workspace, variables and (Pulumi) stack from what was approved, not from the
+  request; rollbacks wait for the deployment window like any deployment; and a
+  worker that takes a deployment over after a lost lease gets the first run's
+  result instead of applying it twice.
+* **Unreviewed code never runs where deploy credentials are.** A cost estimate of a
+  change's own code plans on a separate estimate executor with its own token, and
+  executors never pass their token to the code they plan.
 * **The database cannot be used to forge.** The app's database role cannot update or
   delete approvals, attestations or the audit log; rows inserted directly carry no
   valid signature and are ignored; signed audit checkpoints exported outside the
@@ -430,8 +438,22 @@ Deployment-relevant behaviour, all verified by the test suites:
   See [Roles and permissions](docs/ROLES_AND_PERMISSIONS.md).
 
 * Local passwords in `BASIC_AUTH_USERS` are hashed with scrypt
-  (`scripts/hash_password.py`); integration access tokens are encrypted at rest when
-  `ENCRYPTION_KEY` is set; attestations are Ed25519-signed and hash-chained.
+  (`scripts/hash_password.py`); integration access tokens, webhook secrets and
+  secret-backend configurations are encrypted at rest when `ENCRYPTION_KEY` is set,
+  and webhook requests are stored without their secret headers; attestations are
+  Ed25519-signed and hash-chained.
+* **The Terraform state backend** takes passwords only from editors and admins
+  (read-only jobs use a `read` token), accepts at a transaction's address only that
+  transaction's credentials, and answers repeated failed sign-ins with 429.
+* **Browser hardening.** Every response carries a CSP that forbids framing, plugins
+  and `<base>` rewrites, plus `X-Frame-Options`, `nosniff`, a same-origin referrer
+  policy and, over HTTPS, HSTS. Mermaid is pinned by its SRI hash and draws without
+  scripts. State values and email notifications are escaped.
+* **Bounded work.** Scan archives and fact captures are decompressed with size
+  limits, scope patterns match in linear time, a statement waits at most
+  `DB_LOCK_TIMEOUT_MS` for a lock, no policy call is made while a change's row is
+  locked, and blocking calls (password hashing, SMTP, plugin health checks) run off
+  the event loop the deployment worker shares.
 
 Known gaps are tracked in the
 [Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md#known-gaps).

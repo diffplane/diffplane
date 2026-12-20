@@ -206,32 +206,70 @@ def current_rejecters(decisions: Iterable, commit: Optional[str], environment: O
             and (environment is None or d.environment == environment)}
 
 
+class PolicyUnavailable(RuntimeError):
+    """The policy engine is configured but gave no usable approval threshold."""
+
+
 async def required_approvers_for(change, environment: Optional[str] = None) -> int:
     """How many distinct approvers this change needs (for `environment`, one of its
     targets; by default its own environment).
 
     At least MIN_APPROVERS, raised by the policy engine (`required_approvers` in
-    diffplane.approval) when it asks for more. An unconfigured or unreachable engine
-    leaves the minimum in place rather than weakening the control.
+    diffplane.approval) when it asks for more. Without a policy engine, the minimum.
+
+    An engine that is configured but gives no usable answer (unreachable, a policy
+    error such as two conflicting `required_approvers` rules, a value that is not a
+    number) raises PolicyUnavailable: falling back to the minimum would quietly let
+    a change the policy wants three or more people for deploy with two. OPA_FAIL_OPEN
+    accepts that risk, with a warning in the log.
     """
     opa_client = core_policy.get_opa_client()
-    if opa_client:
-        try:
-            policy_input = core_policy.risk_input_for_change(change)
-            if environment:
-                policy_input = {**policy_input, "environment": environment}
-            decision = await opa_client.check_approval(policy_input)
-            required = int(decision.get("required_approvers", MIN_APPROVERS))
-            return max(MIN_APPROVERS, required)
-        except Exception as e:
-            logger.warning("Could not determine required approvers from policy: %s", e)
+    if not opa_client:
+        return MIN_APPROVERS
+    try:
+        policy_input = core_policy.risk_input_for_change(change)
+        if environment:
+            policy_input = {**policy_input, "environment": environment}
+        decision = await opa_client.check_approval(policy_input)
+        required = int(decision.get("required_approvers", MIN_APPROVERS))
+    except Exception as e:
+        from core.settings import settings
+        if settings.opa_fail_open:
+            logger.warning("Required approvers for %s not evaluated (%s); OPA_FAIL_OPEN uses the minimum, %d",
+                           getattr(change, "id", "?"), e, MIN_APPROVERS)
+            return MIN_APPROVERS
+        raise PolicyUnavailable(f"the approval policy could not be evaluated ({e})") from e
+    return max(MIN_APPROVERS, required)
 
-    return MIN_APPROVERS
+
+class PolicyInputChanged(Exception):
+    """The change was updated between reading its policy thresholds and locking it."""
 
 
-async def target_states(db, change, decisions=None):
-    """Per target (in promotion order): approvals collected and needed for the
-    current commit, who approved or rejected, and whether it is approved."""
+def policy_fingerprint(change) -> str:
+    """What the approval thresholds are decided on: the policy input and the targets.
+    Equal fingerprints mean thresholds read earlier still hold."""
+    from services import targets as targets_service
+    return json.dumps({"input": core_policy.risk_input_for_change(change),
+                       "targets": targets_service.change_targets(change)}, sort_keys=True, default=str)
+
+
+async def required_by_target(change, *, own: bool = True) -> Dict[Optional[str], int]:
+    """required_approvers_for the change itself (key None) and for each target.
+
+    Callers that lock the change's row read these first: nothing may wait on the
+    policy engine while the lock is held, or a second request for the same change,
+    blocked on the lock in the event loop's thread, would stop the whole process."""
+    from services import targets as targets_service
+    out: Dict[Optional[str], int] = {None: await required_approvers_for(change)} if own else {}
+    for env in targets_service.change_targets(change):
+        out[env] = await required_approvers_for(change, env)
+    return out
+
+
+def states_for(db, change, required: Dict[Optional[str], int]):
+    """target_states with thresholds already read (required_by_target); no I/O
+    beyond the database. Raises PolicyInputChanged for a target it has none for."""
     from services import targets as targets_service
 
     # Always the authenticated set: a caller's own query could include unsigned rows.
@@ -240,18 +278,25 @@ async def target_states(db, change, decisions=None):
     authors = change_authors(db, change)
     states = []
     for env in targets_service.change_targets(change):
+        if env not in required:
+            raise PolicyInputChanged(env)
         approved_by = current_approvers(decisions, commit, authors, env)
-        required = await required_approvers_for(change, env)
         states.append({
             "environment": env,
             "label": targets_service.label(env),
-            "required_approvers": required,
+            "required_approvers": required[env],
             "approvals_collected": len(approved_by),
             "approved_by": sorted(approved_by),
             "rejected_by": sorted(current_rejecters(decisions, commit, env)),
-            "approved": len(approved_by) >= required,
+            "approved": len(approved_by) >= required[env],
         })
     return states
+
+
+async def target_states(db, change, decisions=None):
+    """Per target (in promotion order): approvals collected and needed for the
+    current commit, who approved or rejected, and whether it is approved."""
+    return states_for(db, change, await required_by_target(change, own=False))
 
 
 def overall_status(states) -> str:

@@ -15,6 +15,7 @@ log back, and reports its exit code. Diffplane decides the outcome from what ECS
 Kubernetes report about the container, not from the job's own report.
 """
 
+import re
 import shlex
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit, urlunsplit
@@ -32,6 +33,10 @@ BOOTSTRAP: List[str] = [
 EXIT_SOURCE = 90
 EXIT_EXTRACT = 91
 EXIT_WORKDIR = 92
+
+
+# As services/deploy_config.VARIABLE_NAME.
+VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def q(value: Any) -> str:
@@ -85,6 +90,10 @@ def script(job: Dict[str, Any], secrets: Optional[Dict[str, str]] = None) -> str
         "export TF_IN_AUTOMATION=1 TF_INPUT=0",
     ]
     for name, value in sorted((job.get("variables") or {}).items()):
+        # Settings are validated (services/deploy_config.py), but the name is not
+        # quoted here, so check again rather than trust every caller.
+        if not VARIABLE_NAME.fullmatch(str(name)):
+            raise ValueError(f"{name!r} is not a valid variable name")
         lines.append(f"export TF_VAR_{name}={q(value)}")
     if job.get("state"):
         lines.append("printf 'terraform {\\n  backend \"http\" {}\\n}\\n' > zz_diffplane_backend_override.tf")
