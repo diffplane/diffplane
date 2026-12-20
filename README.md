@@ -14,9 +14,12 @@
 **Self-hosted change approval, policy gates and a tamper-evident audit trail for
 OpenTofu, Ansible and GitOps.**
 
-Diffplane reviews delivery changes across Git, IaC and GitOps. It ingests changes and
-plans, evaluates them against Open Policy Agent, gates deployment behind approval,
-executes Ansible through a Receptor mesh, and records an audit trail for compliance.
+Diffplane stands between merged code and your infrastructure. It checks every change
+against Open Policy Agent and holds deployment until two people other than the author
+approve the exact commit. Then it runs the change itself: OpenTofu in a short-lived
+runner on ECS Fargate or EKS, Ansible as signed work through a Receptor mesh. GitLab
+needs no AWS or SSH keys. Every deployment ends as one signed ledger record that an
+auditor can check without Diffplane.
 
 ![A production change waits for its second approver; the approval lands and the audit log records it](docs/images/approval-flow.gif)
 
@@ -31,18 +34,25 @@ written policy, makes sure the right people approved *this exact* change, runs i
 and keeps evidence an auditor will accept.
 
 * **One gate for many tools.** OpenTofu, Pulumi, Ansible (via Receptor), ArgoCD,
-  Flux, GitLab CI, GitHub Actions and Renovate, each through a plugin. The
+  Flux, GitLab CI, GitHub Actions and Renovate, each through a plugin. (Pulumi
+  support is earlier: no governed runner or drift check yet.) The
   infrastructure-as-code executor runs OpenTofu; Terraform configurations, plans and
   state files work unchanged (and `TF_BINARY=terraform` runs Terraform instead).
 * **Policy as code.** OPA/Rego decides deployment windows, risk and what approval a
   change needs. If OPA is unreachable, deployment is refused.
+* **Knows what a change costs and what drifted.** Each OpenTofu plan is priced (c3x)
+  and the cost goes to policy. Hourly drift checks find changes and resources outside
+  state. An optional state backend keeps OpenTofu state in its own Postgres with a
+  tamper-evident ledger. Ansible deployments record every host's facts before and
+  after.
 * **Four eyes by construction.** A change needs two approvers, neither of them its
   author, and a third when a scan finds actively exploited vulnerabilities (or a
   production commit could not be scanned). Approvals are signed, append-only and
   bound to exactly what was reviewed; what runs is what was approved.
 * **Evidence, not screenshots.** A hash-chained audit log, Ed25519-signed
-  attestations, and change records for SOC 2, ISO 27001, DORA, PCI DSS, SOX, HIPAA,
-  NIST 800-53 CM-3 and ITIL. Every finished deployment gets one signed, chained
+  attestations, and change records that serve as evidence for change-management
+  controls in SOC 2, ISO 27001, DORA, PCI DSS, SOX, HIPAA, NIST 800-53 CM-3 and ITIL
+  ([Compliance overview](docs/COMPLIANCE_FRAMEWORKS.md)). Every finished deployment gets one signed, chained
   ledger record (commit, approvers, what ran where, result, state versions), which
   exports to PDF and can be checked without Diffplane.
 * **Built for auditors.** An `auditor` role reads and exports everything an admin
@@ -319,7 +329,7 @@ CI runs all three on push and pull request — see
               ▼                ▼                 ▼
         ┌───────────┐   ┌────────────┐   ┌──────────────┐
         │   core/   │   │  plugins/  │   │  Postgres    │
-        │ settings  │   │ 13 plugins │   │   Alembic    │
+        │ settings  │   │ 17 plugins │   │   Alembic    │
         │ db/models │◄──┤ auto-      │   └──────────────┘
         │ security  │   │ discovered │
         │ policy    │   └─────┬──────┘
