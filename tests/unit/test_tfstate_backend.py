@@ -927,3 +927,29 @@ def test_whole_state_address_cannot_release_a_transactions_lock(env):
     r = whole.unlock(body={"ID": own.lock_id})
     assert r.status_code == 409
     assert own.unlock().status_code == 200
+
+
+def test_repeated_failed_sign_ins_are_slowed(env, monkeypatch):
+    """Each failure costs a scrypt verification; guessing is capped per address,
+    and successful calls (a Terraform run makes several) do not count."""
+    monkeypatch.setattr(tfb, "AUTH_FAILURE_LIMIT", 3)
+    monkeypatch.setattr(tfb, "_auth_failures", {})
+    seed(env)
+    good = TF(env.client, "/tf/production", env.creds)
+    for _ in range(5):
+        assert good.get().status_code == 200
+    bad = TF(env.client, "/tf/production", {"username": env.creds["username"], "password": "wrong"})
+    assert [bad.get().status_code for _ in range(4)] == [401, 401, 401, 429]
+    assert good.get().status_code == 429  # the same address, until the window passes
+
+
+def test_scope_patterns_cannot_stall_matching():
+    """Joined into a regex, 'a*a*a*...Z' backtracked exponentially; patterns come
+    from whoever opens a transaction."""
+    import time
+    start = time.monotonic()
+    assert not sm.matches("a*" * 30 + "Z", "a" * 500)
+    assert not svc.name_matches("a*" * 30 + "Z", "a" * 500)
+    assert time.monotonic() - start < 0.5
+    assert sm.matches("module.*.aws_*", "module.net.aws_vpc.main")
+    assert not sm.matches("module.ne", "module.net")

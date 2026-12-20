@@ -33,3 +33,31 @@ def test_webhook_secrets_are_encrypted_columns():
     from plugins.renovate.plugin import RenovateConnection
     for model in (GitLabConnection, GitHubConnection, RenovateConnection):
         assert isinstance(model.__table__.c.webhook_secret.type, EncryptedString), model
+
+
+def _db():
+    engine = create_engine("sqlite://")
+    WebhookEvent.__table__.create(engine)
+    return sessionmaker(bind=engine)()
+
+
+def test_a_concurrent_duplicate_is_a_duplicate_not_an_error(monkeypatch):
+    """Two deliveries can both pass the duplicate check; the unique constraint
+    decides, and the session stays usable for auditing the rejection."""
+    db = _db()
+    rp = WebhookReplayProtection(db)
+    assert rp.validate_webhook("gitlab", "Push Hook", {"after": "abc"}, event_id="e1")[0]
+    monkeypatch.setattr(rp, "is_duplicate", lambda *a: False)  # as if both checked at once
+    ok, reason = rp.validate_webhook("gitlab", "Push Hook", {"after": "abc"}, event_id="e2")
+    assert not ok and "Duplicate" in reason
+    assert db.query(WebhookEvent).count() == 1  # usable after the failed insert
+
+
+def test_the_same_payload_after_the_replay_window_is_accepted():
+    from datetime import datetime, timedelta
+    db = _db()
+    rp = WebhookReplayProtection(db)
+    assert rp.validate_webhook("flux", "alert", {"msg": "reconciled"}, event_id="e1")[0]
+    db.get(WebhookEvent, "e1").received_at = datetime.utcnow() - timedelta(hours=rp.max_age_hours + 1)
+    db.commit()
+    assert rp.validate_webhook("flux", "alert", {"msg": "reconciled"}, event_id="e2")[0]

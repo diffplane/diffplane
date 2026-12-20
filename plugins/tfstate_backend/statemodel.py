@@ -88,17 +88,40 @@ def normalize_scope(patterns: Optional[Iterable[str]]) -> List[str]:
     return out
 
 
-def _pattern_regex(pattern: str) -> re.Pattern:
-    body = ".*".join(re.escape(part) for part in pattern.split("*"))
+def _boundary(address: str, end: int) -> bool:
     # The whole address, or a prefix of it ending where Terraform's address grammar
     # starts a nested step.
-    return re.compile(rf"^{body}(?:$|(?=[.\[]))")
+    return end == len(address) or address[end] in ".["
 
 
 def matches(pattern: str, address: str) -> bool:
+    """Whether `pattern` ('*' matches any run of characters) matches `address`, or a
+    prefix of it that ends at a '.' or '['.
+
+    A scan, not a regex: '.*' joined into a regex backtracks exponentially in the
+    number of stars, and patterns come from whoever opens a transaction."""
     if pattern == "*":
         return True
-    return _pattern_regex(pattern).match(address) is not None
+    parts = pattern.split("*")
+    first, last, middle = parts[0], parts[-1], parts[1:-1]
+    if len(parts) == 1:
+        return address.startswith(pattern) and _boundary(address, len(pattern))
+    if not address.startswith(first):
+        return False
+    pos = len(first)
+    for part in middle:  # leftmost occurrences leave the most room for what follows
+        found = address.find(part, pos)
+        if found < 0:
+            return False
+        pos = found + len(part)
+    if not last:
+        return True  # the trailing '*' runs to the end of the address
+    start = address.find(last, pos)
+    while start >= 0:
+        if _boundary(address, start + len(last)):
+            return True
+        start = address.find(last, start + 1)
+    return False
 
 
 def in_scope(scope: Iterable[str], address: str) -> bool:

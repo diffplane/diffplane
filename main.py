@@ -40,9 +40,11 @@ from services.reconciliation import report_queue_state
 from services import worker as deployment_worker
 from services.notifications import init_notification_manager
 from services import audit_integrity
+import webhook_replay_protection
 
 _checkpoint_stop = asyncio.Event()
 _checkpoint_task = None
+_webhook_cleanup_task = None
 
 load_dotenv()
 
@@ -206,6 +208,9 @@ async def _startup() -> None:
     # Signed audit checkpoints, exported outside the database (services.audit_integrity).
     global _checkpoint_task
     _checkpoint_task = asyncio.create_task(audit_integrity.run_periodic_checkpoints(_checkpoint_stop))
+    # Old webhook events (replay protection looks back only over its window).
+    global _webhook_cleanup_task
+    _webhook_cleanup_task = asyncio.create_task(webhook_replay_protection.run_periodic_cleanup(_checkpoint_stop))
 
     logger.info("🔌 Discovering plugins...")
     plugins.discover_plugins()

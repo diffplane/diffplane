@@ -12,6 +12,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from sqlalchemy import Column, String, DateTime, Text, Index, UniqueConstraint
+from sqlalchemy.exc import IntegrityError
 
 from core.db import Base
 
@@ -139,7 +140,8 @@ class WebhookReplayProtection:
         # globally unique, so this stays scoped by source but not by time.
         if event_id:
             existing_id = self.db_session.query(WebhookEvent).filter(
-                WebhookEvent.id == event_id
+                WebhookEvent.source == source,
+                WebhookEvent.id == event_id,
             ).first()
 
             if existing_id:
@@ -233,6 +235,14 @@ class WebhookReplayProtection:
             headers=headers_json
         )
         
+        # The same payload outside the replay window is a new event (is_duplicate),
+        # but (source, signature) is unique: the old row makes way for it.
+        cutoff = datetime.utcnow() - timedelta(hours=self.max_age_hours)
+        self.db_session.query(WebhookEvent).filter(
+            WebhookEvent.source == source,
+            WebhookEvent.signature == signature,
+            WebhookEvent.received_at < cutoff,
+        ).delete(synchronize_session=False)
         self.db_session.add(event)
         self.db_session.commit()
         
@@ -305,9 +315,17 @@ class WebhookReplayProtection:
                 headers=headers
             )
             return True, "Valid event"
+        except IntegrityError:
+            # A concurrent delivery of the same event was recorded first: the check
+            # above and the insert are not atomic, the unique constraint is.
+            self.db_session.rollback()
+            return False, "Duplicate event (already processed)"
         except Exception as e:
-            logger.error(f"Error recording webhook event: {e}")
-            return False, f"Error recording event: {str(e)}"
+            # Roll back, so the caller can still use the session (to audit the
+            # rejection); the database's message stays in the log, not the response.
+            self.db_session.rollback()
+            logger.error("Error recording webhook event: %s", e)
+            return False, "Could not record the event"
 
 
 # Example usage in webhook handlers
@@ -361,3 +379,37 @@ def example_gitlab_webhook_handler(request, db_session):
     
     # Process webhook...
     return {"status": "processed"}, 200
+
+
+async def run_periodic_cleanup(stop_event) -> None:
+    """Delete webhook events older than WEBHOOK_EVENT_RETENTION_DAYS (default 30;
+    0 keeps them), once a day. Replay checks look back only over the replay window,
+    so older rows only grow the table."""
+    import asyncio
+    import os
+    from core.db import SessionLocal
+
+    try:
+        days = int(os.getenv("WEBHOOK_EVENT_RETENTION_DAYS", "30"))
+    except ValueError:
+        days = 30
+    if days <= 0:
+        return
+
+    def cleanup() -> None:
+        db = SessionLocal()
+        try:
+            WebhookReplayProtection(db).cleanup_old_events(days=days)
+        finally:
+            db.close()
+
+    while not stop_event.is_set():
+        try:
+            await asyncio.to_thread(cleanup)
+        except Exception as e:  # noqa: BLE001 - keep the loop alive
+            logger.error("Webhook event cleanup failed: %s", e)
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=24 * 3600)
+            return
+        except asyncio.TimeoutError:
+            pass

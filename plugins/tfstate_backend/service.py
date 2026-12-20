@@ -69,9 +69,21 @@ class Principal:
 
 
 def name_matches(pattern: str, name: str) -> bool:
-    """A workspace name pattern: '*' matches any run of characters, nothing else is special."""
-    import re
-    return re.fullmatch(".*".join(re.escape(part) for part in pattern.split("*")), name) is not None
+    """A workspace name pattern: '*' matches any run of characters, nothing else is
+    special. A scan, not a regex (statemodel.matches says why)."""
+    parts = pattern.split("*")
+    if len(parts) == 1:
+        return pattern == name
+    first, last = parts[0], parts[-1]
+    if len(name) < len(first) + len(last) or not name.startswith(first) or not name.endswith(last):
+        return False
+    pos, end = len(first), len(name) - len(last)
+    for part in parts[1:-1]:
+        found = name.find(part, pos, end)
+        if found < 0:
+            return False
+        pos = found + len(part)
+    return True
 
 
 def now() -> datetime:
