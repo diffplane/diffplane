@@ -166,14 +166,23 @@ code at its commit, before anyone has approved it, and `tofu plan` runs what tha
 asks (providers, external data sources). That code must not run where the deploy
 credentials are, nor learn the token that makes the deploy executors run anything:
 
-```mermaid
-flowchart LR
-    EST["Estimate cost<br/>(editor)"] --> SRC{"what is planned?"}
-    SRC -- "the executor's bundled<br/>configuration" --> DEP["deploy executor<br/>(TERRAFORM_EXECUTOR_TOKEN)"]
-    SRC -- "the change's code at its commit:<br/>not approved yet" --> SET{"estimate executor set?<br/>C3X_EXECUTOR_ID or<br/>C3X_EXECUTOR_ADDRESS"}
-    SET -- yes --> EX["estimate executor<br/>no deploy credentials,<br/>own token (C3X_EXECUTOR_TOKEN)"]
-    SET -- "no, and C3X_ALLOW_DEPLOY_EXECUTOR=true" --> DEP
-    SET -- no --> NO["estimate fails with the reason;<br/>cost unavailable"]
+```text
+Estimate cost (editor)
+│
+├── the executor's bundled configuration
+│       └──► deploy executor (TERRAFORM_EXECUTOR_TOKEN)
+│
+└── the change's code at its commit (not approved yet)
+        │
+        ├── C3X_EXECUTOR_ID or C3X_EXECUTOR_ADDRESS is set
+        │       └──► estimate executor: no deploy credentials,
+        │            its own token (C3X_EXECUTOR_TOKEN)
+        │
+        ├── neither is set, and C3X_ALLOW_DEPLOY_EXECUTOR=true
+        │       └──► deploy executor (TERRAFORM_EXECUTOR_TOKEN)
+        │
+        └── neither is set
+                └──► the estimate fails with the reason; cost unavailable
 ```
 
 1. Run a second executor (the same image) with no cloud deploy credentials, at most
