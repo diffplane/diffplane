@@ -186,6 +186,7 @@ not cover:
 | IaC automation platform | Spacelift, env0, Scalr, HCP Terraform, Harness IaCM, Pulumi Cloud, ControlMonkey | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
 | Deployment evidence | Kosli | Signed deployment ledger, verifiable without the vendor ([ledger](docs/HELP_DEPLOYMENT_LEDGER.md)) |
 | Drift and unmanaged-resource detection | Firefly, ControlMonkey, driftctl | Hourly drift check, including resources outside state ([drift](docs/DRIFT_CHECK.md)) |
+| IaC misconfiguration scanning | Snyk IaC (successor of the archived open-source Regula), Prisma Cloud (Checkov) | Trivy scan of every commit for IaC misconfigurations, CVEs and secrets; imports Checkov, KICS and Snyk results; findings decide how many approvers a change needs ([scan](docs/SECURITY_SCAN.md#report-formats)) |
 | Terraform state service | HCP Terraform state, Stategraph | State backend with per-resource transactions and a ledger ([state](docs/TFSTATE_BACKEND.md)) |
 | Ansible approvals | Approval steps in Red Hat Ansible Automation Platform | Approved, signed Ansible runs through Receptor ([Receptor](docs/RECEPTOR_INTEGRATION.md)) |
 | Cost estimation | Infracost Cloud | Cost per plan, an extra approver above a threshold ([cost](docs/TOFU_COST_ESTIMATION.md)) |
