@@ -183,8 +183,9 @@ not cover:
 
 | Paid category | Examples | What Diffplane covers |
 |---|---|---|
-| IaC automation platform | Spacelift, env0, Scalr, HCP Terraform | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
+| IaC automation platform | Spacelift, env0, Scalr, HCP Terraform, Harness IaCM, Pulumi Cloud, ControlMonkey | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
 | Deployment evidence | Kosli | Signed deployment ledger, verifiable without the vendor ([ledger](docs/HELP_DEPLOYMENT_LEDGER.md)) |
+| Drift and unmanaged-resource detection | Firefly, ControlMonkey, driftctl | Hourly drift check, including resources outside state ([drift](docs/DRIFT_CHECK.md)) |
 | Terraform state service | HCP Terraform state, Stategraph | State backend with per-resource transactions and a ledger ([state](docs/TFSTATE_BACKEND.md)) |
 | Ansible approvals | Approval steps in Red Hat Ansible Automation Platform | Approved, signed Ansible runs through Receptor ([Receptor](docs/RECEPTOR_INTEGRATION.md)) |
 | Cost estimation | Infracost Cloud | Cost per plan, an extra approver above a threshold ([cost](docs/TOFU_COST_ESTIMATION.md)) |
@@ -192,7 +193,8 @@ not cover:
 
 What it does not replace: ServiceNow or Jira as your ticketing system (no
 integration yet), Drata or Vanta for a whole SOC 2 programme (Diffplane covers change
-management), or Ansible Automation Platform's inventories and job templates. Product
+management), Ansible Automation Platform's inventories and job templates, or the multi-cloud asset
+inventory and code generation for unmanaged resources of Firefly or ControlMonkey. Product
 names are their owners' trademarks; the comparison reflects their public
 documentation as of December 2026.
 
