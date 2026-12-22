@@ -2,7 +2,9 @@
 
 ## Overview
 
-Diffplane uses a modular plugin architecture that allows you to integrate new infrastructure tools (like Pulumi, Puppet, Chef, SaltStack, etc.) without modifying the core application. This guide will walk you through creating your own plugin.
+Integrations with infrastructure tools are plugins under `plugins/`. This guide shows
+how to write one. [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) describes how
+plugins are discovered and loaded.
 
 ## Plugin Architecture
 
@@ -15,10 +17,10 @@ Diffplane uses a modular plugin architecture that allows you to integrate new in
 ### How It Works
 
 1. At startup, Diffplane scans the `plugins/` directory
-2. For each subdirectory, it tries to import `plugins.{name}.plugin`
+2. For each subdirectory not turned off by `PLUGINS_ENABLED` / `PLUGINS_DISABLED`, it imports `plugins.{name}.plugin`
 3. It looks for a `plugin_class` export in that module
-4. The plugin class is registered and initialized
-5. Plugin routes are automatically mounted at `/api/plugins/{plugin_name}/`
+4. The plugin class is registered and initialized (`setup()` is called)
+5. If `self.router` is set, its routes are mounted at `/api/plugins/{plugin_name}/`
 
 ## Import from `core`, never from `main`
 
@@ -31,13 +33,9 @@ from core.models import Change                   # core domain models
 from core.policy import get_opa_client           # shared OPA client
 ```
 
-Plugins used to import these from `main`, which created a cycle: `main` imports
-`plugins`, and every plugin imported `main`. It only resolved because discovery was
-deferred until startup. The cost was real — no plugin could be imported without
-building a database engine and mounting the entire route table, so plugins could not
-be unit-tested, packaged or distributed independently.
-
-`core` imports nothing from the application, so this works:
+Importing `main` builds the database engine and the FastAPI app and mounts every
+route. `core` imports nothing from the application, so a plugin can be imported on its
+own:
 
 ```bash
 python -c "import plugins.gitlab_cicd.plugin as p; print(p.plugin_class.name)"
@@ -95,7 +93,7 @@ import logging
 from typing import Dict, List, Optional, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import Column, String, Integer, DateTime, Text
+from sqlalchemy import Column, String, Integer, DateTime, func
 from sqlalchemy.dialects.postgresql import JSONB
 
 from plugins.base import BasePlugin
@@ -111,8 +109,8 @@ class MyResource(Base):
     resource_id = Column(String, unique=True, nullable=False)
     name = Column(String, nullable=False)
     status = Column(String, nullable=False)
-    metadata = Column(JSONB, nullable=True)
-    created_at = Column(DateTime, server_default='now()')
+    details = Column(JSONB, nullable=True)   # not "metadata": reserved by SQLAlchemy
+    created_at = Column(DateTime, server_default=func.now())
 
 # Pydantic Models (for API validation)
 class MyResourceModel(BaseModel):
@@ -120,7 +118,7 @@ class MyResourceModel(BaseModel):
     resource_id: str
     name: str
     status: str
-    metadata: Optional[Dict[str, Any]] = None
+    details: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
@@ -128,7 +126,7 @@ class MyResourceModel(BaseModel):
 class MyResourceRequest(BaseModel):
     resource_id: str
     name: str
-    metadata: Optional[Dict[str, Any]] = None
+    details: Optional[Dict[str, Any]] = None
 
 # Plugin Implementation
 class MyPlugin(BasePlugin):
@@ -148,7 +146,7 @@ class MyPlugin(BasePlugin):
         """Setup plugin - called once at startup"""
         # Initialize your client/connection
         server_url = os.getenv("MY_PLUGIN_SERVER", "http://localhost:8000")
-        self.client = MyClient(server_url)
+        self.client = MyClient(server_url)   # your own client class
         
         logger.info(f"My Plugin initialized (server: {server_url})")
         
@@ -178,7 +176,7 @@ class MyPlugin(BasePlugin):
                 resource_id=request.resource_id,
                 name=request.name,
                 status="active",
-                metadata=request.metadata
+                details=request.details
             )
             db.add(resource)
             db.commit()
@@ -264,33 +262,14 @@ from .plugin import MyPlugin, plugin_class
 __all__ = ['MyPlugin', 'plugin_class']
 ```
 
-### Step 4: Create Database Migration (if needed)
+### Step 4: Create the Database Migration (if needed)
 
-If your plugin uses custom database tables, create a migration file:
+Generate an Alembic revision from your models (see
+[Database migrations](#database-migrations) above):
 
-`plugins/my_plugin/migration.sql`:
-
-```sql
--- My Plugin Tables
-CREATE TABLE IF NOT EXISTS my_resources (
-    id SERIAL PRIMARY KEY,
-    resource_id VARCHAR NOT NULL UNIQUE,
-    name VARCHAR NOT NULL,
-    status VARCHAR NOT NULL,
-    metadata JSONB,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX idx_my_resources_status ON my_resources(status);
-```
-
-Then add it to `migrate.py`:
-
-```python
-migrations = [
-    # ... existing migrations ...
-    "plugins/my_plugin/migration.sql",
-]
+```bash
+alembic revision --autogenerate -m "add my_plugin tables"   # review it
+alembic upgrade head                                         # or: python migrate.py
 ```
 
 ### Step 5: Add Environment Variables (if needed)
@@ -315,8 +294,9 @@ docker compose up -d --build app
 # Check logs to verify plugin loaded
 docker compose logs app | grep -i "my_plugin"
 
-# Test the plugin API
-curl http://localhost:8080/api/plugins/my_plugin/resources
+# Test the plugin API (log in first; the session cookie is stored in cookies.txt)
+curl -c cookies.txt -d username=admin -d password=... http://localhost:8080/login
+curl -b cookies.txt http://localhost:8080/api/plugins/my_plugin/resources
 ```
 
 ## Plugin API Reference
@@ -334,18 +314,19 @@ All plugins must inherit from `BasePlugin` and implement the following:
 
 #### Required Methods
 
-- `setup()`: Called once at startup to initialize the plugin
-- `health_check()`: Returns plugin health status
+- `setup()`: Called once at startup to initialize the plugin (abstract)
 
 #### Optional Methods
 
-- `shutdown()`: Called when the plugin is being stopped
-- `register_routes()`: Override to customize route registration (default auto-mounts)
+- `health_check()`: Returns plugin health status (default: `{"status": "healthy", "name": ...}`); run in a thread with a 6-second limit
+- `get_config()`: Plugin configuration (default: `{}`)
+- `shutdown()`: Cleanup hook (default: does nothing)
+- `register_routes()`: Override to customize route registration (default mounts `self.router` under `/api/plugins/{name}`)
 
 #### Available Properties
 
-- `self.router` (APIRouter): FastAPI router for defining endpoints
-- Plugin routes are automatically mounted at `/api/plugins/{plugin_name}/`
+- `self.router` (APIRouter): FastAPI router for defining endpoints; set it in `__init__` or `setup()`
+- `self.app`, `self.db_session`: the FastAPI app and the session factory, set by `initialize()`
 
 ### Authentication and Authorization
 
@@ -410,28 +391,25 @@ Location: `plugins/terraform_executor/plugin.py`
 **Features:**
 - Database models for executors and executions
 - API endpoints for executor management
-- OpenTofu execution via Docker container
-- Health checks
+- Runs OpenTofu by calling an executor service over HTTP (`httpx`)
+- Health check that contacts the executor
 
 **Key Takeaways:**
-- Shows how to interact with external services
-- Demonstrates background task execution
-- Uses environment variables for configuration
+- Shows how to call an external service
+- Uses environment variables for configuration (`TERRAFORM_EXECUTOR_ADDRESS`, `TERRAFORM_EXECUTOR_TOKEN`)
 
 ### 2. Ansible Receptor Plugin
 
 Location: `plugins/ansible_receptor/plugin.py`
 
 **Features:**
-- Manages Ansible Receptor nodes
+- Manages Receptor nodes, each with a `datacenter`
 - Submits and monitors playbook executions
-- Supports multi-datacenter setups
-- Client wrapper for receptor CLI
+- Client wrapper for the `receptorctl` CLI
 
 **Key Takeaways:**
 - Shows subprocess execution for CLI tools
-- Demonstrates async job monitoring
-- Uses JSONB for flexible metadata
+- Uses a JSONB column (`node_metadata`) for free-form data
 
 ### 3. ArgoCD Plugin
 
@@ -439,14 +417,13 @@ Location: `plugins/argocd/plugin.py`
 
 **Features:**
 - ArgoCD API client implementation
-- Application lifecycle management
-- Repository management
-- Sync and rollback operations
+- Application listing and management
+- Repository registration
+- Sync endpoint that allows only dry runs; a real sync goes through the change deployment flow (`POST /api/changes/{id}/deploy`) unless `ARGOCD_ALLOW_DIRECT_SYNC=true`, and then only for admins
 
 **Key Takeaways:**
 - Shows HTTP client implementation
-- Demonstrates token-based authentication
-- Error handling and retry logic
+- Bearer-token authentication to the external API
 
 ## Best Practices
 
@@ -491,9 +468,8 @@ timeout = int(os.getenv("MY_PLUGIN_TIMEOUT", "30"))
 
 ### 4. Database Migrations
 
-- Create a migration file for each schema change
-- Use `IF NOT EXISTS` for CREATE statements
-- Always test migrations on a copy of production data
+- Generate an Alembic revision for each schema change and review it
+- Test migrations on a copy of production data
 
 ### 5. API Design
 
@@ -510,12 +486,11 @@ Test your plugin thoroughly:
 # Test plugin discovery
 docker compose logs app | grep "Loaded plugin: my_plugin"
 
-# Test health check
-curl http://localhost:8080/api/plugins/my_plugin/health
+# Test health check (cookies.txt from POST /login, see Step 6)
+curl -b cookies.txt http://localhost:8080/api/plugins/my_plugin/health
 
 # Test endpoints
-curl -H "Cookie: diffplane_auth=admin:admin:hash" \
-  http://localhost:8080/api/plugins/my_plugin/resources
+curl -b cookies.txt http://localhost:8080/api/plugins/my_plugin/resources
 ```
 
 ## Adding UI Components
@@ -591,14 +566,14 @@ document.addEventListener('diffplane:theme', e => redraw(e.detail.theme));
 ### Import Errors
 
 1. Check that all dependencies are in `requirements.txt`
-2. Verify imports use correct paths: `from core import ...` (never `from main import ...` — see below)
+2. Verify imports use correct paths: `from core import ...` (never `from main import ...` — see above)
 3. Check for circular import issues
 
 ### Database Errors
 
-1. Verify migration file is listed in `migrate.py`
+1. Verify an Alembic revision creates the tables (`python migrate.py --status`)
 2. Check table names don't conflict
-3. Ensure models inherit from `main.Base`
+3. Ensure models inherit from `core.Base`
 
 ### API Endpoint Not Working
 
@@ -612,20 +587,15 @@ document.addEventListener('diffplane:theme', e => redraw(e.detail.theme));
 - **Documentation**: `docs/PLUGIN_ARCHITECTURE.md` - Technical overview
 - **Examples**: Browse `plugins/` directory for real implementations
 - **Logs**: `docker compose logs app` - Check for errors and warnings
-- **API Docs**: http://localhost:8080/docs - Auto-generated OpenAPI docs
+- **API Docs**: http://localhost:8080/docs, or one plugin's at `/api/plugins/<name>/docs` ([PLUGIN_APIS.md](PLUGIN_APIS.md))
 
 ## Contributing
 
 When contributing a new plugin:
 
 1. Follow the structure outlined in this guide
-2. Include comprehensive docstrings
-3. Add database migrations if needed
+2. Include docstrings
+3. Add an Alembic revision if the plugin has tables
 4. Update this guide with any new patterns
 5. Test thoroughly before submitting
 
----
-
-**Happy Plugin Development!** 🔌
-
-If you create a plugin for a popular infrastructure tool (Pulumi, Puppet, Chef, SaltStack, CloudFormation, etc.), consider contributing it back to the project!

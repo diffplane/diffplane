@@ -1,7 +1,7 @@
 # Security policy
 
-Diffplane gates and records changes to infrastructure, so security reports get
-priority.
+Diffplane gates and records changes to infrastructure. This page says how to report
+a vulnerability.
 
 ## Reporting a vulnerability
 
@@ -52,15 +52,15 @@ Out of scope:
 * Deployments that disable a safety default (`OPA_FAIL_OPEN=true`,
   `WEBHOOK_REQUIRE_SIGNATURE=false`, `COOKIE_SECURE=false` over HTTPS,
   `POLICY_IMPORT_ENABLED=true`, `ARGOCD_ALLOW_DIRECT_SYNC=true`,
-  `REQUIRE_GOVERNANCE_SIGNATURES=false`, `C3X_ALLOW_DEPLOY_EXECUTOR=true`, an app
-  connecting as the schema owner).
+  `C3X_ALLOW_DEPLOY_EXECUTOR=true`, an app connecting as the schema owner).
+  (`REQUIRE_GOVERNANCE_SIGNATURES=false` is refused at startup in production.)
+* Vulnerabilities in third-party services Diffplane integrates with; report those
+  upstream.
 
 **In scope, explicitly:** any way for a user of the UI or API, or someone holding
 only the application's database login, to get a change deployed without two
 genuine approvals of exactly what runs, or to alter or remove a governance record
 without verification noticing.
-* Vulnerabilities in third-party services Diffplane integrates with; report those
-  upstream.
 
 Known limitations are listed in the
 [Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md#6-known-gaps).

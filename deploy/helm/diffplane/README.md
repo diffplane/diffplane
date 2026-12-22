@@ -57,9 +57,10 @@ helm install diffplane deploy/helm/diffplane \
   --set config.AUDIT_ANCHOR_URL=https://collector.example/diffplane-checkpoints
 ```
 
-The application refuses to start without `SESSION_SECRET`, `DATABASE_URL`,
-`LEDGER_HMAC_KEY` and a governance signing key, and with any published development
-value or demo password (`core/startup_checks.py`).
+The chart sets `DIFFPLANE_ENV=PRODUCTION`. In production the application refuses to
+start without `LEDGER_HMAC_KEY` and a governance signing key, and with any published
+development value or demo password (`core/startup_checks.py`). `SESSION_SECRET` is
+required unless `AUTH_MODE=keycloak`.
 
 **Why two roles.** Approval decisions, the audit log and its checkpoints,
 attestations and signed release notes are append-only: a trigger refuses `UPDATE`,
@@ -79,9 +80,6 @@ not hold. See [TAMPER_EVIDENT_LEDGER.md](../../../docs/TAMPER_EVIDENT_LEDGER.md)
 left by a worker that died is reclaimed and **resumed** — a reclaiming worker attaches
 to the Receptor job already running rather than submitting the playbook twice.
 
-Verified with 8 concurrent workers over 5 deployments: 5 distinct claims, no
-double-claims.
-
 Every replica runs a worker in-process. To separate the tiers, set
 `worker.enabled: true` and `config.RUN_EMBEDDED_WORKER: "false"`. The chart then adds a
 `<release>-worker` Deployment running `python -m services.worker` against the same
@@ -93,7 +91,7 @@ nothing would then run deployments.
 deployment rather than having it reclaimed elsewhere. A PodDisruptionBudget keeps one
 replica serving during node drains.
 
-> This required Postgres. `SKIP LOCKED` has no equivalent on other databases, and the
+> This requires Postgres. `SKIP LOCKED` has no equivalent on other databases, and the
 > worker declines to start with a warning rather than error-looping if it finds one.
 
 ---
@@ -106,7 +104,7 @@ replica serving during node drains.
 | **Migrations** | A `pre-install,pre-upgrade` hook Job, so schema changes apply exactly once instead of every pod racing at start. A failed migration aborts the release. Hooks run before the release's own resources exist, so the Job reads hook-scoped copies of the ConfigMap and chart-created Secret and uses the default ServiceAccount; an `existingSecret` is used directly |
 | **Probes** | `/api/health` for liveness and startup, `/api/health/ready` for readiness |
 | **Security** | Non-root (uid 1000), read-only root filesystem, all capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp, service-account token not mounted |
-| **Config** | Every environment variable the application reads: settings in the ConfigMap, credentials in the Secret |
+| **Config** | Settings from `config` in the ConfigMap, credentials in the Secret |
 | **Rollout** | Pods restart when the ConfigMap, or a chart-created Secret, changes, via checksum annotations. Rotating an `existingSecret` needs a `kubectl rollout restart` |
 | **Workers** | Optional standalone worker Deployment (`worker.enabled`) with its own selector, so its pods never receive Service traffic |
 
@@ -245,14 +243,14 @@ The chart fails to render, rather than deploying something that misbehaves:
 | No `existingSecret` and no `secrets` | the application cannot start without `SESSION_SECRET` and `DATABASE_URL` |
 | `config.REQUIRE_GOVERNANCE_SIGNATURES: "false"` in production | production never accepts anything unsigned |
 | `receptor.enabled` without `receptor.secrets.client`/`controller`, without any execution node, with an unknown `secrets.provider`, or `aws` without a region | the controller would run without its certificates or reach nothing |
-| `governedRunner.environments` with a repeated `name`, an `accountId` that is not 12 digits in quotes, a bad `region`, or a `roleArn` in another account; or `config.GOVERNED_RUNNER_ENVIRONMENTS` set directly | Diffplane would refuse the list at startup, and a role in another account than declared is a mistake to stop at install time |
+| `governedRunner.environments` with a `name` that is not 1-32 lowercase letters, digits or `-`, a repeated `name`, an `accountId` that is not 12 digits in quotes, a bad `region`, or a `roleArn` in another account; or `config.GOVERNED_RUNNER_ENVIRONMENTS` set directly | Diffplane would refuse the list at startup, and a role in another account than declared is a mistake to stop at install time |
 | `config.POLICY_IMPORT_ENABLED: "true"` | one admin could rewrite approval and deployment-window policies through the API, effective at once; manage `policies/` in version control |
 
 ---
 
 ## Not included
 
-Postgres, OPA, Vault, Receptor and the OpenTofu executor. Point the relevant
+Postgres, OPA, Vault, Receptor execution nodes and the OpenTofu executor. Point the relevant
 `config` values at existing instances. There are no chart dependencies, so nothing is
 installed implicitly. Vault and the cloud secret stores are not configured through the
 environment: register them as backends through the `secrets_manager` plugin's API.
@@ -261,8 +259,8 @@ Also absent: HorizontalPodAutoscaler — the queue makes it safe, but a useful m
 for it is deployment queue depth rather than CPU, so it is left to you. NetworkPolicy
 is worth adding for your environment; the useful rules depend on where Postgres, OPA
 and Vault sit. At minimum, only Diffplane should reach OPA, Receptor and the OpenTofu
-executor: each can change what gets deployed. OPA and the executor also require a
-token (`OPA_TOKEN`, `TERRAFORM_EXECUTOR_TOKEN`).
+executor: each can change what gets deployed. Diffplane sends a bearer token to OPA
+(`OPA_TOKEN`) and to the executor (`TERRAFORM_EXECUTOR_TOKEN`) when they are set.
 
 ---
 

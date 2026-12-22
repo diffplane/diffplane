@@ -28,9 +28,9 @@ Open a change. Its **Monthly cost** section reads, for example:
 * **cost unavailable**: there is no estimate yet, or it failed. That is never "$0":
   click **Estimate cost** (editors), or ask why in the message shown.
 
-A rise above the threshold needs **three approvers instead of two** and adds risk. Far
-above it (the rule's multiplier, 5× by default) adds more. It's advice, not a block:
-with the approvals, the change deploys.
+A rise above the threshold needs **three approvers instead of two** and adds risk (+10).
+Far above it (the rule's multiplier, 5× by default) adds +20 instead. It does not
+block the change: with the approvals, the change deploys.
 
 ### Changing a cost rule
 
@@ -124,8 +124,9 @@ a tfstate) or, with no workspace, to every change (the global rule):
    approver).
 2. **The change's workspace** is the one in its repository's Terraform deploy settings
    (set by admins) and the one its newest estimate was planned in. If they differ, the
-   **strictest** of their rules applies (lowest threshold and multiplier), so planning in
-   a lenient workspace cannot loosen the rule of the one that is deployed.
+   **strictest** of their rules applies (lowest threshold, lowest multiplier, and an
+   extra approver for an unknown cost if either rule asks for one), so planning in a
+   lenient workspace cannot loosen the rule of the one that is deployed.
 3. **Four-eyes:** an admin proposes (`POST /api/plugins/c3x/policies/proposals`), a
    *different* admin approves or rejects
    (`POST /api/plugins/c3x/policies/proposals/{proposal_id}/approve` or `/reject`). The
@@ -136,7 +137,8 @@ a tfstate) or, with no workspace, to every change (the global rule):
    two admin accounts.
 4. **Fail closed:** if a scope's decision is unsigned where signatures are required,
    forged, or made by its proposer, that rule is *unknown*, not the previous one, and
-   every change it could cover needs an extra approver (`cost.policy.error`).
+   every change it could cover needs an extra approver (the policy input then carries
+   `cost.policy.error`).
 5. **In force at once, also for changes in review:** required approvers are counted
    again at deploy time, so a stricter rule asks an already approved change for the
    extra approval before it deploys. Every decision and `cost.estimate` audit entry
@@ -213,8 +215,10 @@ goes in the Secret.
 
 ## Health
 
-`GET /api/plugins/{plugin_name}/health` (here `c3x`) reports the plugin **unhealthy** when the executor has
-no `c3x` binary (the executor's `/healthz` reports its version) or cannot be reached.
+`GET /api/plugins/{plugin_name}/health` (here `c3x`) reports the plugin **unhealthy** when the
+default executor (`TERRAFORM_EXECUTOR_ADDRESS`) has no `c3x` binary (the executor's
+`/healthz` reports its version) or cannot be reached. The estimate executor is not
+checked.
 Changes still flow; policies see `cost.available = false`. If the pricing API cannot
 be reached, the estimate fails with the reason and the cost is unavailable.
 
@@ -232,9 +236,9 @@ treat such estimates differently.
 c3x sends resource types and pricing attributes (region, instance type, ...) to its
 pricing API. It does not send the plan file, state, variable values or cloud
 credentials, and in Diffplane it never fetches remote modules
-(`C3X_NO_REMOTE_MODULES=true`). With `C3X_CURRENCY` other than USD, c3x also fetches
-exchange rates (Frankfurter). With a self-hosted pricing API and USD, nothing leaves
-your network.
+(the executor runs it with `C3X_NO_REMOTE_MODULES=true`). With
+`C3X_PRICING_ENDPOINT` set, those requests go to your own pricing API instead of
+pricing.c3x.dev.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Keycloak Authentication Examples
 
-This document provides practical examples for using Keycloak authentication with the Diffplane API.
+Examples of calling the Diffplane API with Keycloak access tokens.
 
 ## Prerequisites
 
@@ -9,16 +9,27 @@ This document provides practical examples for using Keycloak authentication with
    docker compose up -d
    ```
 
-2. Wait for Keycloak to be ready and run the setup script:
+2. Wait for Keycloak to be ready and run the setup script, which creates the
+   `diffplane` realm, the `diffplane-api` and `diffplane-web` clients, the realm roles
+   and the users below:
    ```bash
    ./scripts/setup-keycloak.sh
    ```
 
+An `Authorization: Bearer` token is verified whenever a request carries one, in every
+`AUTH_MODE` (`core/security.py`, `get_current_user_from_cookie`): signature (RS256,
+from the realm's JWKS), expiry, issuer (`KEYCLOAK_ISSUER`) and, unless
+`KEYCLOAK_VERIFY_AUD=false`, audience (`KEYCLOAK_CLIENT_ID`). `AUTH_MODE` decides the
+rest: `basic` (the compose default) and `hybrid` also accept the session cookie from
+`POST /login`; `keycloak` disables `/login`.
+
 ## Getting Access Tokens
 
 The setup script creates the same users as the local accounts in `docker-compose.yml`,
-with the same passwords and roles. They are for local use only: Diffplane refuses these
-passwords in production.
+with the same passwords and roles. They are for local use only. Diffplane's production
+startup check refuses these passwords for local accounts (`BASIC_AUTH_USERS`,
+`core/startup_checks.py`); it cannot see Keycloak passwords, so change them in
+Keycloak yourself.
 
 | Username | Password | Keycloak realm role |
 |---|---|---|
@@ -57,7 +68,11 @@ echo "Token: $TOKEN"
 ### Roles
 
 Diffplane reads the realm and client roles `admin`, `editor`, `auditor` and `viewer`
-(`scripts/setup-keycloak.sh` creates them). A user with several gets the most powerful.
+(`scripts/setup-keycloak.sh` creates them as realm roles); client roles are read from
+the `KEYCLOAK_CLIENT_ID` client. A user with several gets the most powerful
+(admin > editor > auditor); a valid token with none of them is a `viewer`
+(`core/security.py`, `role_from_names`). Missing a role gives `403 Insufficient
+permissions`; no or an invalid token gives `401`.
 `auditor` reads everything an admin reads, with secrets masked, and changes nothing. See
 [Roles and permissions](ROLES_AND_PERMISSIONS.md).
 
@@ -86,28 +101,19 @@ curl -X POST http://localhost:8080/api/plans \
   -d @examples/plan-ingest.json
 ```
 
-### Manage Repository Configs (admin role required)
+### Notification Settings (admin role required)
 
 ```bash
-# List repository configs
+# Read (admin, or auditor with credentials masked)
+curl -s http://localhost:8080/api/notifications/config \
   -H "Authorization: Bearer $TOKEN" \
   | jq .
 
-# Create a new repository config
+# Change (admin only); see NOTIFICATIONS.md
+curl -X POST http://localhost:8080/api/notifications/config \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{
-    "gitlab_project_id": 12345678,
-    "project_url": "https://gitlab.com/myorg/infrastructure",
-    "project_name": "infrastructure",
-    "enabled": true,
-    "target_branches": ["main", "production"],
-    "plan_job_patterns": ["tofu-plan", "terraform-plan"],
-    "poll_interval_seconds": 300,
-    "artifact_path": "plan.json",
-    "extract_from_logs": true,
-    "ignore_draft": true
-  }'
+  -d '{"slack_enabled": false, "teams_enabled": false, "email_enabled": false}'
 ```
 
 ## Token Inspection
@@ -131,7 +137,7 @@ Example payload:
   "azp": "diffplane-api",
   "preferred_username": "admin",
   "email": "admin@diffplane.local",
-  "name": "Alice Admin",
+  "name": "admin Demo",
   "realm_access": {
     "roles": ["admin"]
   }
@@ -154,42 +160,43 @@ person cannot approve under both identities. With `AUTH_MODE=keycloak` the local
 ### Test Viewer Permissions
 
 ```bash
-# Viewer can read changes ✓
+# Viewer can read changes
 curl -s http://localhost:8080/api/changes \
   -H "Authorization: Bearer $VIEWER_TOKEN"
 
-# Viewer cannot ingest plans ✗
+# Viewer cannot ingest plans
 curl -X POST http://localhost:8080/api/plans \
   -H "Authorization: Bearer $VIEWER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
-# Expected: 401 Unauthorized
+# Expected: 403 {"detail": "Insufficient permissions"}
 ```
 
 ### Test Editor Permissions
 
 ```bash
-# Editor can read changes ✓
+# Editor can read changes
 curl -s http://localhost:8080/api/changes \
   -H "Authorization: Bearer $EDITOR_TOKEN"
 
-# Editor can ingest plans ✓
+# Editor can ingest plans
 curl -X POST http://localhost:8080/api/plans \
   -H "Authorization: Bearer $EDITOR_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/plan-ingest.json
 
-# Editor cannot manage repo configs ✗
+# Editor cannot change notification settings
+curl -X POST http://localhost:8080/api/notifications/config \
   -H "Authorization: Bearer $EDITOR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{}'
-# Expected: 401 Unauthorized
+# Expected: 403 {"detail": "Insufficient permissions"}
 ```
 
 ### Test Admin Permissions
 
 ```bash
-# Admin can do everything ✓
+# Admin passes every role check
 curl -s http://localhost:8080/api/changes \
   -H "Authorization: Bearer $ADMIN_TOKEN"
 
@@ -198,23 +205,30 @@ curl -X POST http://localhost:8080/api/plans \
   -H "Content-Type: application/json" \
   -d @examples/plan-ingest.json
 
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{...}'
+curl -s http://localhost:8080/api/notifications/config \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
 ```
 
 ## Hybrid Mode Testing
 
-When AUTH_MODE=hybrid, both Basic Auth and Keycloak work:
+With `AUTH_MODE=hybrid` (or `basic`), both a Keycloak token and a local session
+cookie work. Diffplane does not accept HTTP Basic (`-u user:pass`) on API requests:
+local users sign in at `POST /login` and send the cookie.
+
+In `hybrid` mode a token whose user name is also a local `BASIC_AUTH_USERS` name is
+refused (401). The compose stack's demo users have the same names in Keycloak and
+in `BASIC_AUTH_USERS`, so their tokens work in `basic` and `keycloak` mode but not in
+`hybrid`.
 
 ```bash
-# Using Keycloak token
+# Using a Keycloak token
 curl -s http://localhost:8080/api/changes \
   -H "Authorization: Bearer $TOKEN"
 
-# Using Basic Auth
-curl -s http://localhost:8080/api/changes \
-  -u admin:adminpass
+# Using a local account
+curl -s -c cookies.txt -X POST http://localhost:8080/login \
+  -d 'username=admin&password=adminpass'
+curl -s http://localhost:8080/api/changes -b cookies.txt
 ```
 
 ## Troubleshooting
@@ -252,4 +266,4 @@ Ensure Keycloak is healthy:
 curl -s http://localhost:8180/health/ready
 ```
 
-Expected response: `{"status": "UP"}`
+The response has `"status": "UP"` when Keycloak is ready.

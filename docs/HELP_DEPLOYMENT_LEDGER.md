@@ -17,12 +17,16 @@ as PDF, one deployment or a whole period, and checked without Diffplane.
 | Log | The SHA-256 of the full log kept in Diffplane |
 | Ledger | The record's place in the chain, its hashes and its Ed25519 signature |
 
-Secrets never enter a record: variables and extra vars are listed by **name** only.
+Variable values are not stored in a record: variables and extra vars are listed by
+**name**, with a SHA-256 hash of the values.
 
-A record is sealed when the deployment ends, whichever way it ends: succeeded, failed,
-timed out, refused before it ran, or abandoned by the queue. If Diffplane stopped at
-that moment, the worker seals the missing record within a minute of starting again,
-and the record says *sealed late*.
+A record is sealed when the deployment ends with status `succeeded`, `failed` or
+`timeout` (a deployment refused before it ran, or abandoned by the queue, ends as
+`failed`). If no record was sealed at that moment (for example Diffplane stopped, or
+the signer was unavailable), the worker's sweep, which runs at most once a minute,
+seals the missing records of deployments that finished in the last 72 hours
+(`DEPLOYMENT_RECORD_SWEEP_HOURS`). A record sealed more than 10 minutes after its
+deployment ended says *sealed late*.
 
 ## See one deployment's record
 
@@ -56,10 +60,10 @@ curl -s -b cookies.txt "https://diffplane.example.com/api/deployment-records/exp
 curl -s -b cookies.txt "https://diffplane.example.com/api/deployment-records/verify?start=2026-10-01&end=2026-12-31" | python3 -m json.tool
 ```
 
-The other endpoints: `GET /api/deployments/{deployment_id}/record` (the record and its
-verification), `GET /api/deployments/{deployment_id}/record.json`,
+The other endpoints, open to every signed-in role: `GET /api/deployments/{deployment_id}/record`
+(the record and its verification), `GET /api/deployments/{deployment_id}/record.json`,
 `GET /api/deployments/{deployment_id}/record.pdf` and `GET /api/deployment-records`
-(the list).
+(the list). `verify` and `export.pdf` are for admins and auditors.
 
 ## What verification checks
 
@@ -82,7 +86,7 @@ only add them, and the `deployment_records_append_only` trigger stops the schema
 | *the signature does not verify with any trusted key* | The record was edited and re-signed with a key Diffplane does not trust, or its key was rotated out of `GOVERNANCE_TRUSTED_PUBLIC_KEYS` |
 | *chain is discontinuous* | A record before this one was inserted, deleted or reordered |
 | *the audit log says a record was sealed, but it is missing* | A record was deleted |
-| *finished, but has no record* | Records were deleted, or the sweep has not sealed it yet: check again after a minute |
+| *finished, but has no record* | Records were deleted, or the sweep has not sealed it yet (it runs at most once a minute, and only while a signer is available) |
 
 Treat any of these as a security incident: the database was changed by someone who
 could bypass its protections. [Checking the audit log is intact](HELP_AUDIT_INTEGRITY.md)
@@ -104,7 +108,9 @@ python3 verify_deployment_record.py record.json \
 ```
 
 The same values are printed in the PDF (**Body SHA-256**, **Previous record hash**,
-**Signature**, **Signing public key**). Exit status `0` means the record is exactly
-what Diffplane signed, in its place in the ledger.
+**Signature**, **Signing public key**; pass the first with `--body-sha256` to compare).
+Exit status `0` means the signature over the body and the previous record's hash
+verifies with one of the given public keys: the record is what Diffplane signed, after
+that previous record.
 
 Reference: [Tamper-evident ledger](TAMPER_EVIDENT_LEDGER.md#12-deployment-records).

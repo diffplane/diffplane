@@ -1,12 +1,11 @@
 # Diffplane
 
-**Modern infrastructure change management platform built with Python/FastAPI**
+Diffplane records infrastructure changes (Git, OpenTofu/Terraform, Ansible, GitOps),
+requires two approvals of what will run, evaluates OPA policies, runs the approved
+deployment and keeps a tamper-evident audit log. It is a Python/FastAPI application on
+PostgreSQL.
 
-Diffplane is an open-source control plane for reviewing delivery changes across Git, IaC, and GitOps. Built with Python, FastAPI, and PostgreSQL, it provides a comprehensive platform for infrastructure change governance with policy enforcement, audit logging, and real-time notifications.
-
-## 🚀 Quick Start
-
-From a clean checkout to a working control plane.
+## Quick Start
 
 ### Prerequisites
 
@@ -16,18 +15,18 @@ From a clean checkout to a working control plane.
 
 ### Step 1 — Configure
 
-`SESSION_SECRET` is **required**. It signs the session cookie, and the app refuses to
-start without it.
+Nothing to configure for a local run: `docker-compose.yml` sets a development
+`SESSION_SECRET` and `COOKIE_SECURE=false`, because the stack serves plain HTTP on
+localhost and a `Secure` cookie would never be sent back. Neither value is suitable
+outside your machine.
+
+Outside `docker-compose.yml`, `SESSION_SECRET` is required (unless `AUTH_MODE=keycloak`):
+it signs the session cookie, and the app refuses to start without it.
+[`.env.example`](../.env.example) lists the settings.
 
 ```bash
-cp .env.example .env
-python3 -c "import secrets; print('SESSION_SECRET=' + secrets.token_urlsafe(48))" >> .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
-
-For a purely local run you can skip this: `docker-compose.yml` already sets a
-development `SESSION_SECRET` and `COOKIE_SECURE=false`, because the stack serves
-plain HTTP on localhost and a `Secure` cookie would never be sent back. Neither value
-is suitable outside your machine.
 
 ### Step 2 — Start
 
@@ -35,7 +34,7 @@ is suitable outside your machine.
 docker compose up -d --build
 ```
 
-A cold build takes several minutes. On startup the app container:
+On startup the app container (`command` in `docker-compose.yml`):
 
 1. runs `migrate.py`, which brings the schema to the current Alembic revision;
 2. starts uvicorn, which also starts an embedded deployment worker.
@@ -53,7 +52,7 @@ curl -s -b cookies.txt -H 'Content-Type: application/json' \
 ```
 
 If migrations fail, the container exits rather than serving against a schema it could
-not establish. That is intentional — check the logs.
+not establish; check the logs.
 
 ### Step 3 — Verify
 
@@ -61,11 +60,13 @@ not establish. That is intentional — check the logs.
 docker compose ps
 ```
 
-Eight services report health: `app`, `db`, `keycloak`, `opa`, `vault`,
-`receptor-node-01`, `terraform-executor`, `argocd-server`.
+Eleven services have a health check and should report `healthy`: `db`, `keycloak`,
+`opa`, `facts-db`, `tfstate-db`, `receptor-node-01`, `terraform-executor`,
+`argocd-server`, `ministack`, `trivy-scanner` and `redis`. `app` has none in the
+compose file; it starts once the services it depends on are healthy.
 
 The real `argocd-repo-server` and `argocd-application-controller` sit behind the
-`argocd-real` profile and do not start by default: they were never fully configured
+`argocd-real` profile and do not start by default: they are not fully configured
 and the controller exits on startup. The plugin talks to the `argocd-server` mock.
 `redis` is present for those components only — Diffplane itself does not connect to it.
 
@@ -81,7 +82,7 @@ curl -s localhost:8080/api/health/ready | python3 -m json.tool
   "checks": {
     "database": { "status": "ok" },
     "opa":      { "status": "ok" },
-    "plugins":  { "status": "ok", "loaded": 11, "failed": [] }
+    "plugins":  { "status": "ok", "loaded": 17, "failed": [] }
   }
 }
 ```
@@ -128,13 +129,13 @@ development secrets, and accept unsigned approvals and deployment orders. A
 **DEVELOPMENT MODE!** banner across the UI says so, and links to a page listing what
 is switched off. With `DIFFPLANE_ENV=PRODUCTION` the app refuses to start until each is
 replaced and never accepts anything unsigned.
-They also run the app as an unprivileged database role (`diffplane_app`) while
-migrations run as the owner, so even locally the audit log and approvals are
+The compose file also runs the app as an unprivileged database role (`diffplane_app`)
+while migrations run as the owner, so even locally the audit log and approvals are
 append-only.
 
 Keycloak runs at **http://localhost:8180** (admin `admin` / `admin`) but is not wired
 into the login flow by default. To use it, run `scripts/setup-keycloak.sh` to create
-the realm, client and the `alice` / `bob` / `charlie` test users, then set
+the realm, clients, roles and the same six demo users as above, then set
 `AUTH_MODE=keycloak` or `hybrid`. Nothing runs that script automatically. See
 [keycloak-auth-examples.md](keycloak-auth-examples.md).
 
@@ -146,12 +147,18 @@ the realm, client and the `alice` / `bob` / `charlie` test users, then set
   deployment has succeeded) **Roll Back**.
 * **Tofu Plan Ingest** — paste an OpenTofu (or Terraform) or Ansible plan and link it to a
   change; Diffplane scores its risk.
-* **Tofu State Viz** — ingest a state file, compare two states, browse resources.
+* **Tofu State Viz** (`tfstate_parser` plugin page) — ingest a state file, compare two states, browse resources.
 * **Ansible Facts Viz** — every host's facts before and after each deployment, and what a
   change will alter.
 * **Audit Log** — every action, filterable by actor, action and resource.
 * **Settings & Compliance** — view Rego policies (import is off by default:
-  change `policies/` in git), generate SOX/PCI release notes.
+  change `policies/` in git) and compliance note templates.
+* **Signed Releases** — release notes in a compliance format (SOX, PCI DSS, ...),
+  signed with security keys.
+
+Other pages: Security, OpenTofu Executor, Receptor Nodes, Repositories,
+Notifications, API, and the pages plugins add (Runners, Cost Rules, Drift,
+State Backend).
 
 To deploy a change without a configured repository, declare the run when you create
 it — `"payload": {"deploy": {"playbook": "deploy-change.yml"}}` — so the approvers
@@ -193,92 +200,93 @@ logs) and that `RUN_EMBEDDED_WORKER` is not `false`. The queue needs Postgres �
 `SELECT ... FOR UPDATE SKIP LOCKED` is not available on other databases, and the
 worker declines to start with a warning if it sees one.
 
-**Webhook returns 401 `signature verification failed`**
-Expected. Inbound webhooks are verified against a shared secret and a *missing*
-signature is rejected exactly like a wrong one. Configure the matching
+**Webhook returns 401 `Webhook signature verification failed: ...`**
+Inbound webhooks are verified against a shared secret and a *missing* signature is
+rejected like a wrong one. Configure the matching
 `*_WEBHOOK_SECRET`, or set `WEBHOOK_REQUIRE_SIGNATURE=false` while migrating an
 existing deployment.
 
-**Deployment returns 503 `policy could not be evaluated`**
-OPA is unreachable and policy decisions fail closed. Bring OPA back, or set
-`OPA_FAIL_OPEN=true` to accept the risk — the bypass is recorded in the audit log.
+**Deployment or approval returns 503 `The policy engine could not be consulted`**
+OPA is configured but gave no usable answer, and policy decisions fail closed. Bring
+OPA back, or set `OPA_FAIL_OPEN=true` to accept the risk; the bypass is recorded in
+the audit log.
 
 **Login returns 429**
-`/login` is rate limited to 10 attempts per minute per IP.
+`/login` is rate limited to 10 attempts per 60 seconds per client IP, per app
+instance (`LOGIN_RATE_LIMIT`, `LOGIN_RATE_WINDOW_SECONDS`).
 
-## 📦 What's Included
+## What's Included
 
-Diffplane comes with a complete stack (`docker compose up -d`, every port on
+`docker-compose.yml` starts these services (`docker compose up -d`, every port on
 127.0.0.1 only):
 
 - **App** (FastAPI): main application on port 8080
 - **PostgreSQL 16** (`db`): primary database on port 5432
-- **OPA**: the policy engine; only callers with `OPA_TOKEN` may use its API
+- **OPA** (port 8181): the policy engine; only callers with `OPA_TOKEN` may use its API (`policies/system/authz.rego`)
 - **Keycloak 23**: identity provider on port 8180 (used with `AUTH_MODE=keycloak` or `hybrid`)
-- **OpenTofu Executor**: runs `tofu` from the official OpenTofu image (Terraform configurations and state work unchanged, `TF_BINARY=terraform` selects Terraform)
-- **Receptor node** (`receptor-node-01`): Ansible execution, as a datacenter's node would
+- **OpenTofu Executor** (`terraform-executor`, port 8889): `examples/terraform/terraform_server.py` running the OpenTofu binary (`TF_BINARY=terraform` selects Terraform on an image that ships it)
+- **Receptor node** (`receptor-node-01`, port 8888): runs Ansible through `ansible-runner`
 - **Facts database** (`facts-db`): the `ansible_facts` plugin's own Postgres
 - **State database** (`tfstate-db`): the `tfstate_backend` plugin's own Postgres
-- **Trivy scanner**: scans a governed commit's code for the `security_scan` plugin; holds no credentials
+- **Trivy scanner** (`trivy-scanner`): scans a governed commit's code for the `security_scan` plugin; holds no credentials
 - **ArgoCD mock** (`argocd-server`, port 8081): what the ArgoCD plugin talks to in this stack
-- **ministack**: a local AWS emulator (Secrets Manager) for the secrets manager plugin and the smoke tests
+- **ministack** (port 4566): a local AWS emulator (Secrets Manager) for the secrets manager plugin and the smoke tests
 - **Redis 7**: port 6379, used only by the real ArgoCD components (`--profile argocd-real`); Diffplane itself does not connect to it
 
 Not started by default: **HashiCorp Vault** (`docker compose --profile vault up -d vault`,
 port 8200) for trying the Vault backend, and the real ArgoCD components
 (`--profile argocd-real`).
 
-## 🎯 Key Features
+## Features
 
-### ✅ Implemented & Active
+Each row is implemented in the code named in the
+[Architecture & Feature Matrix](project_architecture_and_feature_matrix.md), which also
+lists test coverage.
 
-| Feature | Description | Status |
-|---|---|---|
-| **PostgreSQL Persistence** | Stores change records with JSONB payloads | ✅ Active |
-| **SQL Migrations** | Automated schema versioning | ✅ Active |
-| **Plugin Architecture** | Auto-discovery and dynamic route mounting | ✅ Active |
-| **Modern Web UI** | Single-page application with role-based features | ✅ Active |
-| **Cookie-based Authentication** | HMAC-SHA256 signed session cookie with a server-side expiry, keyed on `SESSION_SECRET` | ✅ Active |
-| **RBAC Roles** | Four roles: viewer, auditor, editor, admin (see [Roles](#roles)) | ✅ Active |
-| **Change Management & Governance**| Approval, rejection, and deletion workflows | ✅ Active |
-| **Audit Logging** | Audit trail of every action, with a web UI | ✅ Active |
-| **Notifications Configuration** | Dynamic Slack, Teams, and Email alert notification channels | ✅ Active |
-| **OPA Policy Engine** | Policy-as-code enforcement via open policy agent | ✅ Active |
-| **Plan Ingestion** | Ingestion and management of OpenTofu/Ansible plan outputs | ✅ Active |
-| **Webhook Replay Protection** | Prevents duplicate event processing | ✅ Active |
-| **ArgoCD Integration** | Sync applications, monitor health via plugin | ✅ Active |
-| **Ansible Receptor** | Distributed execution across datacenter mesh | ✅ Active |
-| **OpenTofu Executor** | Managed OpenTofu execution | ✅ Active |
-| **GitLab CI/CD Integration** | Pipeline monitoring, webhooks, approval gates | ✅ Active |
-| **GitHub Actions Integration** | Workflow monitoring, webhooks, approval gates | ✅ Active |
-| **Secrets Management** | Discover secrets in IaC, rotate across Vault/AWS/Azure/GCP | ✅ Active |
-| **Keycloak / OIDC sign-in** | `AUTH_MODE=keycloak`: tokens verified against the realm's JWKS, roles mapped from Keycloak ([examples](keycloak-auth-examples.md)) | ✅ Active |
-| **Governed runners** | OpenTofu runs in a container Diffplane starts per deployment on ECS Fargate or EKS; Ansible on a datacenter's Receptor node; runners approved by two admins ([guide](GOVERNED_RUNNERS.md)) | ✅ Active |
-| **Deployment records** | One signed ledger record per deployment, verifiable without Diffplane, exported to PDF ([guide](HELP_DEPLOYMENT_LEDGER.md)) | ✅ Active |
-| **Tamper-evident audit log** | Hash-chained log, signed checkpoints, Ed25519-signed attestations ([ledger](TAMPER_EVIDENT_LEDGER.md)) | ✅ Active |
-| **Code freezes and deployment windows** | Declared as OPA data; a change outside its window waits, rollbacks too | ✅ Active |
-| **GitLab merge request approvals** | Approvals given on a merge request count, signed by Diffplane | ✅ Active |
-| **Cost estimation (c3x)** | Each OpenTofu plan priced; a rise above the workspace's cost rule asks for a third approver ([guide](TOFU_COST_ESTIMATION.md)) | ✅ Active |
-| **Drift check** | Hourly OpenTofu drift checks, including resources outside every state ([guide](DRIFT_CHECK.md)) | ✅ Active |
-| **Terraform state backend** | Optional: state in its own Postgres, per-resource transactions, protected resources, versions and rollback ([guide](TFSTATE_BACKEND.md)) | ✅ Active |
-| **Security scan** | CI and Trivy results checked against CISA KEV, EPSS, OSV; elevated results ask for a third approver ([guide](SECURITY_SCAN.md)) | ✅ Active |
-| **Ansible facts** | Every host's facts before and after each deployment, in a Postgres of its own ([guide](ANSIBLE_FACTS.md)) | ✅ Active |
-| **Signed release notes** | Release notes signed with hardware security keys and exported to PDF ([guide](RELEASE_NOTES_SIGNING.md)) | ✅ Active |
-| **FluxCD and Renovate** | Flux alerts and Renovate updates through the same gate | ✅ Active |
-| **Pulumi executor** | Pulumi runs on the approved stack (earlier support: no governed runner or drift check yet) | ✅ Active |
-| **Plugin APIs** | Each plugin serves its own OpenAPI document and Swagger docs ([list](PLUGIN_APIS.md)) | ✅ Active |
-| **Docker Build** | Python 3.14-slim image | ✅ Active |
-| **Helm Chart** | Kubernetes deployment templates | ✅ Active |
+| Feature | Description |
+|---|---|
+| **PostgreSQL persistence** | Change records with JSONB payloads; PostgreSQL only |
+| **Alembic migrations** | `migrate.py` brings the main, facts and state databases to the current revision |
+| **Plugins** | Discovered from `plugins/` at startup; routes mounted under `/api/plugins/<name>` |
+| **Web UI** | Single-page application in plain JavaScript (`web/`), pages shown by role |
+| **Cookie-based authentication** | HMAC-SHA256 signed session cookie with an expiry (`SESSION_MAX_AGE`), keyed on `SESSION_SECRET` |
+| **Keycloak / OIDC sign-in** | `AUTH_MODE=keycloak` or `hybrid`: bearer tokens verified against the realm's JWKS, roles mapped from Keycloak ([examples](keycloak-auth-examples.md)) |
+| **RBAC roles** | Four roles: viewer, auditor, editor, admin (see [Roles](#roles)) |
+| **Change approval** | Approve, reject and delete changes; two approvers other than the author, more when policy requires. Approvals are given in Diffplane (UI, or `POST /api/changes/{id}/approve` with the reviewed `commit_sha`) or, when an admin enables it for a repository, read from GitLab merge request approvals and recorded by Diffplane. Either way only approvals recorded for the commit being deployed count (`services/approvals.py`) |
+| **Audit logging** | Audit trail of actions, with a web UI; hash-chained, with signed checkpoints and Ed25519-signed attestations ([ledger](TAMPER_EVIDENT_LEDGER.md)) |
+| **Notifications** | Slack, Teams and email channels, configured by admins |
+| **OPA policy engine** | Approval thresholds, risk score and deployment windows from Rego policies; fails closed |
+| **Code freezes and deployment windows** | Declared as OPA data; a change outside its window waits, rollbacks too |
+| **Plan ingestion** | OpenTofu/Ansible plan output attached to a change |
+| **Webhook signatures and replay protection** | Inbound webhooks verified (HMAC or shared token); duplicate events refused |
+| **ArgoCD** | Application listing and repository registration; real syncs go through the change deployment flow |
+| **Ansible via Receptor** | Playbooks run on Receptor nodes, each assigned to a datacenter |
+| **OpenTofu executor** | Plan, apply and destroy on a registered executor; state-changing commands need an approved change |
+| **GitLab CI/CD** | Pipeline tracking, webhooks, pipeline approval, release sync |
+| **GitHub Actions** | Workflow run tracking, webhooks, run approval |
+| **Secrets management** | Discover secret references in IaC; rotate in Vault, AWS, Azure or GCP (admin only, generated values) |
+| **Governed runners** | OpenTofu runs in a container Diffplane starts per deployment on ECS Fargate or EKS; Ansible on a datacenter's Receptor node; runner definitions approved by a second admin ([guide](GOVERNED_RUNNERS.md)) |
+| **Deployment records** | One signed ledger record per deployment, verifiable without Diffplane, exported to PDF ([guide](HELP_DEPLOYMENT_LEDGER.md)) |
+| **Cost estimation (c3x)** | OpenTofu plans priced; a monthly increase above the workspace's cost rule needs a third approver ([guide](TOFU_COST_ESTIMATION.md)) |
+| **Drift check** | OpenTofu drift checks every `DRIFT_CHECK_INTERVAL` seconds (default hourly), including unmanaged resources ([guide](DRIFT_CHECK.md)) |
+| **Terraform state backend** | Optional: state in its own Postgres, transactions, protected resources, versions and rollback ([guide](TFSTATE_BACKEND.md)) |
+| **Security scan** | CI and Trivy results checked against CISA KEV, Exploit-DB, EPSS and OSV; an elevated or (in production) missing result needs a third approver ([guide](SECURITY_SCAN.md)) |
+| **Ansible facts** | Hosts' facts before and after each deployment, in a Postgres of its own ([guide](ANSIBLE_FACTS.md)) |
+| **Signed release notes** | Release notes signed with hardware security keys and exported to PDF ([guide](RELEASE_NOTES_SIGNING.md)) |
+| **FluxCD** | Flux alerts received by webhook, stored, audited and sent as notifications |
+| **Renovate** | Renovate updates approved or held by OPA policy (`diffplane.renovate`), or a built-in patch rule when no policy decides |
+| **Pulumi executor** | Pulumi runs on the stack mapped to the change's environment; no governed runner or drift check |
+| **Plugin APIs** | Each plugin serves its own OpenAPI document and Swagger docs ([list](PLUGIN_APIS.md)) |
+| **Container image** | `python:3.14-slim` based `Dockerfile` |
+| **Helm chart** | `deploy/helm/diffplane` ([README](../deploy/helm/diffplane/README.md)) |
 
-### 📋 Future Features
+### Not implemented
 
-| Feature | Description | Status |
-|---|---|---|
-| Historical Timelines | State transitions of a change over time | 🔮 Planned |
-| Governed runner for Pulumi | Pulumi in a per-deployment container, like OpenTofu | 🔮 Planned |
-| Drift check for Pulumi | The hourly drift check for Pulumi stacks | 🔮 Planned |
+- A history of a change's status transitions (status is overwritten; the audit log has the transitions)
+- Governed runners for Pulumi
+- Drift checks for Pulumi stacks
 
-## 🏗️ Architecture
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -296,11 +304,11 @@ port 8200) for trying the Vault backend, and the real ArgoCD components
 │  └───────────────────────────────────────────────────┘  │
 │  ┌───────────────────────────────────────────────────┐  │
 │  │  Authentication & Authorization                   │  │
-│  │  - Cookie-based auth                              │  │
+│  │  - Session cookie or Keycloak bearer token        │  │
 │  │  - RBAC (viewer/auditor/editor/admin)             │  │
 │  └───────────────────────────────────────────────────┘  │
 │  ┌───────────────────────────────────────────────────┐  │
-│  │  Core API Routes                                  │  │
+│  │  Core API Routes (api/)                           │  │
 │  │  - Changes, approvals, deployments                │  │
 │  │  - Health checks                                  │  │
 │  │  - Blocking calls (login, SMTP, plugin            │  │
@@ -317,55 +325,47 @@ port 8200) for trying the Vault backend, and the real ArgoCD components
         ▼              ▼              ▼              ▼
     ┌───────┐    ┌──────────┐   ┌──────────┐   ┌──────────┐
     │  DB   │    │   OPA    │   │ Receptor │   │ Executor │
-    │ (PG)  │    │  (fails  │   │  Plugin  │   │ plugins  │
-    │ lock  │    │  closed) │   │          │   │ (tofu,   │
+    │ (PG)  │    │  (fails  │   │  (via    │   │ plugins  │
+    │ lock  │    │  closed) │   │ worker)  │   │ (tofu,   │
     │timeout│    │          │   │          │   │ ArgoCD)  │
     └───────┘    └──────────┘   └──────────┘   └──────────┘
 ```
 
-## 📁 Repository Structure
+## Repository Structure
 
 ```
-Diffplane/
-├── main.py                    # FastAPI application core
+diffplane/
+├── main.py                    # FastAPI app: config, middleware, routers, lifecycle
+├── core/                      # settings, database, models, security, signing
+├── api/                       # HTTP routers, one module per resource
+├── services/                  # approvals, deployment queue and worker, records
 ├── requirements.txt           # Python dependencies
-├── Dockerfile                 # Python 3.14-slim image
-├── docker-compose.yml         # Multi-service orchestration
-├── migrate.py                 # Database migration runner
+├── Dockerfile                 # python:3.14-slim image
+├── docker-compose.yml         # local stack
+├── migrate.py                 # runs Alembic migrations and database grants
+├── alembic/versions/          # schema revisions
+├── migrations/legacy/         # superseded SQL, kept as history
 │
-├── plugins/                   # Plugin system
+├── plugins/                   # 17 plugins, one directory each
 │   ├── __init__.py           # Plugin discovery & registry
 │   ├── base.py               # BasePlugin interface
-│   ├── argocd/               # ArgoCD integration
-│   ├── ansible_receptor/     # Ansible Receptor integration
-│   ├── terraform_executor/   # OpenTofu execution
-│   ├── github_actions/       # GitHub Actions integration
-│   ├── gitlab_cicd/          # GitLab CI/CD integration
-│   └── secrets_manager/      # Secrets discovery & rotation
+│   └── <name>/plugin.py
 │
-├── web/                       # Frontend (Vanilla JS + CSS)
+├── web/                       # Frontend (plain JavaScript + CSS)
 │   ├── index.html            # Single-page application
 │   ├── app.js                # Frontend logic
-│   └── styles.css            # StackGuardian-inspired bright theme
+│   └── styles.css
 │
-├── migrations/                # Database schema versions
-│   ├── 001_init.sql
-│   └── 002_*.sql
-│
+├── policies/                  # OPA policy files (.rego) and their tests
+├── templates/compliance/      # compliance note templates
+├── tests/                     # unit tests, fixtures, Playwright specs
+├── scripts/                   # smoke test, docs check, key and password helpers
 ├── docs/                      # Documentation
-│   ├── PLUGIN_ARCHITECTURE.md
-│   ├── RECEPTOR_INTEGRATION.md
-│   ├── AUDIT_LOG.md
-│   ├── NOTIFICATIONS.md
-│   ├── OPA_INTEGRATION.md
-│   └── WEBHOOK_REPLAY_PROTECTION.md
-│
-├── policies/                  # OPA policy files (.rego)
-├── examples/                  # Example payloads and configs
-└── deploy/helm/              # Kubernetes Helm chart
+├── examples/                  # Example payloads, executors and configs
+└── deploy/helm/diffplane/     # Kubernetes Helm chart
 ```
 
-## 🔧 Configuration
+## Configuration
 
 ### Environment Variables
 
@@ -374,19 +374,19 @@ matter most:
 
 | Variable | Required | Purpose | Default |
 |---|---|---|---|
-| `DATABASE_URL` | **Yes** | PostgreSQL connection string. Postgres only — there is no SQLite fallback. | — |
+| `DATABASE_URL` | **Yes** | PostgreSQL connection string. Postgres only: the unset default, `sqlite:///./diffplane.db`, does not work with the schema | `sqlite:///./diffplane.db` |
 | `DB_LOCK_TIMEOUT_MS` | No | Longest a statement waits for a row, table or advisory lock before it fails (Postgres `lock_timeout`); `0` waits forever | `15000` |
-| `SESSION_SECRET` | **Yes** | Signs the session cookie (HMAC-SHA256). Must be stable across restarts and identical across replicas. | — |
+| `SESSION_SECRET` | **Yes** (except `AUTH_MODE=keycloak`) | Signs the session cookie (HMAC-SHA256). Must be stable across restarts and identical across replicas. | — |
 | `BASIC_AUTH_USERS` | Yes (basic mode) | Comma-separated `user:password:role` entries | See below |
 | `COOKIE_SECURE` | No | Send the session cookie only over HTTPS | `true` |
 | `SESSION_MAX_AGE` | No | Session lifetime in seconds | `86400` |
 | `CORS_ALLOW_ORIGINS` | No | Exact origins allowed to make credentialed calls. `*` is rejected at startup. | *(empty)* |
 | `AUTH_MODE` | No | `basic`, `keycloak` or `hybrid` | `basic` |
-| `KEYCLOAK_URL` / `KEYCLOAK_REALM` / `KEYCLOAK_CLIENT_ID` | No | OIDC provider | see `.env.example` |
+| `KEYCLOAK_URL` / `KEYCLOAK_REALM` / `KEYCLOAK_CLIENT_ID` | No | OIDC provider | `http://localhost:8080` / `diffplane` / `diffplane-api` |
 | `KEYCLOAK_ISSUER` | No | Expected `iss` claim; set when the URL you reach Keycloak on differs from the issuer in the token | derived |
 | `OPA_SERVER` | No | Policy engine URL. Unset disables policy evaluation entirely. | — |
 | `OPA_FAIL_OPEN` | No | Allow deployment when a policy decision is unavailable | `false` |
-| `GITLAB_WEBHOOK_SECRET` etc. | In practice | Verified against inbound webhooks | — |
+| `GITLAB_WEBHOOK_SECRET`, `GITHUB_WEBHOOK_SECRET`, `FLUX_WEBHOOK_SECRET`, `RENOVATE_WEBHOOK_SECRET` | In practice | Verified against inbound webhooks (a per-connection secret is tried first) | — |
 | `WEBHOOK_REQUIRE_SIGNATURE` | No | Reject webhooks that cannot be verified | `true` |
 | `SMTP_TIMEOUT_SECONDS` | No | Longest an email notification may take to send | `15` |
 | `WEBHOOK_EVENT_RETENTION_DAYS` | No | Days webhook events (replay protection) are kept; deleted daily. `0` keeps them | `30` |
@@ -396,7 +396,7 @@ matter most:
 | `PLUGINS_ENABLED` | No | Comma-separated allowlist of plugins to load. Empty loads all. | — |
 | `PLUGINS_DISABLED` | No | Comma-separated plugins to skip. Wins over `PLUGINS_ENABLED`. | — |
 | `RECEPTOR_ADDRESS` | No | Receptor controller socket/address | `localhost:8888` |
-| `RECEPTOR_NODE_ID` | No | Receptor node identifier | `vericontroller` |
+| `RECEPTOR_NODE_ID` | No | Receptor node ID the plugin's client uses | `vericontroller` |
 | `ANSIBLE_PLAYBOOK_DIR` | No | Path to Ansible playbooks | `/etc/ansible/playbooks` |
 | `ANSIBLE_INVENTORY_DIR` | No | Path to Ansible inventories | `/etc/ansible/inventory` |
 
@@ -417,12 +417,11 @@ In development mode -- any other value, or none -- they are allowed, with a warn
 export DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane?sslmode=disable'
 ```
 
-PostgreSQL is required. There is no SQLite fallback: the schema uses `JSONB` and
-`ARRAY`, and it is created by migrations rather than `create_all`. An earlier version
-fell back to SQLite when Postgres was unreachable, which produced a process that
-reported healthy and failed on every query. The app now exits instead.
+PostgreSQL is required: the schema uses `JSONB` and `ARRAY`, and it is created by
+migrations rather than `create_all`. If the database cannot be reached at startup,
+the app exits (`core/db.py`, `verify_connection`).
 
-## 🛠️ Development
+## Development
 
 ### Local Development with Python
 
@@ -432,7 +431,7 @@ python3 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 
 # Set environment variables
 export MIGRATION_DATABASE_URL='postgresql://diffplane:diffplane@localhost:5432/diffplane'
@@ -458,42 +457,38 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8080
 # Run all pending migrations
 python migrate.py
 
-# Database setup is automatic at startup if using Docker Compose
+# Report the state without changing anything
+python migrate.py --status
+
+# docker-compose.yml runs migrate.py before starting the app
 ```
 
 ### Plugin Development
 
 See [docs/PLUGIN_DEVELOPMENT_GUIDE.md](PLUGIN_DEVELOPMENT_GUIDE.md) for creating new plugins.
 
-Example plugin structure:
+Minimal plugin (`plugins/my_plugin/plugin.py`):
 ```python
+from fastapi import APIRouter, Depends
 from plugins.base import BasePlugin
-from fastapi import APIRouter
+from core import require_role
 
 class MyPlugin(BasePlugin):
-    def get_name(self) -> str:
-        return "my_plugin"
-    
-    def get_version(self) -> str:
-        return "1.0.0"
-    
-    def initialize(self, app, db_session):
-        router = APIRouter(prefix="/api/plugins/my_plugin")
-        
-        @router.get("/hello")
-        def hello():
-            return {"message": "Hello from my plugin"}
-        
-        app.include_router(router)
-    
-    def health_check(self) -> dict:
-        return {"status": "healthy"}
+    name = "my_plugin"            # routes mount under /api/plugins/my_plugin
+    version = "1.0.0"
+    description = "Example"
 
-# Register plugin
-plugin = MyPlugin()
+    def setup(self):
+        self.router = APIRouter()
+
+        @self.router.get("/hello")
+        def hello(user=Depends(require_role("viewer"))):
+            return {"message": "Hello from my plugin"}
+
+plugin_class = MyPlugin
 ```
 
-## 📊 API Documentation
+## API Documentation
 
 ### Core Endpoints
 
@@ -503,23 +498,28 @@ GET  /api/user                          # Current user info (requires auth)
 POST /login                             # Login form submission
 GET  /logout                            # Logout and clear cookie
 
+POST /api/changes                       # Create a change (editor)
 GET  /api/changes                       # List all changes
 GET  /api/changes/{change_id}          # Get change details
-POST /api/changes/{change_id}/deploy   # Trigger deployment (body: {"environment": ...})
-POST /api/changes/{change_id}/approve  # Approve a change (admin/editor)
+GET  /api/changes/{change_id}/risk     # Risk score with its terms
+GET  /api/changes/{change_id}/approvals # Approval state
+GET  /api/changes/{change_id}/deployments # A change's deployments
+POST /api/changes/{change_id}/deploy   # Trigger deployment (editor; body: {"environment": ...})
+POST /api/changes/{change_id}/approve  # Approve a change (admin/editor; send the reviewed commit_sha for a commit-bound change)
 POST /api/changes/{change_id}/reject   # Reject a change (admin/editor)
 POST /api/changes/{change_id}/rollback # Rollback a change's last deployment
 DELETE /api/changes/{change_id}        # Delete a change (admin; refused once it has approvals or deployments)
 POST /api/changes/{change_id}/evaluate-policy # Evaluate change using OPA
 
 GET  /api/plans                        # List ingested plans
-POST /api/plans                        # Ingest a new plan (Ansible/OpenTofu)
+GET  /api/plans/{plan_id}              # One plan
+POST /api/plans                        # Ingest a new plan (Ansible/OpenTofu; editor)
 
-GET  /api/audit-log                    # Query immutable system audit logs
-GET  /api/audit-log/verify             # Verify the chain and signed checkpoints (admin)
+GET  /api/audit-log                    # Query the audit log
+GET  /api/audit-log/verify             # Verify the chain and signed checkpoints (admin, auditor)
 POST /api/audit-log/checkpoints        # Record and export a signed checkpoint (admin)
-GET  /api/notifications/config         # Fetch system notification channels config
-POST /api/notifications/config        # Update system notification channels config
+GET  /api/notifications/config         # Notification channel config (admin; auditor, credentials masked)
+POST /api/notifications/config        # Update notification channel config (admin)
 
 GET  /api/deployments/{deployment_id}  # Get deployment status
 GET  /api/deployments/{deployment_id}/logs  # Get deployment logs
@@ -538,8 +538,7 @@ deploy time:
   `"payload": {"deploy": {"playbook": "deploy-change.yml", "inventory": "staging.ini",
   "extra_vars": {...}}}`. The declaration is part of what approvers sign. A deploy
   request may repeat these values but not change them (400); a change without a
-  declaration cannot be deployed manually. (Before December 2026 the deploy request
-  chose the playbook, inventory and variables freely.)
+  declaration cannot be deployed manually.
 * The request creates a signed deployment order. The worker verifies the signature
   and that the change is still approved on the same subject before running it.
 
@@ -561,20 +560,21 @@ The 17 plugins and their tables are listed in the
 through a plugin's routes: `POST /api/changes/{change_id}/deploy` starts one, once the
 change is approved.
 
-## 🧪 Testing
+## Testing
 
 ```bash
 # Install dev dependencies
-pip install pytest pytest-asyncio httpx
+pip install -r requirements-dev.txt
 
-# Run tests
+# Unit tests (pytest.ini: testpaths = tests/unit)
 pytest
-
-# Run with coverage
-pytest --cov=. --cov-report=html
 ```
 
-## 🐳 Docker
+The full list, including the smoke test against the compose stack and the Playwright
+UI tests, is in [CONTRIBUTING.md](../CONTRIBUTING.md#tests) and
+[integration_smoke_tests_design.md](integration_smoke_tests_design.md).
+
+## Docker
 
 ### Build Image
 
@@ -584,12 +584,20 @@ docker build -t diffplane:latest .
 
 ### Run Container
 
+The image's command starts uvicorn only; run `python migrate.py` against the database
+first (the compose file does both).
+
 ```bash
 docker run -p 8080:8080 \
   -e DATABASE_URL='postgresql://user:pass@host:5432/db' \
-  -e BASIC_AUTH_USERS='admin:admin:admin' \
+  -e SESSION_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+  -e BASIC_AUTH_USERS='admin:scrypt.…:admin' \
   diffplane:latest
 ```
+
+Without `DIFFPLANE_ENV=PRODUCTION` this runs in development mode; with it, the app
+also needs `LEDGER_HMAC_KEY` and a governance signing key
+([Helm README](../deploy/helm/diffplane/README.md)).
 
 ### Docker Compose Services
 
@@ -607,7 +615,7 @@ docker compose down
 docker compose up -d --build app
 ```
 
-## 📚 Documentation
+## Documentation
 
 - **Plugin Architecture**: [docs/PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md)
 - **Plugin Development**: [docs/PLUGIN_DEVELOPMENT_GUIDE.md](PLUGIN_DEVELOPMENT_GUIDE.md)
@@ -617,26 +625,27 @@ docker compose up -d --build app
 - **OPA Policies**: [docs/OPA_INTEGRATION.md](OPA_INTEGRATION.md)
 - **Webhook Security**: [docs/WEBHOOK_REPLAY_PROTECTION.md](WEBHOOK_REPLAY_PROTECTION.md)
 
-## 🔐 Security
+## Security
 
 ### Authentication
 
-Currently uses simple cookie-based authentication with base64-encoded tokens. **Not suitable for production.**
+* `AUTH_MODE=basic` (default): local users from `BASIC_AUTH_USERS` (scrypt hashes),
+  login form at `POST /login`, session in an HMAC-SHA256 signed, expiring cookie.
+  `/login` is rate limited per instance.
+* `AUTH_MODE=keycloak`: Keycloak bearer tokens, verified against the realm's JWKS
+  (signature, expiry, issuer, audience).
+* `AUTH_MODE=hybrid`: both.
 
-For production deployments, consider:
-- Implementing Keycloak/OIDC integration
-- Using JWT tokens with proper validation
-- Adding HTTPS/TLS termination
-- Implementing rate limiting
+TLS is not terminated by the app; put it behind a proxy or ingress that serves HTTPS,
+and keep `COOKIE_SECURE=true`.
 
 ### Authorization
 
-Three roles with hierarchical permissions:
-- **viewer**: Read changes, export evidence
-- **editor**: All viewer permissions + ingest plans, trigger deployments
-- **admin**: All editor permissions + manage repositories, configure system
+Four roles: viewer, auditor, editor, admin. See [Roles](#roles) and
+[Roles and permissions](ROLES_AND_PERMISSIONS.md). Vulnerability reports:
+[SECURITY.md](../SECURITY.md).
 
-## 🚢 Deployment
+## Deployment
 
 ### Kubernetes with Helm
 
@@ -653,50 +662,37 @@ helm upgrade diffplane ./deploy/helm/diffplane
 
 ### Environment Requirements
 
-- **Python**: 3.14
-- **PostgreSQL**: 16+
-- **Redis**: 7+ (for plugins)
-- **Memory**: 512MB minimum, 2GB recommended
-- **CPU**: 1 core minimum, 2 cores recommended
+- **Python**: 3.14 (the image and CI)
+- **PostgreSQL**: required; the compose file and CI use 16
+- **Redis**: not used by Diffplane
+- **Resources**: the Helm chart requests 100m CPU and 256Mi memory per pod, with a 1Gi memory limit
 
-## 📈 Roadmap
+## Not implemented
 
-### Next Steps
-
-1. **Pulumi on governed runners**, with drift checks, to match OpenTofu
-2. **Historical change timelines** in the UI
-
-Policies stay in version control on purpose: they change through a reviewed commit,
-not a UI (`POST /api/policies/import` is off unless `POLICY_IMPORT_ENABLED=true`).
-
-### Future Enhancements
-
-- Integration with Backstage service catalog
+- Pulumi on governed runners, and drift checks for Pulumi
+- A history of a change's status transitions in the UI
 - OpenTelemetry tracing and metrics
-- Multi-tenancy support
-- Advanced RBAC with fine-grained permissions
+- Multi-tenancy
+- Fine-grained / resource-level RBAC
 
-## 🤝 Contributing
+Policies are changed in version control, not in the UI (`POST /api/policies/import` is
+off unless `POLICY_IMPORT_ENABLED=true`).
 
-Contributions are welcome! Please:
+## Contributing
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-## 📝 License
+## License
 
-See [LICENSE](../LICENSE) file for details.
+GPL-3.0-or-later; see [LICENSE](../LICENSE).
 
-## 🆘 Support
+## Support
 
-- **Issues**: [GitHub Issues](https://github.com/yourusername/Diffplane/issues)
+- **Issues**: [GitHub Issues](https://github.com/diffplane/diffplane/issues)
 - **Documentation**: See `/docs` directory
 - **Examples**: See `/examples` directory
 
-## ⚡ Quick Reference
+## Quick Reference
 
 ```bash
 # Start everything
@@ -717,13 +713,8 @@ docker compose down -v
 # Access application
 open http://localhost:8080
 
-# Check plugin status
-curl http://localhost:8080/api/plugins
-
-# Test authentication
-curl -u admin:adminpass http://localhost:8080/api/user
+# Log in and check the current user and plugin status
+curl -c cookies.txt -d 'username=admin&password=adminpass' http://localhost:8080/login
+curl -b cookies.txt http://localhost:8080/api/user
+curl -b cookies.txt http://localhost:8080/api/plugins
 ```
-
----
-
-**Built with ❤️ using Python, FastAPI, PostgreSQL, and modern cloud-native technologies.**

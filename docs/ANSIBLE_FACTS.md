@@ -1,8 +1,11 @@
 # Ansible facts
 
-For every Ansible deployment, Diffplane records the **complete facts of every host,
-just before and just after the playbook**. They're kept in a Postgres instance of
-their own. What gets gathered is worked out from **the repository's code at the
+For Ansible deployments run from a repository's deploy settings (executor `ansible`,
+`services/executors.py`), Diffplane records the **complete facts of every host, just
+before and just after the playbook**, when `capture_facts` is on (the default) and
+the facts store is configured. Deployments through the manual flow (no deploy
+settings) and Taskfile deployments capture no facts. The facts are kept in a Postgres
+instance of their own. What gets gathered is worked out from **the repository's code at the
 deployed commit**. Diffplane draws the results as Mermaid graphs: what a deployment
 changed, what reverting it would change, what a release will change in an
 environment it hasn't reached yet, and how each host is cabled (LLDP).
@@ -50,6 +53,7 @@ Its health check reports `degraded`.
 | `facts_changes`, `facts_change_summary` | what each deployment changed, per host and per value change |
 | `facts_runs` | per deployment: hosts before/after, unreachable, changed hosts and facts |
 | `facts_latest`, `facts_hierarchy` | each host's latest facts, and where each value lives (see below) |
+| `check_runs`, `check_results` | check runs (`--check --diff`) and their per-host, per-task results |
 
 ## What is gathered: worked out from the code
 
@@ -162,7 +166,7 @@ Fact paths read like `ansible_facts` keys: `distribution_version`,
 ## The graphs
 
 Open a change, then **Deployment History**. Click **Fact graphs** on a deployment,
-or **Expected fact changes**. Each view also shows its Mermaid source, with a **Copy**
+or **Expected changes** next to the heading. Each view also shows its Mermaid source, with a **Copy**
 button for pasting into a merge request or wiki.
 
 | view | shows |
@@ -265,6 +269,7 @@ Reading needs the `viewer` role; sending check runs needs `editor`.
 
 | endpoint | |
 |---|---|
+| `GET /api/plugins/ansible_facts/changes` | changes with check runs or captured deployments, latest first |
 | `GET /api/plugins/ansible_facts/changes/{change_id}` | the change's deployments with facts, and the environments in the store |
 | `GET /api/plugins/ansible_facts/deployments/{deployment_id}` | the run, its plan, and its changes (summary and per host) |
 | `GET /api/plugins/ansible_facts/deployments/{deployment_id}/graph?kind=applied\|revert` | `{mermaid, changes, notes}` |

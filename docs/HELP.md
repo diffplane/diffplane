@@ -21,9 +21,7 @@ setting, follow the "Reference" link at the end of each guide.
 **Roles.** Who may see and do what, including the read-only `auditor` role and what it
 sees in place of secrets, is in [Roles and permissions](ROLES_AND_PERMISSIONS.md).
 
-**Times.** Diffplane stores every time in UTC and shows it in your browser's time zone,
-on every page and in the plugin pages alike. Exported PDFs and JSON records give UTC.
+**Times.** Diffplane stores times in UTC and the UI shows them in your browser's time
+zone. Exported PDFs and JSON records give UTC.
 
-Each guide will have a short video of the feature in action. Animated walkthroughs of
-every UI workflow (Ansible and OpenTofu executors, Tofu State Viz, the compliance
-tools) are in [UI walkthroughs](UI_WALKTHROUGHS.md).
+Animated walkthroughs of UI workflows are in [UI walkthroughs](UI_WALKTHROUGHS.md).

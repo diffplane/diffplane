@@ -9,6 +9,8 @@ Diffplane runs in one of two modes, set by the `DIFFPLANE_ENV` variable:
 | `PRODUCTION` (any case) | **Production.** Every tamper protection is on. |
 | anything else (`DEV`, `STAGING`, `TEST`, ...), or not set | **Development mode.** Some protections are off, so local stacks and automated tests can work with data written straight into the database. |
 
+The retired spelling `prod` is refused at start rather than read as development mode.
+
 ## How to tell which mode you are in
 
 In development mode, every page shows an orange bar across the top:
@@ -18,7 +20,7 @@ In development mode, every page shows an orange bar across the top:
 Click it for a page listing exactly what is switched off. In production there is no
 bar. Scripts can ask `GET /api/health`, which returns
 `{"status": "ok", "environment": "..."}`; the value is `production` in
-production.
+production, otherwise the lower-cased `DIFFPLANE_ENV` value or `development`.
 
 ## What is switched off in development mode
 
@@ -32,9 +34,12 @@ production.
   secrets, demo passwords, no audit chain key and no signing key, logging a warning
   for each instead of refusing.
 
+`REQUIRE_GOVERNANCE_SIGNATURES=true` turns the signature checks back on in development
+mode, to test the production behaviour.
+
 Still on in both modes: sign-in and roles, four-eyes (authors cannot approve their
-own change), the required number of approvers, OPA policies, approvals bound to the
-reviewed commit, the append-only approval and audit tables, and signing whenever a
+own change), the required number of approvers, OPA policies, approvals counted only
+for the reviewed commit, the append-only approval and audit tables, and signing whenever a
 key is configured.
 
 > **Never use development mode with production data.** Approvals and deployments
@@ -42,8 +47,8 @@ key is configured.
 
 ## Running in production
 
-1. Set `DIFFPLANE_ENV=PRODUCTION`. The Helm chart does this by default; the
-   `docker-compose` files set `DEV`.
+1. Set `DIFFPLANE_ENV=PRODUCTION`. The Helm chart does this by default;
+   `docker-compose.yml` sets `DEV`.
 2. Replace every development secret and demo password, and configure a governance
    signing key ([Installing with Helm](HELP_INSTALL_HELM.md) shows how).
 3. Start Diffplane. If anything is still insecure, it refuses to start and lists each
@@ -58,7 +63,7 @@ Once a database has run with `PRODUCTION`, Diffplane refuses to start against it
 development mode:
 
 ```
-This database has run in production; it cannot be started with DIFFPLANE_ENV=dev.
+This database has run in production; it cannot be started with DIFFPLANE_ENV=dev. ...
 ```
 
 This is deliberate. Without it, someone could restart production without `PRODUCTION` for

@@ -20,11 +20,11 @@ the vendor's public documentation · **?** not checked.
 | Policy as code | ✓ OPA | ✓ OPA | ✓ OPA | ✓ OPA | ✓ Sentinel, OPA | ✓ OPA | ✓ policy packs | ✓ guardrails | Schema | – |
 | Approval before apply | ✓ | ✓ | ✓ | ✓ | ✓ manual confirm | ✓ | ✓ | override on violation | ✓ | – |
 | Two approvers other than the author, enforced | ✓ | via policy | ? | ? | – | ? | ? | – | ? | – |
-| Approvals bound to the exact commit | ✓ | ? | ? | ? | – | ? | ? | – | ? | – |
+| Approvals recorded against the exact commit | ✓ | ? | ? | ? | – | ? | ? | – | ? | – |
 | CI holds no cloud credentials | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ✓ | n/a |
 | Self-hosted runners | ✓ one per deployment (ECS, EKS) | tier | ? | ? | tier | ? | ? | ✓ | ? | n/a |
 | Ansible | ✓ Receptor | ✓ | – | – | – | ✓ | – | – | – | – |
-| Argo CD and Flux through the same gate | ✓ | – | – | – | – | – | – | – | – | – |
+| Argo CD syncs through the same gate | ✓ (Flux: alerts audited only) | – | – | – | – | – | – | – | – | – |
 | Drift detection | ✓ hourly, unmanaged resources too | tier | ✓ | ✓ | tier | ✓ | tier | ✓ | – | – |
 | Cost estimation | ✓ (c3x) | ? | ✓ | ✓ | ? | ✓ | – | thresholds | – | – |
 | State backend | ✓ per-resource transactions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | n/a |

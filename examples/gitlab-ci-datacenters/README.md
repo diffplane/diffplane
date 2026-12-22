@@ -7,7 +7,7 @@ executor in that datacenter, and streams the log back into the GitLab job.
 
 ```
 GitLab job deploy:dc1 ──ID token + {repo, short sha, production, dc1}──▶ Diffplane
-                                                                          │ approved commit?  (2 people, not the author)
+                                                                          │ approved commit?  (2+ people, not the authors)
                                                                           │ dc1 window open for this tool?  (OPA)
                                                                           │ already done / running there?  (database)
                                                                           ▼
@@ -146,7 +146,9 @@ PUT /api/deploy-permissions
 ```
 
 **5. Deployment windows**, per datacenter and per tool, in OPA
-([`policies/deployment_window.rego`](../../policies/deployment_window.rego)). The
+([`policies/deployment_window.rego`](../../policies/deployment_window.rego)). Windows
+are enforced only when Diffplane has a policy engine (`OPA_SERVER`); without one, no
+window is checked. The
 defaults are in the policy; to set your own, give OPA a data file like
 [`demo/windows/data.json`](demo/windows/data.json):
 

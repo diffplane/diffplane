@@ -1,15 +1,16 @@
 # Roles and permissions
 
-Diffplane has four roles. This page says exactly what each one may do, where that is
-enforced in the code, and what an auditor sees in place of secrets. Nothing here is
-configurable per installation: the rules are the code, and the tests listed at the end
-check them.
+Diffplane has four roles. This page says what each one may do, where that is enforced
+in the code, and what an auditor sees in place of secrets. The role checks are fixed
+in the code and the tests listed at the end check them. On top of them, admins set
+per repository and environment who may deploy (deploy permissions: a minimum role
+and, optionally, named users; default `editor`).
 
 | Role | Level | Reads | Changes |
 |---|---|---|---|
 | `viewer` | 1 | Changes, deployments, the audit log, plugin pages | Nothing |
 | `auditor` | 1 | **Everything an admin reads**, secrets masked (below) | Nothing |
-| `editor` | 2 | A viewer's reads, plus Terraform resource attributes | Approve, deploy where deploy permissions allow, ingest plans, open state transactions |
+| `editor` | 2 | A viewer's reads, plus Terraform resource attributes and raw parsed state | Approve and reject, deploy and roll back where deploy permissions allow, ingest plans, open state transactions |
 | `admin` | 3 | Everything, secrets included | Everything, including settings |
 
 ## Giving someone a role
@@ -52,7 +53,9 @@ Auditors also read the resource attributes of the state backend
 (`GET …/workspaces/{name}/resources?attributes=true`), which viewers may not, with the
 same masking as downloads.
 
-Every other read is open to viewers, and therefore to auditors. That includes the
+Every other read is open to viewers, and therefore to auditors, except the editor-only
+reads described below (state backend resource attributes for viewers, and the state
+parser's values and raw state). That includes the
 governed runners (`GET /api/plugins/governed_runner/runners` and
 `GET /api/plugins/governed_runner/launches/{id}`): every runner version, who proposed
 and approved it, and every launch with its log (secrets removed before it is stored).

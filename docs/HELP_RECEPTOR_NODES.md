@@ -12,11 +12,15 @@ a node runs whatever work reaches it, a production mesh is locked down three way
   Anything else is refused ("could not verify signature").
 * **Mutual TLS from Diffplane to its controller**, so only Diffplane can submit work.
 
-The Helm chart sets all of this up with `receptor.enabled=true`.
+With `receptor.enabled=true` the Helm chart runs a Receptor controller that uses
+mutual TLS and signs work, from the mesh secrets written by `scripts/receptor-pki.sh`
+(`receptor.secrets.controller` and `receptor.secrets.client` are required;
+`receptor.secrets.ca` is needed to issue node bundles). Each execution node must be
+configured to require client certificates and verify work signatures (step 3).
 
 ## Add a node
 
-1. **Register the node** (admin) on the Receptor page, or with
+1. **Register the node** (admin) in the UI's Receptor node form, or with
    `POST /api/plugins/ansible_receptor/nodes`: its node ID, datacenter and address.
    Use the host's fully qualified name as the node ID (for example
    `exec-01.dc1.example.com`): it is written into the node's certificate, together
@@ -32,16 +36,18 @@ The Helm chart sets all of this up with `receptor.enabled=true`.
    The response holds everything the node needs: its certificate and **private key**,
    the CA certificate and the work verification key.
 3. **Install the bundle on the node** under `/etc/receptor/tls/` and configure the
-   node to require client certificates and verify work signatures (the reference
-   has a complete node configuration).
+   node to require client certificates and verify work signatures
+   (`verifysignature: true`; the reference has a complete node configuration).
 4. **Connect it**: add the node to the controller's peers (`receptor.peers` in Helm),
    or let it dial the controller's listener.
 
 ## Handle the bundle like a password
 
-* It is returned **once** and never stored by Diffplane; only the certificate's
-  serial number, fingerprint, expiry and issuer are recorded, on the node and in the
-  audit log (`node.certificate.issue`).
+* It is returned **once** (with `Cache-Control: no-store`) and the key is never stored
+  by Diffplane. The node record keeps the certificate's serial number, fingerprint,
+  expiry, issue time, the issuing user and the CA fingerprint; the audit log entry
+  (`node.certificate.issue`) records the serial, fingerprint, expiry and the
+  certificate's DNS names and IP addresses.
 * Every call creates a **new key**. Re-issue to replace a lost or compromised key.
 * Move it straight to the node; do not keep copies.
 

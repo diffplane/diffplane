@@ -5,7 +5,8 @@
 
 Every Diffplane release publishes a Helm chart to
 `oci://ghcr.io/diffplane/charts/diffplane`. Chart version `X.Y.Z` installs Diffplane
-`X.Y.Z`, pinned to the exact image that release built, and the chart is signed.
+`X.Y.Z`, pinned to the digest of the image that release built, and the chart is signed
+with cosign (keyless) by the release workflow (`.github/workflows/release.yml`).
 
 ## 1. Verify the chart
 
@@ -38,8 +39,10 @@ kubectl create secret generic diffplane-secrets \
   --from-literal=BASIC_AUTH_USERS='admin:scrypt.…:admin'
 ```
 
-* Signing keys: `python scripts/generate_signing_key.py --governance`. Better still,
-  set `SIGNER_BACKEND=vault-transit` so the key never leaves Vault.
+* Signing keys: `python scripts/generate_signing_key.py --governance` for
+  `GOVERNANCE_SIGNING_KEY`, without `--governance` for `ATTESTATION_SIGNING_KEY`.
+  Alternatively set `SIGNER_BACKEND=vault-transit` (with `VAULT_TRANSIT_TOKEN`) so the
+  governance key stays in Vault.
 * Passwords: hash each with `python scripts/hash_password.py`.
 
 ## 3. Install
@@ -53,8 +56,10 @@ helm install diffplane oci://ghcr.io/diffplane/charts/diffplane --version <versi
 ```
 
 The chart runs in **production mode** (`config.DIFFPLANE_ENV: "PRODUCTION"`). Diffplane then
-refuses to start until every secret above is set and none is a published development
-value. If it does not start, `kubectl logs` lists each problem.
+refuses to start if `LEDGER_HMAC_KEY` or a governance signing key is missing, if a
+secret is a published development value, or if a local user has a published demo
+password (`core/startup_checks.py`). Without `SESSION_SECRET` it does not start in
+basic-auth mode either. If it does not start, `kubectl logs` lists each problem.
 
 For a test cluster, set `config.DIFFPLANE_ENV` to something else, such as `STAGING`: see
 [Development mode](HELP_DEVELOPMENT_MODE.md). Never do this with production data.
@@ -69,9 +74,9 @@ curl -s localhost:8080/api/health/ready | python3 -m json.tool
 ## Settings the chart refuses
 
 The chart will not render with settings that would weaken an installation, for
-example a wildcard `CORS_ALLOW_ORIGINS`, the policy import API, or
-`REQUIRE_GOVERNANCE_SIGNATURES=false` in production. The error says why. The full
-list is in the chart's reference.
+example a wildcard `CORS_ALLOW_ORIGINS`, `POLICY_IMPORT_ENABLED=true` (the policy
+import API), or `REQUIRE_GOVERNANCE_SIGNATURES=false` in production. The error says
+why. The full list is in the chart's reference.
 
 **Optional:** `receptor.enabled=true` adds a secured Receptor controller for Ansible
 deployments ([Adding a Receptor execution node](HELP_RECEPTOR_NODES.md)).

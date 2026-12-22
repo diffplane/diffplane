@@ -10,9 +10,10 @@ The approach follows [Stategraph](https://github.com/stategraph/stategraph):
 * work is declared as a **transaction** over resource addresses;
 * conflicts are found **per resource**, not by locking the whole state.
 
-Together these give fine-grained control over deployments. Two applies on different
-parts of one state can run at the same time. A run cannot change anything it did
-not declare. Protected resources change only through an approved Diffplane change.
+As a result, two applies on different parts of one state can run at the same time,
+a write that changes a managed instance outside the transaction's scope is refused,
+and protected resources change only through a transaction opened for an approved
+Diffplane change.
 
 ```
  terraform / tofu                         Diffplane (tfstate_backend)                  tfstate-db (Postgres)
@@ -231,7 +232,7 @@ What the transaction gives you:
 | **Pinned to a plan** | `base_serial`: the serial of the state a saved plan was made from (a plan file is a zip whose `tfstate` entry holds it). Until its first write, the transaction serves Terraform that version, not the live one, so `apply plan.out` is not refused as stale merely because others changed *other* resources meanwhile. If anything in the scope changed since, opening (or locking) is refused with **409**, before Terraform changes anything. |
 | **Merging** | If others wrote since, their changes and these are compared per instance. When they do not overlap, these changes are applied on top of the live version, and nothing the others wrote is lost. When they do overlap, the answer is **409**: plan again. |
 | **Protected resources** | A workspace can list patterns (`*` = all) that only a transaction of a change **approved for the workspace's environment** may change. The deployment window is checked too, as for any deployment. Whole-state writes may never change them. |
-| **Expiry** | `ttl_seconds` (default 1 h, max 24 h). An expired transaction loses its lock and credentials. |
+| **Expiry** | `ttl_seconds` (default 1 h, `TFSTATE_TX_TTL_SECONDS`; at least 60 s and at most 24 h, `TFSTATE_TX_MAX_TTL_SECONDS`). An expired transaction loses its lock and credentials. |
 | **Commit / abort** | Ends the transaction. Writes are already live as they arrive. Abort does not undo them, because they record infrastructure that exists. |
 
 **When Terraform says `HTTP error: 403`.** Terraform shows only the status code, and
@@ -263,7 +264,7 @@ The apply job:
    prints why Diffplane refused anything, which Terraform reduces to
    `HTTP error: 403`.
 
-What that gives, as tested against a running Diffplane with OpenTofu 1.11:
+What that gives:
 
 | situation | result |
 |---|---|
@@ -280,8 +281,11 @@ to wait.
 ## Deployments
 
 A repository whose Terraform deploy settings name a state workspace runs each
-deployment in a transaction. That transaction is tied to the deployment's approved
-change, so it may touch protected resources:
+deployment in a transaction. Its scope is `state.scope` from the deploy settings
+(default `["*"]`). The transaction is opened for the deployment's change and marked
+approved, because the deployment was authorised before it was queued, so it may
+touch protected resources. If the workspace belongs to another environment than the
+deployment, the transaction is refused:
 
 ```json
 { "executor": "terraform",
@@ -289,13 +293,16 @@ change, so it may touch protected resources:
                 "state": { "workspace": "production-net", "scope": ["module.vpc"] } } }
 ```
 
-`state` can also be set per datacenter. The executor
+`state` can also be set per datacenter. The transaction's address is built from
+`TFSTATE_EXECUTOR_URL` (or `TFSTATE_PUBLIC_URL`). The executor
 (`examples/terraform/terraform_server.py`) is given the transaction's address and
-credentials as `TF_HTTP_*` variables, never in a file. An override file replaces
-whatever backend the configuration declares, and Terraform waits for overlapping
-locks (`TF_LOCK_TIMEOUT`, default 10 m). The transaction is committed when the
-deployment succeeds and aborted otherwise. If the plugin is disabled, such
-deployments fail with a clear message.
+credentials as `TF_HTTP_*` variables. An override file
+(`zz_diffplane_backend_override.tf`) replaces whatever backend the configuration
+declares, and Terraform waits for overlapping locks (`TF_LOCK_TIMEOUT`, default
+10m). On a [governed runner](GOVERNED_RUNNERS.md) the job script does the same, with
+`-lock-timeout=10m`. The transaction is committed when the deployment succeeds and
+aborted otherwise. If the plugin is disabled, such deployments fail with the message
+that the tfstate_backend plugin is not enabled.
 
 ## Versions, history, rollback
 
@@ -405,7 +412,7 @@ work.
 ### Verifying
 
 ```bash
-# one workspace, or the whole store (admin)
+# one workspace, or the whole store (admin or auditor)
 curl -b cookies …/api/plugins/tfstate_backend/workspaces/production-net/verify
 curl -b cookies …/api/plugins/tfstate_backend/verify
 
@@ -416,7 +423,7 @@ TFSTATE_DATABASE_URL=… DATABASE_URL=… LEDGER_HMAC_KEY=… GOVERNANCE_TRUSTED
 ```
 
 Each workspace's overview has the same check (**Integrity → Verify ledger**, for
-admins), and the version list shows each version's ledger status and chain hash.
+admins and auditors), and the version list shows each version's ledger status and chain hash.
 
 The report walks every version: its content against its digest, its place in the
 chain, its chain hash, and its signature. It also checks the workspace's head and
@@ -457,8 +464,8 @@ could not save.
 * State format version 4 (Terraform ≥ 0.12, every OpenTofu).
 * Terraform's http backend has no workspaces (`terraform workspace`): one Diffplane
   workspace is one address.
-* `TFSTATE_MAX_STATE_BYTES` caps a pushed state (default 256 MiB). Tested with real
-  states of up to 1,261 instances / 2.5 MB: write about 1.4 s, read under 0.1 s.
+* `TFSTATE_MAX_STATE_BYTES` caps a pushed state (default 256 MiB); a larger one is
+  refused with 413.
 * Writes to one workspace are serialized with a row lock, so several Diffplane
   replicas are safe. Different workspaces never wait for each other.
 * Outputs are merged per output name. When two transactions change the same output,

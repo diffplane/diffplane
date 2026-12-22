@@ -53,7 +53,7 @@ pytest tests/unit                                   # unit tests, no services ne
 PLAYWRIGHT_NO_WEBSERVER=1 npx playwright test tests/mermaid_rendering.spec.ts   # graphs, no stack needed
 python scripts/verify_docs.py --no-runtime          # docs: links, snippets, stale strings
 opa test policies -v                                # Rego policy tests
-pip-audit -r requirements.txt -r requirements-dev.txt   # must report no known vulnerabilities
+pip-audit -r requirements.txt -r requirements-dev.txt   # no known vulnerabilities (CI ignores the IDs listed in ci.yml)
 ```
 
 Against a running stack:

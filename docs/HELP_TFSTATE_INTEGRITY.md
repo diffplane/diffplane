@@ -3,7 +3,8 @@
 ![network-production verifies; dns-production has a forged version appended in the database: it does not verify, Terraform's read is refused and audited, an admin rolls back and verification keeps reporting the forged row](images/gifs/tfstate-ledger.gif)
 
 When Diffplane keeps your Terraform or OpenTofu state (the optional State Backend
-plugin), Terraform reads only what Diffplane wrote. The protections are the ones
+plugin, enabled with `TFSTATE_DATABASE_URL`), Terraform is given only versions that
+verify. The protections are the ones
 Diffplane uses for approvals and its audit log:
 * each state version is hash-chained to the one before it and signed with the
   governance key;
@@ -81,7 +82,8 @@ TFSTATE_DATABASE_URL=… DATABASE_URL=… LEDGER_HMAC_KEY=… GOVERNANCE_TRUSTED
   python -m plugins.tfstate_backend.verify          # exit 0 intact, 1 problems, 2 could not check
 ```
 
-Alert on any exit code other than `0`. The admin API offers the same check for one
+`verify` exits `2` when no trusted public key is configured. Alert on any exit code
+other than `0`. The API offers the same check to admins and auditors for one
 workspace (`GET /api/plugins/tfstate_backend/workspaces/<name>/verify`) or the whole
 store (`GET /api/plugins/tfstate_backend/verify`).
 
@@ -91,11 +93,13 @@ With `DIFFPLANE_ENV=PRODUCTION`, Diffplane uses the state store only if:
 * it runs on Postgres;
 * Diffplane's login is neither a superuser nor the owner of the history tables;
 * the append-only triggers are enabled;
-* signing keys are configured.
+* a governance signing key is configured;
+* `LEDGER_HMAC_KEY` is set.
 
 Otherwise every Terraform call and page of the plugin answers **503** with the reason.
-This is checked again every few minutes, so triggers switched off later are noticed,
-and a fix needs no restart. A store that has run in production is never used by a
+A passed check is repeated every `TFSTATE_PROTECTION_CHECK_SECONDS` (default 300), so
+triggers switched off later are noticed; a refusal is checked again on every request,
+so a fix needs no restart. A store that has run in production is never used by a
 Diffplane started in another mode.
 
 `python migrate.py` sets up the two logins, as for Diffplane's own database. The

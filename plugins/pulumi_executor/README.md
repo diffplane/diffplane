@@ -1,51 +1,70 @@
 # Pulumi Executor Plugin
 
-This plugin integrates Pulumi stack deployment, execution tracking and health checking
-into Diffplane.
+This plugin registers remote Pulumi executors, sends them Pulumi commands over HTTP,
+and records each execution in Diffplane's database and audit log.
 
 > **Requires an executor you provide.** `docker-compose.yml` ships no
-> `pulumi-executor` service, so out of the box executor health reports `inactive` and
-> `POST /execute` records a failed execution. The plugin expects a remote runner that
-> exposes `/execute`, along the lines of the `terraform-executor` service.
+> `pulumi-executor` service, and this repository contains no Pulumi executor. The
+> plugin calls a remote service that implements the
+> [interface below](#executor-api-interface). Until one is registered,
+> `POST /execute` answers `404`; while a registered one cannot be reached, its health
+> check reports `inactive` and `POST /execute` records a failed execution.
 
 ## How It Works
 
-1.  **Executor Registration**: Remote Pulumi executor nodes (runners configured to execute Pulumi actions) register their details (such as host addresses) in Diffplane's database.
-2.  **Execution Scheduling**: When an operator initiates a deploy or preview command, Diffplane registers a `PulumiExecution` record and makes a request over HTTP to the target executor node's `/execute` endpoint.
-3.  **Command Execution**: The remote executor runs `pulumi preview` (for plan validation), `pulumi up` (for apply/deploy), or `pulumi destroy` (for tear-downs).
-4.  **Reporting**: Logs and exit codes are returned to Diffplane and stored under the execution log, with an audit log trail recorded.
+1.  **Executor registration**: an admin registers an executor (id, name, address,
+    optional `executor_metadata`) with `POST /executors`. Registering an existing id
+    updates it.
+2.  **Execution**: `POST /execute` stores a `PulumiExecution` record (status
+    `running`), writes an audit entry, and posts `{command, stack, variables}` to the
+    executor's `/execute` (timeout 30 seconds).
+3.  **Result**: an HTTP 200 answer marks the execution `completed` and stores the
+    answer's `output`; any other answer or a connection error marks it `failed` and
+    stores the response text or the error.
+
+Calls to the executor carry `Authorization: Bearer <PULUMI_EXECUTOR_TOKEN>` when that
+variable is set. An executor address without a scheme is called over `http://`.
 
 ## Endpoints
 
-*   `POST /api/plugins/pulumi_executor/executors`: Register or update a remote Pulumi executor node.
-*   `GET /api/plugins/pulumi_executor/executors`: List registered Pulumi executors.
-*   `GET /api/plugins/pulumi_executor/executors/{executor_id}/health`: Ping the remote executor's health check API.
-*   `POST /api/plugins/pulumi_executor/execute`: Trigger `preview`, `up`, or `destroy` command execution (see the approval gate below).
-*   `GET /api/plugins/pulumi_executor/executions`: List execution run history.
-*   `GET /api/plugins/pulumi_executor/executions/{execution_id}`: Retrieve detailed log output of a specific execution run.
+| Method and path | Role | |
+|---|---|---|
+| `POST /api/plugins/pulumi_executor/executors` | admin | Register or update an executor |
+| `GET /api/plugins/pulumi_executor/executors` | viewer | List registered executors |
+| `GET /api/plugins/pulumi_executor/executors/{executor_id}/health` | viewer | Call the executor's `GET /health`; sets its status to `active`, `error` (non-200) or `inactive` (unreachable) |
+| `POST /api/plugins/pulumi_executor/execute` | editor | Run a command (see the approval gate below) |
+| `GET /api/plugins/pulumi_executor/executions` | viewer | Execution history |
+| `GET /api/plugins/pulumi_executor/executions/{execution_id}` | viewer | One execution with its output |
 
 ## Approval Gate
 
-`preview` is read-only and needs the editor role. Every other command (`up`,
-`destroy`, `refresh`, `import`, ...) changes infrastructure, so it is refused unless:
+`preview` is the only read-only command. Its stack defaults to `dev`.
 
-*   the request carries `change_id` of a change that is **approved** for the targeted
-    environment (`environment` in the request, defaulting to the change's environment);
+Every other command (`up`, `destroy`, `refresh`, `import`, ...) changes
+infrastructure, so it is refused unless:
+
+*   the request carries `change_id` of a change that targets the environment
+    (`environment` in the request, defaulting to the change's environment) and is
+    **approved** for it;
 *   the OPA deployment window allows it. The check fails **closed**: if OPA cannot be
     reached the request is refused with `503` (unless `OPA_FAIL_OPEN=true`), and a
-    decision without `allow: true` is a denial.
+    decision without `allow: true` is a denial;
+*   the request sets no `variables` (`400` otherwise);
+*   the stack is the one for that environment: `executor_metadata.stacks[environment]`
+    when the executor's metadata has a `stacks` map, otherwise the environment's name.
+    A request may leave `stack` out or repeat that value; any other stack is refused
+    with `400`.
 
-Allowed and refused attempts are both written to the audit log, and the execution
-records `triggered_by`. Variable values are forwarded to the executor but never
-stored; the execution keeps only `variable_names`. Previously any editor could run
-`pulumi up`/`destroy` without an approved change.
+Refused attempts and started executions are written to the audit log, and the
+execution records `triggered_by`. Variable values are forwarded to the executor but
+never stored; the execution keeps only `variable_names`.
 
 ## Executor API Interface
 
-Remote Pulumi executors must expose the following interface:
+A remote Pulumi executor must expose:
 
-*   `GET /health`: Returns HTTP 200 with executor details.
-*   `POST /execute`: Accepts JSON payload containing:
+*   `GET /health`: HTTP 200 when healthy; the JSON body is returned as `details`.
+*   `POST /execute`: accepts
     ```json
     {
       "command": "preview",
@@ -53,10 +72,11 @@ Remote Pulumi executors must expose the following interface:
       "variables": {}
     }
     ```
-    And returns:
+    and answers HTTP 200 on success with
     ```json
     {
       "status": "completed",
       "output": "Pulumi preview logs..."
     }
     ```
+    Diffplane reads only the HTTP status and `output`.
