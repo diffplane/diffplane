@@ -195,7 +195,9 @@ not cover:
 What it does not replace: ServiceNow or Jira as your ticketing system (no
 integration yet), Drata or Vanta for a whole SOC 2 programme (Diffplane covers change
 management), Ansible Automation Platform's inventories and job templates, or the multi-cloud asset
-inventory and code generation for unmanaged resources of Firefly or ControlMonkey. Product
+inventory and code generation for unmanaged resources of Firefly or ControlMonkey, or AI
+agents that investigate and fix drift, such as CloudThinker (their merge requests
+still need Diffplane's approvals before they deploy). Product
 names are their owners' trademarks; the comparison reflects their public
 documentation as of December 2026.
 
