@@ -190,7 +190,6 @@ not cover:
 | Terraform state service | HCP Terraform state, Stategraph | State backend with per-resource transactions and a ledger ([state](docs/TFSTATE_BACKEND.md)) |
 | Ansible approvals | Approval steps in Red Hat Ansible Automation Platform | Approved, signed Ansible runs through Receptor ([Receptor](docs/RECEPTOR_INTEGRATION.md)) |
 | Cost estimation | Infracost Cloud | Cost per plan, an extra approver above a threshold ([cost](docs/TOFU_COST_ESTIMATION.md)) |
-| Building change controls into your pipelines (consulting) | Compliance DevSecOps consultancies such as ControlsOps | Separation of duties, approval before apply, OPA gates and deployment evidence as ready software rather than a pipeline built per client ([governed runners](docs/GOVERNED_RUNNERS.md#soc-2-controls)) |
 | SOC 2 change-management evidence | The change-management part of Drata or Vanta | CC8.1 evidence produced as you deploy ([frameworks](docs/COMPLIANCE_FRAMEWORKS.md)) |
 
 What it does not replace: ServiceNow or Jira as your ticketing system (no
@@ -199,8 +198,7 @@ management), Ansible Automation Platform's inventories and job templates, or the
 inventory and code generation for unmanaged resources of Firefly or ControlMonkey, or AI
 agents that investigate and fix drift, such as CloudThinker (their merge requests
 still need Diffplane's approvals before they deploy), developer self-service
-catalogs and preview environments such as Massdriver's, the gap analysis and audit support a compliance consultancy or
-auditor provides, or cloud security platforms
+catalogs and preview environments such as Massdriver's, or cloud security platforms
 such as Wiz that watch the running cloud (Diffplane scans the code before it deploys). Product
 names are their owners' trademarks; the comparison reflects their public
 documentation as of December 2026.
