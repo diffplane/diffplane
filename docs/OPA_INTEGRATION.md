@@ -71,7 +71,7 @@ export OPA_TOKEN=...   # the same value OPA was started with
 Location: `policies/change_approval.rego`
 
 **Features:**
-- Auto-approve low-risk dev changes
+- No auto-approval: every change needs two approvers other than its author, which Diffplane enforces whatever the policy says; rules may only add requirements
 - Require approval for production
 - Role-based approver authorization
 - Multi-approver for high-risk changes

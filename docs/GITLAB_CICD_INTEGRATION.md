@@ -234,6 +234,11 @@ Control which pipelines require manual approval:
 }
 ```
 
+> **Not a deployment approval.** `auto_approve_patterns` only sets the *approval
+> status shown for a monitored pipeline* (for example to hide routine branch
+> pipelines from the queue). It never counts toward a change's approvals: deploying
+> still needs two approvers other than the author on the exact commit.
+
 **Approval Workflow:**
 
 1. **Pipeline Triggered** - Developer pushes to GitLab
