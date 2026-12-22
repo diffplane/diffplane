@@ -197,7 +197,8 @@ integration yet), Drata or Vanta for a whole SOC 2 programme (Diffplane covers c
 management), Ansible Automation Platform's inventories and job templates, or the multi-cloud asset
 inventory and code generation for unmanaged resources of Firefly or ControlMonkey, or AI
 agents that investigate and fix drift, such as CloudThinker (their merge requests
-still need Diffplane's approvals before they deploy). Product
+still need Diffplane's approvals before they deploy), or cloud security platforms
+such as Wiz that watch the running cloud (Diffplane scans the code before it deploys). Product
 names are their owners' trademarks; the comparison reflects their public
 documentation as of December 2026.
 
