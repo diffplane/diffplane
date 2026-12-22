@@ -3,7 +3,16 @@
 ![A production change with no security scan needs three approvers; after a new commit the earlier approval is listed but no longer counted](https://diffplane.dev/assets/media/approvals.gif)
 
 Every change needs approval from people other than its author before it can be
-deployed (four-eyes). Anyone with the **editor** role or above can approve or reject.
+deployed (four-eyes). Approvals are given in one of two places:
+
+* **In Diffplane**: in the UI, or with `POST /api/changes/{change_id}/approve` and the
+  reviewed `commit_sha`. Anyone with the **editor** role or above can approve or reject.
+* **On the GitLab merge request**, when an admin has turned this on for the
+  repository and target. Diffplane reads the approval and records it as that
+  person's decision ([Approving in GitLab instead](#approving-in-gitlab-instead)).
+
+Either way, for a change bound to a commit Diffplane counts only the approvals
+recorded for the commit being deployed (`services/approvals.py`).
 
 ## What you see
 
@@ -21,16 +30,25 @@ do not need to type it.
 
 ## How many approvals are needed
 
-By default two people other than the author. A **third** approver is needed when:
+At least two people other than the author: Diffplane never accepts fewer. Without a
+policy engine (`OPA_SERVER` unset) the number is always two. With OPA, the policy's
+`required_approvers` can raise it. The shipped policy (`policies/change_approval.rego`)
+asks for a **third** approver when:
 
 * the commit's security scan found something serious (a vulnerability exploited in
-  the wild, public exploit code, a critical finding, or new high/critical findings);
-  or
+  the wild, public exploit code, a critical finding, or high/critical findings its
+  default branch does not have); or
 * it is a **production** change and its commit has **no security result yet**.
-  Not scanned is not treated as clean.
+  Not scanned is not treated as clean; or
+* the change raises the monthly cost above its workspace's cost rule threshold
+  ([cost estimation](TOFU_COST_ESTIMATION.md)).
 
-Your organisation's policies can change these numbers; the approval line always shows
-the number that applies.
+If OPA is configured but gives no usable answer, the change cannot be approved or
+deployed (unless `OPA_FAIL_OPEN=true`, which falls back to two). The approval line
+shows the number that applies.
+
+For a change with a single target, one current rejection is decisive: it is not
+deployable while anyone's newest decision on the current commit is a rejection.
 
 ## Approvals belong to what you reviewed
 
@@ -41,7 +59,8 @@ change says it will run.
 
 If any of these changes, earlier approvals stop counting and the change goes back to
 review. Most often this is a new commit pushed to the branch: reviewers then approve
-the new commit. Nobody can approve one commit and deploy another.
+the new commit. A deployment runs the commit its approvals were recorded for, and the
+worker refuses it if the change has moved on.
 
 Approvals are also **signed** by Diffplane. An approval written into the database by
 any other means does not count (in production; see
@@ -56,10 +75,11 @@ targets are independent. Rejecting PRODUCTION rejects the release; STAGING stays
 
 ## Approving in GitLab instead
 
-Reviewers can approve a release on its **merge request in GitLab**. They don't need
-to open Diffplane. Diffplane reads the approval, records it as that person's decision
-and signs it. From then on it is Diffplane's own record, kept in its database whatever
-later happens to the merge request.
+When an admin has enabled it for a repository's release target, reviewers can approve
+a release on its **merge request in GitLab**. Diffplane reads the approval, records
+it as that person's decision for the release's current commit and signs it. From then
+on it is Diffplane's own record, kept in its database whatever later happens to the
+merge request, and it counts under the same rules as an approval made in Diffplane.
 
 In the change, such an approval is marked with a link to the merge request:
 
@@ -83,6 +103,9 @@ It counts when all of these hold:
   enough: anyone can register a name on GitLab.com.
 * **The usual rules**: you are an editor or admin in Diffplane, and not an author of
   the release.
+* **It is your newest decision.** If you already approved that target and commit in
+  Diffplane, or decided in Diffplane after approving in GitLab, the GitLab approval
+  is not recorded (`already decided in Diffplane`).
 
 An approval that doesn't count is listed in the **Audit Log** as a refused
 `change.approve` with the reason, for example `given before Diffplane saw commit
@@ -92,8 +115,9 @@ Withdrawing an approval in GitLab does not withdraw it in Diffplane. To stop a
 release, **Reject** it in Diffplane. If you reject in Diffplane after approving in
 GitLab, your rejection is the decision that counts.
 
-Diffplane reads approvals on every release sync: within 30 seconds of approving
-(the watch interval), or at once when GitLab can deliver webhooks.
+Diffplane reads approvals on every release sync: the watch runs every 30 seconds
+(`GITLAB_RELEASE_WATCH_SECONDS`), and a GitLab merge request webhook queues a sync
+shortly after the event.
 
 ## Changing your mind
 
@@ -114,6 +138,7 @@ deleted by an admin.
 | `You authored this change and cannot approve it.` | Four-eyes: ask someone else. For release changes, authors of the merged merge requests cannot approve either |
 | `The branch moved: it is at ..., not .... Review the new commit before deciding.` | A new commit arrived while you were reviewing. Reload and review it |
 | `This change is bound to commit ...; send the commit_sha you reviewed.` | API callers must say which commit they reviewed |
+| `Change is already approved` / `You have already approved this change.` | Nothing to do |
 | `This change deploys to STAGING, PRODUCTION; say which one you decide on (environment).` | Release change: choose a target |
 | `This change has decisions or deployments and is kept as a record. Reject it instead.` | Decided changes cannot be deleted |
 | `The decision cannot be signed, so it was not recorded` | The server's signing service is unavailable. Tell an administrator |

@@ -2,55 +2,71 @@
 
 ## Overview
 
-Diffplane now integrates with **GitLab CI/CD** and **GitHub Actions** to provide pre-deployment visibility and approval gates.
+The `gitlab_cicd` and `github_actions` plugins record GitLab pipelines and GitHub
+Actions workflow runs in Diffplane, with their jobs and an approval status per
+pipeline/run.
 
-## Quick Setup (5 minutes)
+The approval status is a record in Diffplane only: GitLab and GitHub are not told
+about it, nothing waits for it, and it never counts toward a Change's approvals.
+Deployments need a Change approved for the exact commit being deployed
+(`services/approvals.py`).
+
+All endpoints except the webhooks need a signed-in user. With local accounts:
+
+```bash
+curl -c cookies.txt -F username=admin -F password=... http://localhost:8080/login
+```
+
+then add `-b cookies.txt` to each call below (or send a Keycloak bearer token).
+
+## Quick Setup
 
 ### For GitLab
 
 ```bash
-# 1. Create connection
+# 1. Create connection (admin)
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
-  -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{
     "connection_name": "my-gitlab",
     "gitlab_url": "https://gitlab.com",
-    "access_token": "YOUR_GITLAB_TOKEN"
+    "access_token": "YOUR_GITLAB_TOKEN",
+    "webhook_secret": "YOUR_WEBHOOK_SECRET"
   }'
 # → Returns: {"id": 1, ...}
 
-# 2. Add project
+# 2. Add project (editor); "project" is an ID, a group/project path or the project URL
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
-  -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{
     "connection_id": 1,
-    "project_id": YOUR_PROJECT_ID,
-    "project_name": "myapp",
-    "project_path": "myorg/myapp",
+    "project": "myorg/myapp",
     "require_approval": true,
     "auto_approve_patterns": ["develop", "staging"]
   }'
 
 # 3. Configure webhook in GitLab UI
 # Project → Settings → Webhooks
-# URL: http://localhost:8080/api/plugins/gitlab_cicd/webhook
-# Events: ✅ Pipeline events, ✅ Job events
+# URL: https://your-diffplane.example.com/api/plugins/gitlab_cicd/webhook
+# Secret token: YOUR_WEBHOOK_SECRET
+# Events: Pipeline events, Job events (Merge request and Push events for the release sync)
 ```
 
 ### For GitHub
 
 ```bash
-# 1. Create connection
+# 1. Create connection (admin)
 curl -X POST http://localhost:8080/api/plugins/github_actions/connections \
-  -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{
     "connection_name": "my-github",
-    "access_token": "YOUR_GITHUB_TOKEN"
+    "access_token": "YOUR_GITHUB_TOKEN",
+    "webhook_secret": "YOUR_WEBHOOK_SECRET"
   }'
 
-# 2. Add repository
+# 2. Add repository (editor)
 curl -X POST http://localhost:8080/api/plugins/github_actions/repositories \
-  -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{
     "connection_id": 1,
     "owner": "myorg",
@@ -61,37 +77,45 @@ curl -X POST http://localhost:8080/api/plugins/github_actions/repositories \
 
 # 3. Configure webhook in GitHub UI
 # Repository → Settings → Webhooks
-# URL: http://localhost:8080/api/plugins/github_actions/webhook
-# Events: ✅ Workflow runs, ✅ Workflow jobs
+# URL: https://your-diffplane.example.com/api/plugins/github_actions/webhook
+# Content type: application/json, Secret: YOUR_WEBHOOK_SECRET
+# Events: Workflow runs, Workflow jobs
 ```
+
+Without a webhook secret (on the connection or in `GITLAB_WEBHOOK_SECRET` /
+`GITHUB_WEBHOOK_SECRET`) every webhook is rejected with 401, unless
+`WEBHOOK_REQUIRE_SIGNATURE=false`.
 
 ## Common Operations
 
-### View Pending Approvals
+### View Pending Pipelines/Runs
 
 **GitLab:**
 ```bash
-curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?approval_status=pending"
+curl -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?approval_status=pending"
 ```
 
 **GitHub:**
 ```bash
-curl "http://localhost:8080/api/plugins/github_actions/runs?approval_status=pending"
+curl -b cookies.txt "http://localhost:8080/api/plugins/github_actions/runs?approval_status=pending"
 ```
 
 ### Approve a Pipeline/Run
 
+Sets the approval status of a `pending` pipeline/run (editor). The `id` is Diffplane's
+record id from the list above, not GitLab's or GitHub's.
+
 **GitLab:**
 ```bash
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/PIPELINE_ID/approve \
-  -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{"approved": true, "comment": "LGTM"}'
 ```
 
 **GitHub:**
 ```bash
 curl -X POST http://localhost:8080/api/plugins/github_actions/runs/RUN_ID/approve \
-  -H "Content-Type: application/json" \
+  -b cookies.txt -H "Content-Type: application/json" \
   -d '{"approved": true, "comment": "LGTM"}'
 ```
 
@@ -104,153 +128,72 @@ curl -X POST http://localhost:8080/api/plugins/github_actions/runs/RUN_ID/approv
 
 ## CI/CD Configuration
 
-### GitLab `.gitlab-ci.yml`
+Recording pipelines needs no change to `.gitlab-ci.yml` or to GitHub workflows: the
+webhooks are enough.
 
-Add approval gate to your pipeline:
-
-```yaml
-stages:
-  - build
-  - test
-  - wait-approval  # ← New stage
-  - deploy
-
-# ... build and test jobs ...
-
-wait-for-approval:
-  stage: wait-approval
-  script:
-    - |
-      # Poll Diffplane for approval
-      while true; do
-        STATUS=$(curl -s "http://diffplane/api/plugins/gitlab_cicd/pipelines?pipeline_id=$CI_PIPELINE_ID" | jq -r '.[0].approval_status')
-        
-        if [ "$STATUS" = "approved" ]; then
-          echo "✅ Approved!"
-          exit 0
-        elif [ "$STATUS" = "rejected" ]; then
-          echo "❌ Rejected"
-          exit 1
-        fi
-        
-        echo "Waiting for approval..."
-        sleep 30
-      done
-  only:
-    - main  # Only for production deployments
-
-deploy:
-  stage: deploy
-  script:
-    - echo "Deploying to production"
-    - kubectl apply -f k8s/
-  only:
-    - main
-```
-
-### GitHub Actions `.github/workflows/deploy.yml`
-
-```yaml
-name: Deploy
-on:
-  push:
-    branches: [main]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - run: echo "Building..."
-
-  wait-for-approval:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Wait for approval
-        run: |
-          while true; do
-            STATUS=$(curl -s "${{ secrets.DIFFPLANE_URL }}/api/plugins/github_actions/runs?run_id=${{ github.run_id }}" | jq -r '.[0].approval_status')
-            
-            if [ "$STATUS" = "approved" ]; then
-              echo "✅ Approved!"
-              exit 0
-            elif [ "$STATUS" = "rejected" ]; then
-              echo "❌ Rejected"
-              exit 1
-            fi
-            
-            echo "Waiting for approval..."
-            sleep 30
-          done
-
-  deploy:
-    needs: wait-for-approval
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Deploying to production"
-```
+To deploy from GitLab CI under Diffplane's approval rules, the deploy job asks
+Diffplane to deploy (`POST /api/ci/gitlab/deployments` with the job's ID token), and
+Diffplane runs it only for a Change approved at that commit. See
+[examples/gitlab-ci-datacenters](../examples/gitlab-ci-datacenters/README.md).
+There is no equivalent for GitHub Actions.
 
 ## Auto-Approve Patterns
-
-Control which branches require manual approval:
 
 ```json
 {
   "require_approval": true,
-  "auto_approve_patterns": [
-    "develop",      // Exact match
-    "staging",      // Exact match
-    "feature/*",    // Wildcard - all feature branches
-    "hotfix/*",     // Wildcard - all hotfixes
-    "release/*"     // Wildcard - all release branches
-  ]
+  "auto_approve_patterns": ["develop", "staging", "feature/", "hotfix/", "release/"]
 }
 ```
 
+When a pipeline/run is first recorded and `require_approval` is true, its status is
+`approved` if the branch equals a pattern or starts with it, else `pending`. Patterns
+are prefixes, not globs (`feature/*` matches nothing but a branch literally starting
+with `feature/*`).
+
 **Behavior:**
-- Branch `main` → NOT in patterns → **Requires approval** ⏳
-- Branch `develop` → In patterns → **Auto-approved** ✅
-- Branch `feature/new-ui` → Matches `feature/*` → **Auto-approved** ✅
+- Branch `main` → no pattern matches → `pending`
+- Branch `develop` → equals `develop` → `approved`
+- Branch `feature/new-ui` → starts with `feature/` → `approved`
 
 ## Useful Queries
 
 ### List All Pipelines for a Project
 
-**GitLab:**
+**GitLab** (`project_id` is Diffplane's project id):
 ```bash
-curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?project_id=1&limit=20"
+curl -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?project_id=1&limit=20"
 ```
 
 ### List Running Pipelines
 
 **GitLab:**
 ```bash
-curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?status=running"
+curl -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?status=running"
 ```
 
 **GitHub:**
 ```bash
-curl "http://localhost:8080/api/plugins/github_actions/runs?status=in_progress"
+curl -b cookies.txt "http://localhost:8080/api/plugins/github_actions/runs?status=in_progress"
 ```
 
 ### Get Pipeline Jobs
 
 **GitLab:**
 ```bash
-curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/jobs"
+curl -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123/jobs"
 ```
 
 ### Manual Sync (Backfill Historical Pipelines)
 
 **GitLab:**
 ```bash
-curl -X POST "http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=50"
+curl -X POST -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=50"
 ```
 
 **GitHub:**
 ```bash
-curl -X POST "http://localhost:8080/api/plugins/github_actions/repositories/1/sync?limit=50"
+curl -X POST -b cookies.txt "http://localhost:8080/api/plugins/github_actions/repositories/1/sync?limit=50"
 ```
 
 ## Troubleshooting
@@ -258,83 +201,59 @@ curl -X POST "http://localhost:8080/api/plugins/github_actions/repositories/1/sy
 ### Webhooks Not Working
 
 1. **Check webhook configuration:**
-   - GitLab: Project → Settings → Webhooks → Recent Deliveries
+   - GitLab: Project → Settings → Webhooks → Recent events
    - GitHub: Repository → Settings → Webhooks → Recent Deliveries
+
+   401: the secret does not match, or none is configured. 409: refused by the replay
+   check (a payload already received in the last 24 hours, or a stale timestamp).
 
 2. **Verify URL is accessible:**
    ```bash
    curl http://your-diffplane-url/api/plugins/gitlab_cicd/webhook
-   # Should return: {"detail":"Method Not Allowed"}
-   # (POST is required, but this confirms URL works)
+   # Returns {"detail":"Method Not Allowed"}: the route exists (it accepts POST only)
    ```
 
 3. **Check Diffplane logs:**
    ```bash
-   docker logs diffplane-app | grep gitlab_cicd
-   docker logs diffplane-app | grep github_actions
+   docker compose logs app | grep -i -E "gitlab|github"
    ```
 
 ### Pipeline Not Found
 
-Run manual sync:
+Pipeline events are stored only for monitored projects. Run a manual sync:
 ```bash
-curl -X POST "http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=10"
+curl -X POST -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=10"
 ```
 
-### Approval Not Working
+### Approve Refused
 
-1. Check approval status:
-   ```bash
-   curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123"
-   ```
+`POST .../approve` answers 400 when the pipeline/run has `approval_required: false`
+(its project had `require_approval` off when it was recorded) or its status is not
+`pending` (already approved, auto-approved or rejected):
 
-2. Verify approval required:
-   ```json
-   {
-     "approval_required": true,
-     "approval_status": "pending"  // Should be "pending"
-   }
-   ```
+```bash
+curl -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/pipelines/123"
+curl -b cookies.txt "http://localhost:8080/api/plugins/gitlab_cicd/projects/1"
+```
 
-3. Check if auto-approved:
-   ```bash
-   # View project config
-   curl "http://localhost:8080/api/plugins/gitlab_cicd/projects/1"
-   # Check if branch matches auto_approve_patterns
-   ```
+With OPA configured, a 403 means the `diffplane/approval/allow` policy refused the
+approver.
 
-## Security Best Practices
+## Security
 
-1. **Use HTTPS** for webhook URLs
-2. **Configure webhook secrets** (validate signatures)
-3. **Rotate tokens** every 90 days
-4. **Use role-based access**:
-   - `viewer` - View pipelines
-   - `editor` - Approve/reject
-   - `admin` - Manage connections
-5. **Audit approvals** regularly
+1. Use HTTPS for webhook URLs.
+2. Configure webhook secrets; they are required unless `WEBHOOK_REQUIRE_SIGNATURE=false`.
+3. Set `ENCRYPTION_KEY` so access tokens and webhook secrets are encrypted at rest.
+4. Roles: `viewer` reads, `editor` adds projects/repositories, syncs and approves,
+   `admin` manages connections.
 
 ## Next Steps
 
-- Read full documentation:
-  - [GitLab CI/CD Integration](./GITLAB_CICD_INTEGRATION.md)
-  - [CI/CD Integration Summary](./CICD_INTEGRATION_SUMMARY.md)
-- See complete example: [examples/gitlab-cicd-example.md](../examples/gitlab-cicd-example.md)
-- Integrate with ArgoCD for end-to-end automation
-- Enable audit logging for compliance
-- Set up notifications for approval requests
+- [GitLab CI/CD Integration](./GITLAB_CICD_INTEGRATION.md)
+- [CI/CD Integration Summary](./CICD_INTEGRATION_SUMMARY.md)
+- [examples/gitlab-cicd-example.md](../examples/gitlab-cicd-example.md)
 
 ## API Documentation
 
-Full API reference available at:
-- GitLab: `http://localhost:8080/docs#/gitlab_cicd`
-- GitHub: `http://localhost:8080/docs#/github_actions`
-
-(FastAPI automatically generates interactive API docs)
-
-## Support
-
-For issues or questions:
-1. Check logs: `docker logs diffplane-app`
-2. Review documentation in `docs/`
-3. Verify database migrations applied: `psql -l`
+FastAPI's interactive docs list every route: `http://localhost:8080/docs`. Each plugin
+also has its own at `/api/plugins/<name>/docs`.

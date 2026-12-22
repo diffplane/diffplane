@@ -1,8 +1,6 @@
 # Diffplane — Architecture & Feature Matrix
 
-Reflects the code as it stands. Where something is partially implemented or absent,
-it says so; this document is meant to be trustworthy about gaps rather than
-aspirational.
+Describes the code as it stands, including what is partial or missing.
 
 ---
 
@@ -11,10 +9,20 @@ aspirational.
 ```
 core/                  imported by everything, imports nothing from the app
   settings.py          configuration (pydantic-settings)
-  db.py                engine, SessionLocal, the single declarative Base
-  models.py            Change, Plan, Deployment
+  db.py                engine, SessionLocal, the declarative Base of the main database
+  models.py            Change, ChangeApproval, Plan, Deployment, DeploymentRecord,
+                       DeployConfig, VcsIdentity, DeployPermission, SecurityKey,
+                       release notes and compliance template models
   security.py          session cookie, Keycloak JWT, RBAC, risk bands
   policy.py            shared OPA client accessor
+  compliance.py        compliance controls, evidence, signed attestations
+  crypto.py            password hashing, field encryption
+  environment.py       DIFFPLANE_ENV: production or development mode
+  ledger.py            hash chaining and attestation signing
+  signer.py            signatures on approvals, deployment orders, audit checkpoints
+  security_headers.py  browser security headers
+  startup_checks.py    refuses unsafe configuration in production
+  change_ref.py, static_files.py, version.py
 
 main.py                composition only: config, middleware, router table, lifecycle
 
@@ -22,13 +30,21 @@ api/                   routers, one module per resource
   schemas.py           request/response models
   deps.py              HTTP-layer dependencies
   system.py            login/logout, health, readiness, plugin registry, served UI
+  api_docs.py          per-plugin OpenAPI documents (PLUGIN_APIS.md)
   changes.py           change CRUD, deletion, policy evaluation
   approvals.py         the four-eyes workflow: approve, reject, approval state
   deployments.py       trigger, status, logs, rollback
+  deployment_records.py  per-deployment ledger records: read, verify, export
+  ci_deploy.py         deployments requested by GitLab CI
+  deploy_configs.py    per-repository deploy settings
+  identities.py        links between VCS accounts and Diffplane users
   plans.py             plan ingestion
   audit.py             audit log query and chain verification
   notifications.py     channel configuration
-  policies.py          Rego management, compliance templates
+  policies.py          Rego management, compliance note templates
+  compliance.py        compliance controls, evidence, attestations (/api/compliance)
+  compliance_templates.py, release_notes.py   release notes in compliance formats
+  security_keys.py     users' FIDO2 security keys
 
 services/              logic that outlives a request
   deployment.py        submitting and polling a deployment through Receptor
@@ -38,21 +54,28 @@ services/              logic that outlives a request
   reconciliation.py    reports queue state at startup
   approvals.py         four-eyes approver counting
   notifications.py     process-wide notification manager
+  deploy_orders.py     signed deployment orders
+  deployment_records.py, deployment_records_pdf.py   per-deployment ledger
+  audit_integrity.py   audit chain verification, signed exported checkpoints
+  risk.py              risk score with its terms (from OPA)
+  executors.py, deploy_config.py, targets.py, policy_check.py,
+  release_notes.py, release_notes_pdf.py, compliance_templates.py,
+  security_keys.py, user_directory.py
 
-`services.deployment` imports neither the application nor the `api/` layer, so a
-worker process can call it unchanged -- the groundwork for moving deployments off
-in-process background tasks.
+`services.deployment` imports neither the application nor the `api/` layer, so the
+worker (`services/worker.py`) can run it in a separate process.
 
-templates/compliance/  SOX and PCI note templates, as files
+templates/compliance/  compliance note templates (SOX, PCI, SOC 2, ISO 27001,
+                       NIST 800-53 CM-3, HIPAA, ITIL, DORA), as files
 
 webhook_signatures.py  inbound webhook verification (HMAC / shared token)
 audit_log.py           audit model and logger
 notifications.py       Slack / Teams / email clients
 opa_client.py          OPA HTTP client
 webhook_replay_protection.py   deduplication and replay windows
-migrate.py             migration runner with a checksum ledger
+migrate.py             runs Alembic migrations (main, facts and state databases) and grants
 
-plugins/               11 auto-discovered plugins
+plugins/               17 auto-discovered plugins
 web/                   vanilla-JS single-page frontend
 policies/              Rego policies loaded by OPA
 alembic/versions/      schema revisions (Alembic)
@@ -78,7 +101,9 @@ grep -rn "from main import" plugins/*/plugin.py api/ services/   # expected: no 
 python -c "import sys, services.deployment; print('main' in sys.modules)"   # False
 ```
 
-There is exactly one `declarative_base()`, in `core/db.py`. All 30 tables share it.
+The main database has one `declarative_base()`, in `core/db.py`; its 58 tables share
+it. `ansible_facts` (`plugins/ansible_facts/db.py`) and `tfstate_backend`
+(`plugins/tfstate_backend/db.py`) each have their own, for their separate databases.
 
 ---
 
@@ -87,6 +112,7 @@ There is exactly one `declarative_base()`, in `core/db.py`. All 30 tables share 
 ```
 request
   → log_requests middleware        assigns/propagates X-Request-ID
+  → security headers               core/security_headers.py
   → CORS middleware                explicit origin allowlist, or disabled
   → route dependency               require_role(...) → require_auth
                                      → Bearer token: verify_keycloak_token()
@@ -102,48 +128,54 @@ request
 
 ## 3. Feature matrix
 
-### Implemented and exercised by tests
+"Smoke" is `scripts/smoke_test.py` against the docker-compose stack; "unit" is
+`tests/unit`; "plugin suite" is the plugin's own `test_*.py`, which CI runs in the
+integration job.
+
+### Implemented and covered by tests
 
 | Feature | Location | Covered by |
 |---|---|---|
-| Signed session cookies | `core/security.py` | unit + integration |
-| Keycloak JWT verification (sig/exp/iss/aud) | `core/security.py` | unit |
-| RBAC — viewer / auditor / editor / admin ([roles](ROLES_AND_PERMISSIONS.md)) | `core/security.py` | integration |
-| Change CRUD, approve, reject, delete | `main.py` | integration + UI |
-| Deployment rollback | `main.py` | integration |
-| Plan ingestion | `main.py` | integration |
-| OPA policy evaluation (fail-closed) | `main.py`, `core/policy.py` | integration |
-| Risk scoring, persisted to the change | `policies/risk_assessment.rego` | unit + integration |
-| Policy import with Rego compile validation | `main.py`, `opa_client.py` | integration |
-| Audit log + query API | `audit_log.py`, `main.py` | integration |
-| Webhook signature verification | `webhook_signatures.py` | unit + integration |
-| Webhook replay protection | `webhook_replay_protection.py` | integration |
-| Ansible execution via Receptor | `plugins/ansible_receptor/` | integration |
-| OpenTofu plan/apply | `plugins/terraform_executor/` | integration |
-| Governed runners: OpenTofu containers per deployment on ECS/EKS, Receptor runners for Ansible, defined four-eyes ([guide](GOVERNED_RUNNERS.md)) | `plugins/governed_runner/` | unit (fake AWS) |
-| OpenTofu state diffing | `plugins/tfstate_parser/` | integration |
-| Scheduled drift detection (hourly; out-of-state resources) | `plugins/tfdriftcheck/` | integration |
-| Secrets management (Vault/AWS/Azure/GCP) | `plugins/secrets_manager/` | integration |
-| GitLab / GitHub pipeline tracking + approval | `plugins/gitlab_cicd/`, `plugins/github_actions/` | integration |
-| ArgoCD application sync | `plugins/argocd/` | integration |
-| Readiness probe with dependency checks | `main.py` | integration |
-| Migration ledger with checksums | `migrate.py` | startup + manual |
+| Signed session cookies | `core/security.py` | unit (`test_session_cookie.py`) + smoke (login) |
+| Keycloak JWT verification (sig/exp/iss/aud) | `core/security.py` | unit (`test_keycloak_token.py`) |
+| RBAC — viewer / auditor / editor / admin ([roles](ROLES_AND_PERMISSIONS.md)) | `core/security.py` | unit + smoke (auditor role) |
+| Change CRUD, approve, reject, delete; four-eyes | `api/changes.py`, `api/approvals.py`, `services/approvals.py` | unit (`test_four_eyes.py`) + smoke |
+| Approvals counted only for the reviewed commit | `api/approvals.py`, `services/approvals.py` | smoke |
+| GitLab merge request approvals (per repository, admin opt-in) | `plugins/gitlab_cicd/mr_approvals.py` | unit (`test_gitlab_mr_approvals.py`) + smoke (fake GitLab) |
+| Deployment rollback | `api/deployments.py` | unit (`test_rollback_conflict.py`) + smoke |
+| Plan ingestion | `api/plans.py` | unit (`test_plans_list.py`) + smoke |
+| OPA policy evaluation (fail-closed) | `api/changes.py`, `core/policy.py`, `services/policy_gate.py` | smoke |
+| Risk scoring, persisted to the change | `policies/risk_assessment.rego`, `services/risk.py` | unit (`test_risk.py`, `test_risk_bands.py`) + `opa test` |
+| Audit log + query API | `audit_log.py`, `api/audit.py` | smoke |
+| Webhook signature verification | `webhook_signatures.py` | unit + smoke |
+| Webhook replay protection | `webhook_replay_protection.py` | unit |
+| Ansible execution via Receptor | `plugins/ansible_receptor/` | smoke |
+| OpenTofu plan/apply | `plugins/terraform_executor/` | unit (`test_hardening_terraform_executor.py`) + smoke (plan) |
+| Governed runners: OpenTofu containers per deployment on ECS/EKS, Receptor runners for Ansible ([guide](GOVERNED_RUNNERS.md)) | `plugins/governed_runner/` | unit (fake AWS) |
+| OpenTofu state diffing | `plugins/tfstate_parser/` | smoke |
+| Scheduled drift detection (`DRIFT_CHECK_INTERVAL`, default hourly; reports unmanaged resources) | `plugins/tfdriftcheck/` | unit (`test_tfdriftcheck.py`) |
+| Secrets management (Vault/AWS/Azure/GCP clients) | `plugins/secrets_manager/` | unit + smoke (AWS only, on MiniStack) |
+| GitLab / GitHub pipeline tracking + approval | `plugins/gitlab_cicd/`, `plugins/github_actions/` | unit + smoke (webhooks) |
+| ArgoCD application sync | `plugins/argocd/` | unit (`test_hardening_argocd.py`) + smoke (health, application list) |
+| FluxCD alert ingestion | `plugins/fluxcd/` | plugin suite (endpoints) |
+| Pulumi execution | `plugins/pulumi_executor/` | unit (`test_hardening_pulumi_executor.py`) + plugin suite (endpoints) |
+| Renovate dependency gating | `plugins/renovate/` | unit (`test_renovate_policy.py`) + plugin suite (endpoints) |
+| Compliance controls / evidence review / attestation | `core/compliance.py`, `api/compliance.py`, `plugins/soc2/` | plugin suite (`plugins/soc2/test_soc2.py`) |
+| Alembic migrations | `migrate.py`, `alembic/` | unit (`test_postgres_migration_0028.py`, needs Postgres) + every stack start |
 
-### Implemented, not yet covered by tests
+### Implemented, not covered by tests
 
 | Feature | Note |
 |---|---|
-| FluxCD alert ingestion | Plugin loads and serves; no smoke coverage |
-| Pulumi execution | Plugin loads and serves; no smoke coverage |
-| Renovate dependency gating | Webhook verification tested; approval flow not |
-| Compliance controls / evidence review / attestation | Covered by `plugins/soc2/test_soc2.py`; no smoke coverage |
-| Notification delivery | The config API is tested; no test sends a real Slack/Teams/email message |
+| Policy import with Rego compile validation | `api/policies.py`; off unless `POLICY_IMPORT_ENABLED=true` |
+| Readiness probe with dependency checks | `GET /api/health/ready` in `api/system.py` |
+| Notification delivery | Email body escaping is unit-tested (`test_notification_email.py`); no test sends a real Slack/Teams/email message |
 
 ---
 
 ## 4. Plugins
 
-All seventeen load at startup unless configuration turns them off: `PLUGINS_ENABLED` is
+All seventeen are discovered at startup unless configuration turns them off: `PLUGINS_ENABLED` is
 an allowlist and `PLUGINS_DISABLED` a denylist (it wins), both comma-separated plugin
 names. Disabled plugins are skipped before import and listed in `GET /api/plugins`
 under `disabled`. Discovery failures are reported at `ERROR` and surfaced under
@@ -159,7 +191,7 @@ under `disabled`. Discovery failures are reported at `ERROR` and surfaced under
 | `fluxcd` | `/api/plugins/fluxcd` | `flux_connections`, `flux_alerts` |
 | `github_actions` | `/api/plugins/github_actions` | `github_connections`, `github_repositories`, `github_workflow_runs`, `github_workflow_jobs` |
 | `governed_runner` | `/api/plugins/governed_runner` | `runner_proposals`, `runner_decisions` (append-only), `runner_launches` |
-| `gitlab_cicd` | `/api/plugins/gitlab_cicd` | `gitlab_connections`, `gitlab_projects`, `gitlab_pipelines`, `gitlab_jobs` |
+| `gitlab_cicd` | `/api/plugins/gitlab_cicd` | `gitlab_connections`, `gitlab_projects`, `gitlab_pipelines`, `gitlab_jobs`, `gitlab_merge_requests` |
 | `pulumi_executor` | `/api/plugins/pulumi_executor` | `pulumi_executors`, `pulumi_executions` |
 | `renovate` | `/api/plugins/renovate` | `renovate_connections`, `renovate_updates` |
 | `security_scan` | `/api/plugins/security_scan` | `security_scans`, `security_findings`, `security_advisories`, `security_feed_status`, `security_mitigations`, `security_approvers` |
@@ -184,17 +216,16 @@ Note that GitHub workflow runs are served at `/runs`, not `/workflow-runs`.
 
 ## 5. Data model
 
-Core tables live in `core/models.py`; plugin tables live with their plugin. Schema
-comes from `migrations/*.sql`, **not** from `create_all` — that is never called in
-production code.
-
-Schema is managed by **Alembic** (`alembic/versions/`). Plugin tables are ordinary
-ORM models on the shared `Base`, so autogenerate covers them along with everything
-else; plugins no longer ship their own SQL.
+Core tables live in `core/models.py` and other `core/` modules; plugin tables live
+with their plugin. Schema is managed by **Alembic** (`alembic/versions/`), not by
+`create_all`, which production code never calls. Plugin tables in the main database
+are ordinary ORM models on the shared `Base`, so autogenerate covers them. The
+`ansible_facts` and `tfstate_backend` databases have their own Alembic histories
+under `plugins/<name>/migrations/`.
 
 `alembic/env.py` restricts comparison to tables Diffplane declares. That restriction is
 not optional: Keycloak shares this database, and without it autogenerate would emit
-DROP statements for its ~89 tables. It also refuses to run at all if any plugin fails
+DROP statements for its tables. It also refuses to run at all if any plugin fails
 to import, since a missing plugin's tables would otherwise look extraneous.
 
 `migrate.py` distinguishes three cases -- already on Alembic, a pre-Alembic database
@@ -203,8 +234,8 @@ baseline). The superseded SQL is archived under `migrations/legacy/` with notes 
 transition.
 
 > **Keycloak shares this database.** `docker-compose.yml` points `KC_DB_URL` at the same
-> `diffplane` database, so of the ~125 tables in the `public` schema only ~36 are
-> Diffplane's; the rest are Keycloak's. Nothing separates them by schema or role. Queries
+> `diffplane` database, so most tables in the `public` schema are Keycloak's. Nothing
+> separates them by schema. Queries
 > that enumerate tables, and any backup or retention policy, need to account for that.
 
 
@@ -245,30 +276,33 @@ transition.
 
 | Gap | Detail |
 |---|---|
-| ~~`main.py` is still large~~ | Resolved. Split into `api/` routers and `services/`; `main.py` is ~180 lines of composition with no route handlers. |
+| ~~`main.py` is still large~~ | Resolved. Split into `api/` routers and `services/`; `main.py` is ~240 lines of composition with no route handlers. |
 | ~~Two migration systems~~ | Resolved. Consolidated onto Alembic; the per-plugin SQL runner is removed and the legacy SQL archived. |
 | ~~No durable job queue~~ | Resolved. The `deployments` table is the queue; workers claim with `SELECT ... FOR UPDATE SKIP LOCKED`, hold a heartbeat lease, and reclaim **and resume** work from a dead worker by attaching to its existing Receptor job. This also lifted the single-replica cap. |
-| Frontend has no build step | 2.5k lines of global-scope `app.js` wired to `onclick` attributes. Output is escaped, but there is no module system or bundler. |
-| ~~Helm chart is minimal~~ | Resolved. Probes, resources, non-root + read-only-root securityContext, ServiceAccount, Ingress, a pre-install/pre-upgrade migration hook that works on a first install, an optional standalone worker Deployment, and every environment variable the app reads. Guards refuse to render an unsafe configuration. See [deploy/helm/diffplane/README.md](../deploy/helm/diffplane/README.md). |
+| Frontend has no build step | About 5.2k lines of global-scope `app.js` wired to `onclick` attributes. Output is escaped, but there is no module system or bundler. |
+| ~~Helm chart is minimal~~ | Resolved. Probes, resources, non-root + read-only-root securityContext, ServiceAccount, Ingress, a pre-install/pre-upgrade migration hook that works on a first install, an optional standalone worker Deployment and a PodDisruptionBudget. Guards refuse to render an unsafe configuration. See [deploy/helm/diffplane/README.md](../deploy/helm/diffplane/README.md). |
 | Change history is not modelled | `status` is overwritten in place; transitions are only recoverable from the audit log. |
 | ~~No `author` on a change~~ | Resolved. The author is always the submitter and cannot be changed (ORM check and database trigger). Every change needs two approvers other than its author. |
-| Redis is unused by the app | It backs `argocd-repo-server` only. |
+| Redis is unused by the app | In `docker-compose.yml` it backs only the ArgoCD containers of the `argocd-real` profile. |
 | ~~One approval could hang the whole process~~ | Resolved. The OPA threshold is read before a change's row is locked, and the lock is taken only to check and record (409 if the policy input changed meanwhile). Postgres connections get `lock_timeout` (`DB_LOCK_TIMEOUT_MS`, 15 s). |
 | ~~A lost lease could apply a deployment twice~~ | Resolved. The worker sends the deployment as an idempotency key; the OpenTofu executor runs an apply once per key and gives a repeat the first run's result ([examples/terraform/README.md](../examples/terraform/README.md#a-deployment-is-applied-once)). Kept in the executor's memory, so one executor per address. |
 | ~~Blocking calls on the event loop~~ | Resolved. Password hashing, SMTP, plugin health checks (side by side, 6 s each) and audit verification run in threads; OPA decisions share one connection pool. |
 
 ### Not started
 
-Multi-tenancy · fine-grained/resource-level RBAC · OpenTelemetry tracing · `/metrics` ·
-signed evidence bundles · policy dry-run against history. (Scheduled drift detection:
-[tfdriftcheck](DRIFT_CHECK.md); Pulumi drift is not covered yet.)
-(Change *status* history is now partly covered: approval decisions are append-only.)
+- Multi-tenancy
+- Fine-grained / resource-level RBAC
+- OpenTelemetry tracing
+- A Prometheus `/metrics` endpoint
+- Signed evidence bundles (evidence digests are unsigned)
+- Policy dry-run against history
+- Drift detection for Pulumi stacks ([tfdriftcheck](DRIFT_CHECK.md) covers OpenTofu/Terraform)
 
 ---
 
 ## 7. Verifying this document
 
-Every claim above is checkable against a running stack:
+Against a running stack:
 
 ```bash
 # Plugins actually loaded, and any that failed to import
@@ -281,7 +315,7 @@ curl -s localhost:8080/openapi.json | python3 -c "import json,sys; print('\n'.jo
 curl -s localhost:8080/api/health/ready | python3 -m json.tool
 
 # Applied migrations
-docker compose exec -T db psql -U diffplane -d diffplane -c "SELECT filename, applied_at FROM schema_migrations ORDER BY filename;"
+docker compose exec -T app python migrate.py --status
 
 # No plugin imports the application
 grep -rn "from main import" plugins/*/plugin.py

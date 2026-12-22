@@ -12,8 +12,9 @@ API. The **API** page in the UI lists them all.
 | Everything in one document (unchanged) | `/openapi.json`, `/docs` |
 
 The per-API documents are built from the routes the running app has mounted (see
-`api/api_docs.py`), so a plugin's document always matches its code, and a disabled
-plugin has none. They need the viewer role, like the rest of the API.
+`api/api_docs.py`), so a plugin's document matches its code, and a disabled
+plugin has none. They need the viewer role. The combined `/openapi.json` and `/docs`
+are FastAPI's defaults and are served without a login.
 
 ## Calling a plugin's API
 

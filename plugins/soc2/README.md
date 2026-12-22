@@ -21,19 +21,22 @@ on restart, so status changes survive.
    approved.
 2. **Review.** `POST /api/compliance/evidence/{id}/review` with
    `{"decision": "approved" | "rejected", "comment": "..."}` (admin). The reviewer must
-   not be the submitter. Evidence filed before submitters were recorded can still be
-   reviewed, and the audit record says the submitter could not be checked.
+   not be the submitter. Only evidence in `pending_review` can be reviewed. Approving
+   evidence moves a control from `pending_evidence` to `satisfied`. Evidence filed
+   before submitters were recorded can still be reviewed, and the audit record says the
+   submitter could not be checked.
 3. **Attest.** `POST /api/compliance/attestations/sign` (admin) writes an
    Ed25519-signed record chained to its predecessor, covering the digests of the
-   control's approved evidence. It is refused when the control has no approved
-   evidence.
+   control's approved evidence, and sets the control to `satisfied`. It is refused
+   when the control has no approved evidence.
 
 Evidence digests are SHA-256 content fingerprints, not signatures. Attribution comes
 from `submitted_by` and `reviewed_by`. See
 [docs/TAMPER_EVIDENT_LEDGER.md](../../docs/TAMPER_EVIDENT_LEDGER.md) for the signing
-and chaining model. Signing requires `ATTESTATION_SIGNING_KEY` (see
-`scripts/generate_signing_key.py`) and `LEDGER_HMAC_KEY`; without them attestations
-are recorded unsigned and a warning is logged.
+and chaining model. Attestations are signed with `ATTESTATION_SIGNING_KEY` (see
+`scripts/generate_signing_key.py`); without it they are recorded unsigned and a warning
+is logged. The chain hash is an HMAC keyed with `LEDGER_HMAC_KEY`; without it the chain
+uses a plain SHA-256 and a warning is logged (`core/ledger.py`).
 
 ## Endpoints
 
@@ -44,8 +47,8 @@ are recorded unsigned and a warning is logged.
 * `GET /api/compliance/evidence`: list evidence. Filter with `?control_code=` and `?status=`.
 * `POST /api/compliance/evidence/{id}/review`: approve or reject evidence (admin, not the submitter).
 * `POST /api/compliance/attestations/sign`: sign off a control (admin).
-* `GET /api/compliance/attestations`: list ledger records.
-* `GET /api/compliance/attestations/verify`: check the chain and every signature.
+* `GET /api/compliance/attestations`: list ledger records. Filter with `?control_code=`.
+* `GET /api/compliance/attestations/verify`: check the chain and every signature. Only signatures made with this installation's key or a key listed in `ATTESTATION_TRUSTED_PUBLIC_KEYS` / `GOVERNANCE_TRUSTED_PUBLIC_KEYS` count as valid.
 
 The old `/api/plugins/attestation_ledged_soc2/...` paths are still served, hidden from
 the API schema, so existing pipelines keep working.

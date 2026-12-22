@@ -7,8 +7,9 @@ ran: Ansible through Receptor nodes onto the datacenters' hosts, OpenTofu on eac
 datacenter's executor. The orange **DEVELOPMENT MODE!** bar at the top of each clip
 is that stack's warning; a production installation (`DIFFPLANE_ENV=PRODUCTION`) has none.
 
-The demo users are `admin`, `editor` and `reviewer` (passwords `<user>pass`). Clips
-are recorded as `admin` unless noted.
+The clips use the demo users `admin`, `editor` and `reviewer` (passwords
+`<user>pass`; `docker-compose.yml` also defines `viewer`, `approver` and `auditor`).
+Clips are recorded as `admin` unless noted.
 
 **Contents**
 
@@ -187,8 +188,8 @@ change through reviewed commits to `policies/`, so the import API is refused unl
 ### Security scan and mitigations
 
 **Security** shows each change's scan results against CISA KEV, Exploit-DB, EPSS and
-OSV. A finding exploited in the wild raises the level to *elevated* and asks for a
-third approver. On the change, **Mitigate** proposes a false positive, accepted risk
+OSV. A finding exploited in the wild raises the level to *elevated*, and the shipped
+OPA approval policy then asks for a third approver. On the change, **Mitigate** proposes a false positive, accepted risk
 or compensating control, with a reason and an expiry. A security approver other than
 the proposer decides. **Mitigations** and **Official sources and recent threats** are
 on the same page. Reference: [Security scan](SECURITY_SCAN.md).
@@ -258,7 +259,8 @@ Recorded as `admin`, then `admin2` for the approval.
 
 ## Drift check
 
-Every hour each OpenTofu workspace is checked: `tofu plan -refresh-only
+Every hour by default (`DRIFT_CHECK_INTERVAL`, `0` turns it off) each OpenTofu
+workspace is checked: `tofu plan -refresh-only
 -detailed-exitcode`, and an inventory of cloud resources no state manages. Drift opens a
 `drift` change and adds +25 risk to every change of that workspace until a check finds
 it in sync again or the drift change is approved. The dashboard's **Drift** card filters

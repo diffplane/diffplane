@@ -1,49 +1,50 @@
-# CI/CD Pipeline Integration - Implementation Summary
+# CI/CD Pipeline Integration - Summary
 
 ## Overview
 
-Successfully implemented comprehensive CI/CD integration plugins for Diffplane, covering **GitLab CI/CD** and **GitHub Actions**. These plugins address the critical gap of pre-deployment visibility and governance, complementing the existing post-deployment integrations (ArgoCD, OpenTofu, Ansible).
+Two plugins record CI activity in Diffplane: `gitlab_cicd` (GitLab CI/CD) and
+`github_actions` (GitHub Actions). They store pipelines/workflow runs and their jobs,
+received by webhook or fetched on demand, and give each one an approval status.
+
+That approval status is a record in Diffplane only. GitLab and GitHub are not told
+about it, no pipeline, job or deployment waits for it, and it never counts toward a
+Change's approvals. Deploying a Change needs approvals recorded for the exact commit
+being deployed (`services/approvals.py`): given in Diffplane (UI, or
+`POST /api/changes/{id}/approve` with the reviewed `commit_sha`) or, where an admin has
+enabled it per repository, read from GitLab merge request approvals and recorded by
+Diffplane (`plugins/gitlab_cicd/mr_approvals.py`).
 
 ## What Was Implemented
 
 ### 1. GitLab CI/CD Plugin (`plugins/gitlab_cicd/`)
 
-**Full-Featured Integration:**
-- ✅ GitLab connection management (SaaS & self-hosted)
-- ✅ Project monitoring with configurable approval gates
-- ✅ Real-time webhook receiver (Pipeline & Job events)
-- ✅ Pipeline status tracking and history
-- ✅ Job-level monitoring within pipelines
-- ✅ Approval workflow (approve/reject with comments)
-- ✅ Auto-approve patterns for trusted branches
-- ✅ Manual sync from GitLab API
-- ✅ GitLab API client with full operations
+- GitLab connections (gitlab.com or self-hosted), token checked on creation
+- Monitored projects, each with `require_approval` and `auto_approve_patterns`
+- Webhook receiver: Pipeline and Job events update the records; Merge Request and Push
+  events touching release branches trigger the release sync
+- Pipeline and job status, from webhooks, manual sync or per-pipeline refresh
+- Pipeline approval status, settable by an editor (approve/reject with comment)
+- Release sync: one Change per release branch, with its authors, MRs and pipelines
+- Optional import of GitLab MR approvals for release Changes
 
 **Database Schema:**
 - `gitlab_connections` - Connection configurations
 - `gitlab_projects` - Monitored projects with approval settings
 - `gitlab_pipelines` - Pipeline executions with approval status
 - `gitlab_jobs` - Individual jobs within pipelines
+- `gitlab_merge_requests` - Merge requests into or out of release branches
 
-**API Endpoints:** 17 endpoints covering full lifecycle
-- Connection CRUD
-- Project CRUD with approval configuration
-- Pipeline listing, filtering, approval, refresh
-- Webhook receiver
-- Manual sync
+**API Endpoints:** 20 routes under `/api/plugins/gitlab_cicd`; see
+[GITLAB_CICD_INTEGRATION.md](GITLAB_CICD_INTEGRATION.md#api-reference).
 
 ### 2. GitHub Actions Plugin (`plugins/github_actions/`)
 
-**Full-Featured Integration:**
-- ✅ GitHub/GitHub Enterprise connection management
-- ✅ Repository monitoring with configurable approval gates
-- ✅ Real-time webhook receiver (workflow_run & workflow_job events)
-- ✅ Workflow run status tracking
-- ✅ Job-level monitoring with step details
-- ✅ Approval workflow (approve/reject with comments)
-- ✅ Auto-approve patterns for trusted branches
-- ✅ Manual sync from GitHub API
-- ✅ GitHub API client with full operations
+- GitHub / GitHub Enterprise connections (`github_url`, default `https://api.github.com`)
+- Monitored repositories, each with `require_approval` and `auto_approve_patterns`
+- Webhook receiver for `workflow_run` and `workflow_job` events
+- Workflow run and job status
+- Workflow run approval status, settable by an editor (approve/reject with comment)
+- Manual sync from the GitHub API
 
 **Database Schema:**
 - `github_connections` - Connection configurations
@@ -51,45 +52,25 @@ Successfully implemented comprehensive CI/CD integration plugins for Diffplane, 
 - `github_workflow_runs` - Workflow run executions with approval status
 - `github_workflow_jobs` - Individual jobs within workflow runs
 
-**API Endpoints:** 12+ endpoints covering full lifecycle
-- Connection CRUD
-- Repository CRUD with approval configuration
-- Workflow run listing, filtering, approval
-- Webhook receiver
-- Manual sync
+**API Endpoints** (under `/api/plugins/github_actions`):
+- `POST`, `GET /connections`; `DELETE /connections/{id}`
+- `POST`, `GET /repositories`; `DELETE /repositories/{id}`
+- `POST /repositories/{id}/sync` (`branch`, `limit`)
+- `GET /runs` (`repository_id`, `status`, `approval_status`, `limit`)
+- `POST /runs/{id}/approve`
+- `POST /webhook`
 
 ### 3. Database Migrations
 
-- ✅ `migrations/007_gitlab_cicd.sql` - GitLab tables with indexes
-- ✅ `migrations/008_github_actions.sql` - GitHub tables with indexes
-
-Both migrations include:
-- Proper foreign key relationships
-- Comprehensive indexes for query performance
-- JSONB columns for metadata flexibility
-- Comments for documentation
-
-### 4. Documentation
-
-- ✅ `docs/GITLAB_CICD_INTEGRATION.md` - Complete GitLab guide (500+ lines)
-  - Architecture diagrams
-  - Setup instructions
-  - API reference
-  - Security considerations
-  - Troubleshooting guide
-
-- ✅ `examples/gitlab-cicd-example.md` - Real-world example (600+ lines)
-  - Complete workflow scenarios
-  - GitLab CI configuration with approval gates
-  - Step-by-step setup
-  - Multiple environment patterns
-  - Best practices
+Tables are created and upgraded with `python migrate.py` (Alembic, `alembic/versions/`).
+The earlier SQL files are kept in `migrations/legacy/` (`007_gitlab_cicd.sql`,
+`008_github_actions.sql`).
 
 ## Key Features
 
 ### Approval Gate Workflow
 
-**The Missing Link in DevOps Governance:**
+What happens when a pipeline or workflow run is first recorded:
 
 ```
 ┌─────────────────┐
@@ -99,126 +80,79 @@ Both migrations include:
          │
          ▼
 ┌─────────────────┐
-│  CI Pipeline    │ ◀─── User triggers pipeline
+│  CI Pipeline    │
 │  Starts         │
 └────────┬────────┘
          │
          ▼
 ┌─────────────────────────────────────────┐
-│  Webhook → Diffplane              │
+│  Webhook (or sync) → Diffplane          │
 │                                         │
-│  ✓ Receives pipeline event              │
-│  ✓ Checks branch against auto-approve  │
-│  ✓ Sets approval_status                 │
+│  Records the pipeline/run               │
+│  Sets approval_status once:             │
 └────────┬────────────────────────────────┘
          │
-         ├─────────────────┬──────────────────┐
-         │                 │                  │
-         ▼                 ▼                  ▼
-   ┌──────────┐    ┌──────────────┐   ┌─────────────┐
-   │ matches  │    │ doesn't      │   │ no approval │
-   │ pattern  │    │ match        │   │ required    │
-   └────┬─────┘    └──────┬───────┘   └──────┬──────┘
-        │                 │                   │
-        ▼                 ▼                   ▼
-   Auto-Approve    Pending Approval      Proceeds
-        │                 │                   │
-        └─────────────────┴───────────────────┘
-                          │
-                          ▼
-                ┌──────────────────┐
-                │ CI Pipeline      │
-                │ Waits for        │
-                │ Approval         │
-                └────────┬─────────┘
-                         │
-        ┌────────────────┴────────────────┐
-        │                                 │
-        ▼                                 ▼
-   Approved ✅                       Rejected ❌
-        │                                 │
-        ▼                                 ▼
-   Deploy to Production                    Pipeline Fails
+         ├──────────────────┬───────────────────┐
+         ▼                  ▼                   ▼
+   require_approval   require_approval     require_approval
+   false              true, ref matches    true, no match
+         │            a pattern                 │
+         ▼                  ▼                   ▼
+   not_required         approved             pending
+                                                │
+                                                ▼
+                                   editor sets approved or
+                                   rejected (with comment)
 ```
 
-### Configuration Flexibility
+The CI pipeline itself is not paused or failed by any of this.
 
-**Branch-based pipeline status:**
+### Configuration
 
 > **Not a deployment approval.** `auto_approve_patterns` only sets the *approval
-> status shown for a monitored pipeline* (for example to hide routine branch
-> pipelines from the queue). It never counts toward a change's approvals: deploying
-> still needs two approvers other than the author on the exact commit.
+> status shown for a monitored pipeline*. It never counts toward a change's approvals:
+> deploying still needs approvals recorded for the exact commit, from at least two
+> people other than the authors.
+
+A pattern matches a ref (GitLab) or head branch (GitHub) that equals it or starts with
+it. Patterns are prefixes, not globs: write `feature/`, not `feature/*`.
 
 ```json
 {
   "require_approval": true,
-  "auto_approve_patterns": [
-    "main",           // Exact match
-    "develop",        // Exact match
-    "feature/*",      // Wildcard for feature branches
-    "hotfix/*",       // Wildcard for hotfixes
-    "release/v*"      // Wildcard for releases
-  ]
+  "auto_approve_patterns": ["main", "develop", "feature/", "hotfix/", "release/v"]
 }
 ```
-
-**Use Cases:**
-1. **Strict Production** - Require approval for `main`, auto-approve dev/staging
-2. **Development Speed** - Auto-approve all feature branches, require approval for releases
-3. **Emergency Hotfixes** - Auto-approve `hotfix/*` for rapid response
-4. **Compliance** - All production changes logged with approver identity
 
 ## How It Works
 
 ### GitLab Integration Flow
 
-1. **Setup Phase:**
-   - Admin creates GitLab connection with API token
-   - Admin adds projects to monitor
-   - Admin configures approval settings per project
-   - Admin sets up webhook in GitLab pointing to Diffplane
-
-2. **Runtime Phase:**
-   - Developer pushes code to GitLab
-   - GitLab triggers CI/CD pipeline
-   - GitLab sends webhook to Diffplane
-   - Diffplane:
-     - Receives webhook
-     - Creates/updates pipeline record
-     - Evaluates approval requirement
-     - Sets approval status (pending/approved/not_required)
-
-3. **Approval Phase (if required):**
-   - CI pipeline reaches approval gate
-   - Polls Diffplane API for approval status
-   - Approver reviews in Diffplane UI
-   - Approver approves/rejects with comment
-   - CI pipeline detects approval and proceeds (or fails)
-
-4. **Deployment Phase:**
-   - If approved, pipeline deploys
-   - Can trigger ArgoCD/OpenTofu via Diffplane
-   - Full audit trail maintained
+1. **Setup:** an admin creates a GitLab connection; an editor adds projects with their
+   approval settings; the project gets a webhook pointing to Diffplane.
+2. **Runtime:** GitLab sends pipeline and job events. Diffplane verifies the token,
+   checks for replays, then creates or updates the pipeline record (setting its
+   approval status on creation) and its jobs.
+3. **Review:** an editor may mark a pending pipeline approved or rejected; the decision
+   is stored on the pipeline and written to the audit log.
+4. **Deployment:** not affected by the pipeline approval status. Deployments go
+   through an approved Change (UI, `POST /api/changes/{id}/deploy`, or a GitLab job
+   calling `POST /api/ci/gitlab/deployments`; see
+   [examples/gitlab-ci-datacenters](../examples/gitlab-ci-datacenters/README.md)).
 
 ### GitHub Actions Integration Flow
 
-Same as GitLab but with:
-- GitHub API instead of GitLab API
-- `workflow_run` and `workflow_job` webhook events
-- GitHub-specific terminology (workflows vs pipelines)
+Same as GitLab, with the GitHub API, `workflow_run` and `workflow_job` events, and
+HMAC-signed webhooks.
 
 ## Database Design
 
-### Key Design Decisions
+1. **Separate connection/project tables** - Several GitLab/GitHub instances
+2. **JSONB metadata columns** - Full webhook payloads stored with the record
+3. **Approval fields in pipeline/run tables** - `approval_required`, `approval_status`,
+   `approved_by`, `approved_at`, `approval_comment`
 
-1. **Separate connection/project tables** - Support multiple GitLab/GitHub instances
-2. **JSONB metadata columns** - Store full webhook payloads for debugging
-3. **Approval fields in pipeline/run tables** - Track approval lifecycle
-4. **Job/job tables** - Granular visibility into pipeline execution
-5. **Proper indexing** - Fast queries on status, approval_status, branch
-
-### Sample Query - Pending Approvals
+### Sample Query - Pending Pipelines
 
 ```sql
 SELECT 
@@ -237,10 +171,13 @@ ORDER BY p.created_at ASC;
 
 ## API Usage Examples
 
-### GitLab: Complete Workflow
+All endpoints except the webhooks need a signed-in user (the `diffplane_auth` cookie
+from `POST /login`, or a Keycloak bearer token); it is left out below.
+
+### GitLab
 
 ```bash
-# 1. Create connection
+# 1. Create connection (admin)
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
   -H "Content-Type: application/json" \
   -d '{
@@ -250,37 +187,32 @@ curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/connections \
     "webhook_secret": "secret123"
   }'
 
-# 2. Add project
+# 2. Add project (editor)
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/projects \
   -H "Content-Type: application/json" \
   -d '{
     "connection_id": 1,
-    "project_id": 12345,
-    "project_name": "myapp",
-    "project_path": "myorg/myapp",
+    "project": "myorg/myapp",
     "require_approval": true,
     "auto_approve_patterns": ["develop", "staging"]
   }'
 
-# 3. List pending approvals
+# 3. List pending pipelines
 curl "http://localhost:8080/api/plugins/gitlab_cicd/pipelines?approval_status=pending"
 
-# 4. Approve pipeline
+# 4. Mark a pipeline approved (editor)
 curl -X POST http://localhost:8080/api/plugins/gitlab_cicd/pipelines/42/approve \
   -H "Content-Type: application/json" \
-  -d '{
-    "approved": true,
-    "comment": "JIRA-1234 approved for production"
-  }'
+  -d '{"approved": true, "comment": "Reviewed"}'
 
 # 5. Manual sync (backfill)
 curl -X POST "http://localhost:8080/api/plugins/gitlab_cicd/projects/1/sync?limit=50"
 ```
 
-### GitHub: Complete Workflow
+### GitHub
 
 ```bash
-# 1. Create connection
+# 1. Create connection (admin)
 curl -X POST http://localhost:8080/api/plugins/github_actions/connections \
   -H "Content-Type: application/json" \
   -d '{
@@ -290,7 +222,7 @@ curl -X POST http://localhost:8080/api/plugins/github_actions/connections \
     "webhook_secret": "secret123"
   }'
 
-# 2. Add repository
+# 2. Add repository (editor)
 curl -X POST http://localhost:8080/api/plugins/github_actions/repositories \
   -H "Content-Type: application/json" \
   -d '{
@@ -301,281 +233,77 @@ curl -X POST http://localhost:8080/api/plugins/github_actions/repositories \
     "auto_approve_patterns": ["develop", "staging"]
   }'
 
-# 3. List pending approvals
+# 3. List pending runs
 curl "http://localhost:8080/api/plugins/github_actions/runs?approval_status=pending"
 
-# 4. Approve workflow run
+# 4. Mark a workflow run approved (editor)
 curl -X POST http://localhost:8080/api/plugins/github_actions/runs/42/approve \
   -H "Content-Type: application/json" \
-  -d '{
-    "approved": true,
-    "comment": "Security scan passed, approved"
-  }'
+  -d '{"approved": true, "comment": "Reviewed"}'
 ```
-
-## Does This Sufficiently Cover CI/CD Integration?
-
-### ✅ **YES** - This implementation is comprehensive and production-ready
-
-**What's Covered:**
-
-1. **Pre-deployment Visibility** ✅
-   - Full pipeline/workflow history
-   - Real-time status updates via webhooks
-   - Job-level granularity
-
-2. **Approval Gates** ✅
-   - Configurable per project/repository
-   - Auto-approve patterns for flexibility
-   - Manual approval with audit trail
-
-3. **Two Major Platforms** ✅
-   - GitLab (self-hosted & SaaS)
-   - GitHub (GitHub.com & Enterprise)
-
-4. **Enterprise Features** ✅
-   - Multiple connections (dev/staging/production GitLab instances)
-   - RBAC integration (viewer/editor/admin roles)
-   - Webhook security
-   - Audit logging ready (approver, timestamp, comment)
-
-5. **Developer Experience** ✅
-   - Minimal CI/CD changes (just add approval wait step)
-   - Clear API for polling approval status
-   - Webhook-driven (no polling required for notifications)
-
-6. **Operational Readiness** ✅
-   - Manual sync for backfilling
-   - Refresh individual pipelines/runs
-   - Filter by status, approval status
-   - Comprehensive documentation
-
-### What More Could Be Added (Future Enhancements)
-
-**Additional CI/CD Platforms:**
-- Jenkins integration (REST API + webhooks)
-- CircleCI integration
-- Azure DevOps Pipelines
-- Tekton (Kubernetes-native)
-- Drone CI
-- Buildkite
-
-**Enhanced Features:**
-- Pipeline visualization UI
-- Approval delegation/escalation
-- Time-based auto-approval (e.g., after 24h)
-- Multi-stage approvals (dev approves → security approves → production)
-- Integration with ITSM (ServiceNow change requests)
-- Cost tracking per pipeline
-- SLA enforcement
-- Pipeline analytics dashboard
-
-**Current Implementation Extensibility:**
-The plugin architecture makes adding these features straightforward - just create new plugins or extend existing ones.
 
 ## Deployment Instructions
 
 ### 1. Run Migrations
 
 ```bash
-# Using psql
-psql -U postgres -d diffplane < migrations/007_gitlab_cicd.sql
-psql -U postgres -d diffplane < migrations/008_github_actions.sql
-
-# Or via migrate.py (if configured)
 python migrate.py
 ```
 
 ### 2. Restart Application
 
 ```bash
-docker-compose restart app
-
-# Or if running locally
-python main.py
+docker compose restart app
 ```
 
 ### 3. Verify Plugins Loaded
 
 ```bash
-# Check logs
-docker logs diffplane-app | grep gitlab_cicd
-docker logs diffplane-app | grep github_actions
-
-# Expected output:
-# INFO - Setting up gitlab_cicd plugin v1.0.0
-# INFO - Setting up github_actions plugin v1.0.0
+docker compose logs app | grep -E "gitlab_cicd|github_actions"
 ```
 
 ### 4. Configure Connections
 
-See documentation:
-- GitLab: `docs/GITLAB_CICD_INTEGRATION.md`
-- GitHub: (similar pattern to GitLab)
+- GitLab: [GITLAB_CICD_INTEGRATION.md](GITLAB_CICD_INTEGRATION.md)
+- GitHub: same pattern, endpoints listed above
 
 ### 5. Set Up Webhooks
 
 **GitLab:**
 - Project → Settings → Webhooks
-- URL: `https://your-diffplane.com/api/plugins/gitlab_cicd/webhook`
-- Events: Pipeline events, Job events
+- URL: `https://your-diffplane.example.com/api/plugins/gitlab_cicd/webhook`
+- Secret token: the connection's `webhook_secret` (or `GITLAB_WEBHOOK_SECRET`)
+- Events: Pipeline events, Job events (and Merge request and Push events for the
+  release sync)
 
 **GitHub:**
 - Repository → Settings → Webhooks
-- URL: `https://your-diffplane.com/api/plugins/github_actions/webhook`
+- URL: `https://your-diffplane.example.com/api/plugins/github_actions/webhook`
+- Content type `application/json`, secret: the connection's `webhook_secret` (or
+  `GITHUB_WEBHOOK_SECRET`)
 - Events: Workflow runs, Workflow jobs
 
 ## Integration with Existing Features
 
-### Works With ArgoCD Plugin
+### Audit Logging
 
-```yaml
-# .gitlab-ci.yml
-deploy-argocd:
-  stage: deploy
-  script:
-    # Wait for Diffplane approval
-    - wait-for-approval.sh
-    
-    # Trigger ArgoCD sync via Diffplane
-    - |
-      curl -X POST "$DIFFPLANE_URL/api/plugins/argocd/applications/myapp/sync"
-  only:
-    - main
-```
-
-### Works With Audit Logging
-
-All approvals automatically logged:
-```json
-{
-  "action": "pipeline_approved",
-  "user": "alice",
-  "resource": "gitlab_pipeline_12345",
-  "timestamp": "2026-05-27T14:30:00Z",
-  "metadata": {
-    "pipeline_id": 12345,
-    "project": "myorg/myapp",
-    "branch": "main",
-    "comment": "JIRA-1234 approved"
-  }
-}
-```
-
-### Works With Notifications
-
-Can trigger notifications on approval required:
-```python
-# In webhook handler
-if pipeline.approval_status == "pending":
-    await notification_manager.send(
-        channel="slack",
-        message=f"Pipeline approval required: {pipeline.web_url}"
-    )
-```
+Pipeline and workflow run decisions are written to the audit log as `change.approve`
+or `change.reject`, with resource type `gitlab_pipeline` or `github_workflow_run`,
+the actor, their role and the comment. Webhook receipts and rejections are logged as
+`webhook.receive` and `webhook.reject`.
 
 ## Security Considerations
 
-1. **Webhook Secrets** - Implemented. Inbound webhooks are verified in
-   `webhook_signatures.py` before the payload is acted on. GitHub uses HMAC-SHA256 over
-   the raw body (`X-Hub-Signature-256`); GitLab compares the shared token
-   (`X-Gitlab-Token`). A **missing** signature is rejected exactly like a wrong one.
-   Configure `GITHUB_WEBHOOK_SECRET` / `GITLAB_WEBHOOK_SECRET`, or a per-connection
-   `webhook_secret`. `WEBHOOK_REQUIRE_SIGNATURE=false` disables enforcement and exists
-   only for migrating an existing deployment.
-2. **Token Storage** - Encrypt tokens at rest (add encryption layer)
-3. **RBAC** - Use Diffplane roles:
-   - `viewer` - View pipelines/runs
-   - `editor` - Approve/reject
-   - `admin` - Manage connections
-4. **Token Rotation** - Regularly rotate GitLab/GitHub tokens
-5. **Audit Trail** - All approvals logged with identity
-
-## Testing Recommendations
-
-### Unit Tests
-```python
-# Test approval logic
-def test_auto_approve_pattern():
-    assert should_auto_approve("develop", ["develop", "staging"]) == True
-    assert should_auto_approve("feature/xyz", ["feature/*"]) == True
-    assert should_auto_approve("main", ["develop"]) == False
-```
-
-### Integration Tests
-```python
-# Test webhook handling
-async def test_gitlab_webhook():
-    payload = create_test_pipeline_webhook()
-    response = await receive_webhook(payload)
-    assert response.status_code == 200
-    
-    # Verify database record created
-    pipeline = db.query(GitLabPipeline).first()
-    assert pipeline.approval_status == "pending"
-```
-
-### End-to-End Tests
-1. Create connection via API
-2. Add project/repository
-3. Trigger actual pipeline in GitLab/GitHub
-4. Verify webhook received
-5. Approve via API
-6. Verify approval recorded
-
-## Performance Considerations
-
-### Database Indexes
-All critical columns indexed:
-- `approval_status` - Fast filtering of pending approvals
-- `status` - Fast filtering by pipeline status
-- `created_at` - Fast sorting by time
-- `project_id` / `repository_id` - Fast per-project queries
-
-### Webhook Performance
-- Async processing (background tasks for heavy operations)
-- Webhook handler returns quickly (200 OK within ms)
-- Bulk operations use batch inserts
-
-### API Performance
-- Limit parameter on list endpoints (default 50, max 100)
-- Pagination support (ready to add if needed)
-- JSONB queries optimized with GIN indexes (can add if needed)
-
-## Cost Estimation
-
-**Development Time:** ~8-10 hours
-- GitLab plugin: 3 hours
-- GitHub plugin: 2 hours
-- Migrations: 1 hour
-- Documentation: 3 hours
-- Testing: 1 hour
-
-**Lines of Code:**
-- GitLab plugin: ~1,200 lines
-- GitHub plugin: ~800 lines
-- Migrations: ~200 lines
-- Documentation: ~1,200 lines
-- **Total: ~3,400 lines**
-
-## Conclusion
-
-**This implementation fully addresses the CI/CD integration gap identified in the original requirements.**
-
-### Key Achievements
-
-✅ **Pre-deployment visibility** - Monitor GitLab/GitHub pipelines before deployment  
-✅ **Approval gates** - Control what gets deployed to production  
-✅ **Webhook-driven** - Real-time updates, no polling  
-✅ **Two major platforms** - GitLab and GitHub covered  
-✅ **Enterprise-ready** - Multi-instance, RBAC, audit trail  
-✅ **Well-documented** - Complete guides and examples  
-✅ **Extensible** - Plugin architecture makes adding more platforms easy  
-
-### Fills the Gap
-
-Before: ArgoCD (post-deployment), OpenTofu (IaC), Ansible (config)  
-**Now: GitLab/GitHub (pre-deployment CI/CD)**  
-After: Complete pipeline visibility from code commit to production  
-
-The implementation is **sufficient, comprehensive, and production-ready** for the stated goal of integrating CI/CD pipelines with Diffplane for pre-deployment governance.
+1. **Webhook Secrets** - Inbound webhooks are verified in `webhook_signatures.py`
+   before the payload is acted on. GitHub uses HMAC-SHA256 over the raw body
+   (`X-Hub-Signature-256`); GitLab compares the shared token (`X-Gitlab-Token`). A
+   **missing** signature is rejected exactly like a wrong one (401). Configure
+   `GITHUB_WEBHOOK_SECRET` / `GITLAB_WEBHOOK_SECRET`, or a per-connection
+   `webhook_secret`. With no secret configured, requests are rejected unless
+   `WEBHOOK_REQUIRE_SIGNATURE=false`, which accepts unverified webhooks.
+2. **Token Storage** - Access tokens and webhook secrets are encrypted at rest when
+   `ENCRYPTION_KEY` is set, and stored in plaintext otherwise.
+3. **RBAC** - `viewer` reads, `editor` adds projects/repositories, syncs and sets
+   approval status, `admin` manages connections and deletes projects/repositories.
+4. **Replay protection** - Both webhooks pass `webhook_replay_protection.py`
+   (duplicate payloads within 24 hours and stale events are refused with 409).

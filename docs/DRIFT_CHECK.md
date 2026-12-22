@@ -1,10 +1,11 @@
 # Drift check (tfdriftcheck plugin)
 
-Every hour, Diffplane checks each OpenTofu workspace for **drift**: resources changed or
-deleted outside OpenTofu, and resources that exist in the cloud but in no known state.
-New drift opens a change of type `drift`, is written to the audit log and notified, and
-raises the risk of every change for that workspace by 25 until it is resolved or
-accepted.
+Every hour by default (`DRIFT_CHECK_INTERVAL`), Diffplane checks each OpenTofu
+workspace it knows for **drift**: resources changed or deleted outside OpenTofu, and
+(AWS only) resources that exist in the cloud but in no known state. New drift opens a
+change of type `drift`, is written to the audit log and notified, and raises the risk
+of every change of that workspace's repository and environment by 25 until it is
+resolved or accepted.
 
 ![The Drift card, the +25 risk on a change of a drifted workspace, the drift change and the Drift page](images/gifs/drift-check.gif)
 
@@ -34,8 +35,8 @@ Decide whether the change made outside OpenTofu should stay:
 
 * **Undo it:** apply the approved configuration again. The next check finds the
   workspace in sync, and the drift is **resolved**.
-* **Keep it:** approve the drift change. It needs two approvers, like any change, and is
-  never deployed. The same drift then no longer adds risk. Then change the OpenTofu
+* **Keep it:** approve the drift change. It needs at least two approvers, like any
+  change, and is never deployed. The same drift then no longer adds risk. Then change the OpenTofu
   configuration to match, so the next apply doesn't undo it.
 
 Either way, it's audited (`drift.detected`, `drift.resolved`) and notified. The Drift
@@ -105,8 +106,7 @@ resources (`id`, `arn`, `name`, ...), never the state or the plan file.
 The inventory sees the account and region of the workspace's default provider. Resources
 that other tools or unchecked workspaces manage are reported until those workspaces are
 drift targets too, or an admin ignores them with `type:id` glob patterns (for example
-`aws_instance:i-0bastion*`). Neither DriftHound nor Burrito, which inspired this
-plugin, looks outside the state; workspaces with no AWS provider get an inventory error
+`aws_instance:i-0bastion*`). Workspaces with no AWS provider get an inventory error
 and are checked for drift as usual. Other providers: add kinds to
 `plugins/tfdriftcheck/inventory.py`.
 
@@ -131,7 +131,7 @@ Admins can switch a workspace off and choose its inventory kinds and ignore patt
 |---|---|
 | **New drift** | A change `DRIFT-<target>-<n>` on the workspace's repository and environment (author `drift-check`, payload `type: drift`) listing the resources, the changed attributes (before → after) and what is out of state. Audit `drift.detected`; a notification (`drift_detected`) through the configured channels. The same drift found again reuses that change. |
 | **Until it ends** | Every change of that repository and environment gets `drift_detected = true` in its policy input: +25 risk in `policies/risk_assessment.rego`, with a recommendation naming the drift change. The dashboard's **Drift** card filters them. |
-| **Accepted** | Approve the drift change: two approvers, like any change. The same drift no longer adds risk. A drift change is never deployed. |
+| **Accepted** | Approve the drift change: at least two approvers, like any change. The same drift no longer adds risk. A drift change is never deployed. |
 | **Resolved** | A later check finds the workspace in sync, e.g. after the approved configuration is applied again: audit `drift.resolved`, notification `drift_resolved`. |
 
 `GET /api/plugins/tfdriftcheck/metrics` (and the Drift page) give the compliance numbers:
@@ -141,8 +141,8 @@ drift events, how many are resolved or open, and the median and longest time to 
 ## Schedule and concurrency
 
 `DRIFT_CHECK_INTERVAL` (seconds, default 3600; 0 turns the schedule off) sets the rounds.
-A round first refreshes the applied workspaces, then checks each enabled one not checked
-within the interval, one at a time. **Check now** (editors) runs one at once. Two checks
+A round first refreshes the applied workspaces, then checks, one at a time, each enabled
+one whose last check is older than 90% of the interval (at least 60 seconds). **Check now** (editors) runs one at once. Two checks
 of one workspace never run together: a PostgreSQL advisory lock per workspace across
 replicas, and OpenTofu's own state lock on the executor (`-lock-timeout=120s`).
 
@@ -179,11 +179,10 @@ cannot silently stop the checks.
 | `POST /api/plugins/tfdriftcheck/targets` | admin | add a workspace |
 | `PATCH /api/plugins/tfdriftcheck/targets/{target_id}` | admin | on/off, inventory, ignore |
 
-## Not covered yet
+## Not covered
 
-* **Pulumi**: `pulumi preview --refresh --expect-no-changes` in the Pulumi executor would
-  give the same signal; not implemented.
-* Providers other than AWS for the inventory.
+* Pulumi stacks are not checked for drift.
+* The inventory has AWS kinds only.
 
 ## Tests
 

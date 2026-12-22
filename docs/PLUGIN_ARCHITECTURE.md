@@ -2,7 +2,9 @@
 
 ## Overview
 
-Diffplane now features a modular plugin architecture that allows extending functionality without modifying the core application. This enables clean separation of concerns and makes it easy to add new integrations.
+Integrations are plugins: Python packages under `plugins/` that are discovered at
+startup and add API routes, database models and, optionally, a page in the UI. There
+are 17 (see the [feature matrix](project_architecture_and_feature_matrix.md#4-plugins)).
 
 ## Architecture
 
@@ -10,10 +12,14 @@ Diffplane now features a modular plugin architecture that allows extending funct
 
 Plugins are automatically discovered from the `plugins/` directory at application startup. Each plugin must:
 
-1. Be in its own subdirectory under `plugins/`
+1. Be in its own subdirectory under `plugins/` (names starting with `_` or `.` are skipped)
 2. Have a `plugin.py` file that defines the plugin class
 3. Export a `plugin_class` variable pointing to the plugin implementation
-4. Inherit from `plugins.base.BasePlugin`
+4. Inherit from `plugins.base.BasePlugin` and implement `setup()`
+
+A plugin that fails to import, or has no `plugin_class`, is logged at `ERROR` and listed
+under `failed` in `GET /api/plugins`. `PLUGINS_STRICT=true` makes such a failure stop
+startup.
 
 ### Enabling and Disabling Plugins
 
@@ -36,10 +42,11 @@ control list is a plugin (`plugins/soc2`).
 
 ### Plugin Lifecycle
 
-1. **Discovery** - Application scans `plugins/` directory
-2. **Registration** - Plugin classes are registered with the plugin registry
-3. **Initialization** - Plugins are initialized with FastAPI app and database session
-4. **Route Registration** - Plugin API routes are automatically mounted under `/api/plugins/{plugin_name}/`
+1. **Discovery** - `plugins.discover_plugins()` imports `plugins/<dir>/plugin.py` for each enabled directory
+2. **Registration** - each `plugin_class` is registered with the plugin registry under its `name`
+3. **Initialization** - `initialize(app, SessionLocal)` stores both and calls `setup()`
+4. **Route Registration** - if `self.router` is set, it is mounted under `/api/plugins/{name}/`
+5. **UI** - if the plugin has `web/manifest.json`, its `web/` directory is served at `/plugins/{name}/` and the UI loads the page it describes (`BasePlugin.load_ui_manifest`)
 
 ## Creating a Plugin
 
@@ -51,7 +58,8 @@ plugins/
 ├── base.py                   # Base plugin class
 └── your_plugin/
     ├── __init__.py           # Plugin package
-    └── plugin.py             # Plugin implementation
+    ├── plugin.py             # Plugin implementation
+    └── web/                  # Optional UI page: manifest.json, HTML, JS, CSS
 ```
 
 ### 2. Plugin Implementation
@@ -95,24 +103,15 @@ plugin_class = YourPlugin
 
 ### 3. Database Migrations
 
-Create a migration file in `migrations/` directory:
+Schema is managed by Alembic. Declare the plugin's tables as ORM models on the shared
+`Base` (as above); `alembic/env.py` imports every plugin, so autogenerate picks them up:
 
-```sql
--- Migration XXX: Your Plugin Tables
-CREATE TABLE IF NOT EXISTS your_table (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR NOT NULL
-);
+```bash
+alembic revision --autogenerate -m "your_plugin tables"   # review the generated file
+alembic upgrade head                                       # or: python migrate.py
 ```
 
-Add it to `migrate.py`:
-
-```python
-migration_files = [
-    # ... existing migrations ...
-    "migrations/XXX_your_plugin.sql"
-]
-```
+Plugins do not ship SQL files, and `BasePlugin.initialize()` does not create tables.
 
 ### 4. Add to Docker Compose (Optional)
 
@@ -134,47 +133,37 @@ volumes:
   service_data:
 ```
 
-## Available Plugins
+## Example: OpenTofu Executor Plugin
 
-### OpenTofu Executor Plugin
+**Name**: `terraform_executor`
+**Version**: 1.0.0
+**Description** (as set in the code): "GitLab CI Terraform Executor integration for infrastructure-as-code deployments"
 
-**Name**: `terraform_executor`  
-**Version**: 1.0.0  
-**Description**: GitLab CI OpenTofu Executor integration for infrastructure-as-code deployments
-
-#### Features
-
-- Register and manage OpenTofu executor nodes
-- Execute OpenTofu commands (plan, apply, destroy)
-- Track execution history and status
-- Integration with Diffplane change management
+It registers OpenTofu executor nodes, runs OpenTofu commands on them (plan, apply,
+destroy; state-changing commands need an approved change), and records each execution.
 
 #### API Endpoints
 
-All endpoints are automatically mounted under `/api/plugins/terraform_executor/`:
+Mounted under `/api/plugins/terraform_executor/`:
 
-- `GET /executors` - List all OpenTofu executors
-- `POST /executors` - Register a new executor
-- `GET /executors/{executor_id}` - Get executor details
-- `DELETE /executors/{executor_id}` - Delete an executor
-- `POST /execute` - Execute an OpenTofu command
-- `GET /executions` - List OpenTofu executions
-- `GET /executions/{execution_id}` - Get execution details
+- `GET /executors` - List executors (viewer)
+- `POST /executors` - Register an executor (admin)
+- `GET /executors/{executor_id}` - Get executor details (viewer)
+- `DELETE /executors/{executor_id}` - Delete an executor (admin)
+- `POST /execute` - Execute an OpenTofu command (editor)
+- `GET /executions` - List executions (viewer)
+- `GET /executions/{execution_id}` - Get execution details (viewer)
 
 #### UI Integration
 
-The plugin adds:
-- **OpenTofu Executor** button in the toolbar (admin only)
-- Executor management interface
-- Execution history and status tracking
-- Quick execute actions
+The **OpenTofu Executor** page in the navigation (admin only) lists executors and lets
+an admin add one. This page is part of `web/index.html`, not a plugin `web/` directory.
 
 #### Configuration
 
-Set environment variable in `docker-compose.yml`:
-
 ```yaml
-TERRAFORM_EXECUTOR_ADDRESS: terraform-executor:8080
+TERRAFORM_EXECUTOR_ADDRESS: terraform-executor:8080   # default
+TERRAFORM_EXECUTOR_TOKEN: ...                         # bearer token sent to the executor, if set
 ```
 
 #### Database Tables
@@ -188,27 +177,30 @@ TERRAFORM_EXECUTOR_ADDRESS: terraform-executor:8080
 
 ```python
 class BasePlugin(ABC):
-    name: str              # Plugin identifier
+    name: str              # Plugin identifier; also the route prefix
     version: str           # Plugin version
     description: str       # Plugin description
     author: str            # Plugin author
-    
+
+    @abstractmethod
     def setup(self):
         """Setup plugin resources (required)"""
-        pass
-    
+
     def get_info(self) -> Dict:
-        """Get plugin metadata"""
-        pass
-    
+        """name, version, description, author, enabled, ui (from web/manifest.json)"""
+
     def health_check(self) -> Dict:
-        """Check plugin health"""
-        pass
-    
+        """Default: {"status": "healthy", "name": ...}"""
+
+    def get_config(self) -> Dict:
+        """Default: {}"""
+
     def shutdown(self):
-        """Cleanup resources"""
-        pass
+        """Cleanup resources (default: nothing)"""
 ```
+
+`GET /api/plugins` and the health endpoint run `health_check()` in a thread, bounded to
+6 seconds (`api/system.py`).
 
 ### Plugin Registry
 
@@ -246,14 +238,19 @@ Response:
       "description": "...",
       "author": "...",
       "enabled": true,
+      "ui": null,
       "health": {
         "status": "healthy",
         "name": "terraform_executor"
       }
     }
-  ]
+  ],
+  "failed": [],
+  "disabled": []
 }
 ```
+
+Requires the viewer role.
 
 ### Plugin Health Check
 
@@ -271,27 +268,6 @@ GET /api/plugins/{plugin_name}/health
 6. **Health Checks**: Implement meaningful health checks that verify external dependencies
 7. **Cleanup**: Implement shutdown() if your plugin holds resources that need cleanup
 
-## Migration Guide
-
-### Moving Existing Features to Plugins
-
-To move existing functionality to a plugin:
-
-1. Create new plugin directory structure
-2. Move database models to plugin
-3. Move API endpoints to plugin router
-4. Create migration for tables (if new)
-5. Export plugin_class
-6. Test plugin discovery and initialization
-7. Remove old code from main.py (optional)
-
-Example: Moving Receptor integration to a plugin would involve:
-- Create `plugins/ansible_receptor/plugin.py`
-- Move ReceptorNode model
-- Move receptor API endpoints to plugin router
-- Keep receptor.conf and docker-compose service
-- Export ReceptorPlugin class
-
 ## Troubleshooting
 
 ### Plugin Not Loading
@@ -303,8 +279,8 @@ docker compose logs app | grep -i plugin
 
 Common issues:
 - Missing `plugin_class` export
-- Syntax errors in plugin.py
-- Missing `__init__.py` in plugin directory
+- Import or syntax errors in plugin.py (listed under `failed` in `GET /api/plugins`)
+- Plugin turned off by `PLUGINS_ENABLED` / `PLUGINS_DISABLED` (listed under `disabled`)
 - Plugin not inheriting from BasePlugin
 
 ### API Endpoints Not Working
@@ -316,24 +292,22 @@ Common issues:
 
 ### Database Errors
 
-- Ensure migration ran: Check `migrate.py` logs
+- Ensure migrations ran: `python migrate.py --status`
 - Verify table exists: Connect to PostgreSQL
 - Check model definitions match schema
 
 ## Examples
 
 See existing plugins for reference:
-- `plugins/terraform_executor/` - Full-featured plugin with database models, API routes, and UI integration
+- `plugins/terraform_executor/` - database models and API routes
+- `plugins/tfdriftcheck/` - database models, API routes and a `web/` UI page
 
-## Future Enhancements
+## Not implemented
 
-Planned plugin capabilities:
-- Plugin configuration UI
-- Plugin enable/disable at runtime
-- Plugin dependency management
-- Plugin marketplace/registry
-- Hot reload during development
-- Plugin sandboxing and security controls
+- Enabling or disabling a plugin at runtime (only `PLUGINS_ENABLED` / `PLUGINS_DISABLED` at startup)
+- A plugin configuration UI
+- Dependencies between plugins
+- Sandboxing: a plugin runs in the application process with its full access
 
 ## Contributing
 
@@ -345,7 +319,7 @@ To contribute a new plugin:
 4. Test plugin discovery and functionality
 5. Submit pull request with:
    - Plugin code
-   - Migration files
+   - Alembic revision for its tables
    - Documentation updates
    - Example configuration
    - Tests (if applicable)

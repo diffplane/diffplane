@@ -12,27 +12,21 @@
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](.github/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/diffplane/diffplane?sort=semver)](https://github.com/diffplane/diffplane/releases)
 
-**Open-source change management and deployment governance for regulated
-infrastructure.** Approvals bound to the exact commit, policy as code, self-hosted
-runners and a signed deployment ledger for OpenTofu, Terraform, Ansible, Argo CD and
-Flux.
+**Open-source change management for regulated infrastructure:** approvals from your
+GitLab merge requests recorded against the exact commit, OPA policy as code,
+self-hosted runners, drift detection, cost estimation and a signed deployment ledger
+as SOC 2, ISO 27001, PCI DSS and DORA change evidence. OpenTofu, Terraform, Ansible,
+Argo CD, Flux.
 
-Diffplane is a self-hosted platform for governing infrastructure changes in banks,
-payment companies, insurers, healthcare and other audited environments. It combines
-what teams usually buy as separate products: the approval policies and private
-runners of an IaC platform, the change control of an ITSM change module, and the
-evidence of a compliance tool.
+A GitLab CI deploy job holds no cloud or SSH keys and can only ask Diffplane to
+deploy. Diffplane counts only the approvals recorded for the commit being deployed, checks
+Open Policy Agent (deployment window, code freeze, risk, number of approvers), then
+runs the change itself. Each deployment is sealed as one signed, hash-chained ledger
+record (commit, approvers, what ran where, state before and after, result) that can
+be verified without Diffplane. Self-hosted, GPL-3.0.
 
-Main stays your source of truth and reviewers still approve the merge request.
-Diffplane binds that approval to the exact commit and makes sure that commit, and
-nothing else, reaches production: the deploy job holds no cloud or SSH keys and can
-only ask. Diffplane checks the approvals and Open Policy Agent (deployment window,
-code freeze, risk, how many approvers), then runs the change itself. Every deployment
-is sealed as one signed, hash-chained **ledger record** (commit, approvers, what ran
-where, state before and after, result) that an auditor can verify without Diffplane:
-change-management evidence for **SOC 2 CC8.1**, ISO 27001, PCI DSS and DORA,
-produced as you deploy instead of collected afterwards. Open source (GPL-3.0); your
-data never leaves your environment.
+How it compares with commercial products:
+[Feature comparison with paid products](docs/FEATURE_COMPARISON.md).
 
 ![A production change waits for its second approver; the approval lands and the audit log records it](docs/images/approval-flow.gif)
 
@@ -48,11 +42,13 @@ Each feature links to its documentation and to the code that implements it.
   scan finds actively exploited vulnerabilities, a production commit has no scan, or
   a change goes over a cost threshold
   ([docs](docs/HELP_APPROVALS.md#how-many-approvals-are-needed), [policy](policies/change_approval.rego)).
-* **Approvals bound to the exact commit.** After a new commit, earlier approvals are
-  shown but no longer count ([docs](docs/HELP_APPROVALS.md#approvals-belong-to-what-you-reviewed)).
+* **Approvals recorded against the exact commit.** Diffplane counts only approvals
+  for the commit being deployed; after a new commit, earlier approvals are shown but
+  no longer count ([docs](docs/HELP_APPROVALS.md#approvals-belong-to-what-you-reviewed), [code](services/approvals.py)).
 * **Deployment windows and code freezes**, rollbacks included
   ([docs](docs/OPA_INTEGRATION.md#code-freezes), [policy](policies/deployment_window.rego)).
-* **GitLab merge request approvals count** as Diffplane approvals
+* **Approvals from GitLab merge requests** are read and recorded by Diffplane, when an
+  admin turns this on for a repository; approvals can also be given in Diffplane
   ([docs](docs/HELP_APPROVALS.md#approving-in-gitlab-instead), [code](plugins/gitlab_cicd/mr_approvals.py)).
 
 **Policy as code**
@@ -60,8 +56,10 @@ Each feature links to its documentation and to the code that implements it.
 * **Open Policy Agent (Rego)** decides windows, freezes, risk, cost and the number of
   approvers, tested with `opa test` in CI
   ([docs](docs/OPA_INTEGRATION.md), [policies](policies/), [CI step](.github/workflows/ci.yml)).
-* **No deployment without policy.** If OPA is unreachable, deployment is refused
-  ([code](core/policy.py)).
+* **Fails closed.** With `OPA_SERVER` set, an unreachable OPA refuses the deployment
+  (unless `OPA_FAIL_OPEN=true`, which is audited); without `OPA_SERVER`, policy checks
+  are skipped and the two-approver minimum still applies
+  ([code](services/policy_gate.py), [approvals](services/approvals.py)).
 
 **Running deployments**
 
@@ -72,13 +70,17 @@ Each feature links to its documentation and to the code that implements it.
   runs Terraform itself).
 * **Ansible through a Receptor mesh**, one node per datacenter
   ([docs](docs/RECEPTOR_INTEGRATION.md), [operating the nodes](docs/HELP_RECEPTOR_NODES.md), [code](plugins/ansible_receptor/)).
-* **Argo CD and Flux syncs** go through the same gate
-  ([Argo CD](docs/argocd_setup_guide.md), [Flux](plugins/fluxcd/README.md)).
-* **CI/CD integration** with GitLab CI, GitHub Actions and Renovate; the pipeline
-  holds no cloud or SSH keys
-  ([GitLab CI](docs/GITLAB_CICD_INTEGRATION.md), [deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md), [GitHub Actions](plugins/github_actions/), [Renovate](plugins/renovate/README.md)).
-* **Rollbacks** go through the same checks as any deployment
-  ([docs](docs/HELP_DEPLOYING.md#rolling-back)).
+* **Argo CD syncs** go through the same gate: a real sync is refused unless it is part
+  of an approved change, with an audited admin break-glass
+  ([docs](docs/argocd_setup_guide.md), [code](plugins/argocd/plugin.py)).
+* **Flux** sync alerts are received, verified and written to the audit log; Flux
+  itself is not gated ([docs](plugins/fluxcd/README.md)).
+* **GitLab CI** deploys by asking Diffplane; the pipeline holds no cloud or SSH keys
+  ([docs](docs/GITLAB_CICD_INTEGRATION.md), [deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md)).
+  GitHub Actions runs and Renovate dependency updates are tracked and audited
+  ([GitHub Actions](plugins/github_actions/), [Renovate](plugins/renovate/README.md)).
+* **Rollbacks** skip the approval check but still wait for the deployment window and
+  code freezes ([docs](docs/HELP_DEPLOYING.md#rolling-back), [code](services/deployment.py)).
 * **Pulumi** is supported earlier: no governed runner or drift check yet
   ([plugin](plugins/pulumi_executor/README.md)).
 
@@ -97,7 +99,7 @@ Each feature links to its documentation and to the code that implements it.
 
 **Audit trail and compliance evidence**
 
-* **Tamper-evident audit log** of every action, refused ones included
+* **Tamper-evident audit log** of every change to governed data, refused attempts included
   ([docs](docs/AUDIT_LOG.md), [checking it is intact](docs/HELP_AUDIT_INTEGRITY.md), [design](docs/TAMPER_EVIDENT_LEDGER.md), [code](core/ledger.py)).
 * **Signed deployment ledger.** One record per deployment, exported as PDF per
   period, verifiable without Diffplane
@@ -128,91 +130,12 @@ Each feature links to its documentation and to the code that implements it.
 
 ---
 
-## What Diffplane does that paid tools don't
-
-Commercial IaC platforms, deployment-evidence services and ITSM change modules each
-cover part of this. These are the parts they record inside their own platform, or do
-not cover:
-
-1. **Evidence an auditor verifies without the product.** Each deployment is one
-   signed, hash-chained record; auditors get a PDF per period and check it with a
-   standalone script (Python and one library), with no access to Diffplane
-   ([docs](docs/HELP_DEPLOYMENT_LEDGER.md), [verifier](scripts/verify_deployment_record.py)).
-2. **Audit checkpoints outside the database.** Signed checkpoints go to write-once
-   storage or a log collector, so deleted audit records are detected too, not only
-   edited ones ([docs](docs/HELP_AUDIT_INTEGRITY.md#checkpoints-outside-the-database), [code](scripts/audit_integrity.py)).
-3. **One gate across OpenTofu, Ansible, Argo CD, Flux and Renovate.** IaC platforms
-   gate the runs they execute; ITSM tools record the change but do not run it.
-   Diffplane applies the same approvals, policy and ledger to all of them.
-4. **CloudTrail names the person.** Each deployment assumes its AWS role with the
-   deployment as the session name and the requester as the source identity; the role
-   trusts only Diffplane, with an external id
-   ([docs](docs/GOVERNED_RUNNERS.md#evidence-audit-log-ledger-cloudtrail), [code](plugins/governed_runner/aws.py)).
-5. **Two-person rule on the execution environment too.** Two people approve the code
-   and two admins approve the runner; the image is pinned by digest, and both admins
-   and the digest are in every deployment record
-   ([docs](docs/GOVERNED_RUNNERS.md#defining-a-runner-in-the-ui)).
-6. **"Author" means everyone whose code is in the release**: every commit author and
-   committer on the release branch, cherry-picks and whoever merged included, not only
-   whoever opened the merge request
-   ([docs](docs/GITLAB_CICD_INTEGRATION.md#release-changes-and-their-authors), [code](plugins/gitlab_cicd/release_sync.py)).
-7. **A commit deploys once per datacenter, admins included.** Re-running an old
-   pipeline cannot redeploy it; that takes a new commit, or a rollback that waits for
-   policy ([docs](docs/HELP_DEPLOYING.md#checks-when-the-deployment-runs)).
-8. **Exploited vulnerabilities raise the bar.** CISA KEV and Exploit-DB feeds add a
-   third approver, and an unscanned production commit counts as unknown, not clean
-   ([docs](docs/SECURITY_SCAN.md#the-advice), [code](plugins/security_scan/feeds.py)).
-9. **A tamper-evident state backend with per-resource transactions.** Several
-   deployments change one state without locking all of it; protected resources change
-   only through an approved change; every state version is chained in a ledger
-   ([docs](docs/TFSTATE_BACKEND.md#transactions-changing-part-of-a-state), [state ledger](docs/TFSTATE_BACKEND.md#tamper-protection-the-state-ledger), [code](plugins/tfstate_backend/integrity.py)).
-10. **What an Ansible run changed on each host, and what reverting it would do**,
-    from host facts before and after each run and from `--check --diff` runs
-    ([docs](docs/ANSIBLE_FACTS.md#the-graphs), [code](plugins/ansible_facts/diff.py)).
-11. **Signed Ansible work over its own PKI.** Receptor nodes run only signed work
-    from the approved commit, over mutual TLS
-    ([docs](docs/GOVERNED_RUNNERS.md#ansible-through-receptor), [code](plugins/ansible_receptor/pki.py)).
-12. **Change records signed with hardware keys** (YubiKey or any FIDO2 key), from
-    templates for PCI DSS, SOC 2, ISO 27001, DORA, SOX, HIPAA, ITIL and NIST
-    ([docs](docs/RELEASE_NOTES_SIGNING.md)).
-13. **Open source and self-hosted.** No per-user or per-run fees, change data never
-    leaves your environment, and auditors and regulators can read the code that
-    produces the evidence, which helps third-party ICT risk reviews such as DORA's.
-
-## Which paid tools it can replace
-
-Feature by feature, product by product: [Feature comparison with paid products](docs/FEATURE_COMPARISON.md).
-
-| Paid category | Examples | What Diffplane covers |
-|---|---|---|
-| IaC automation platform | Spacelift, env0, Scalr, HCP Terraform, Harness IaCM, Pulumi Cloud, ControlMonkey, Massdriver | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
-| Deployment evidence | Kosli | Signed deployment ledger, verifiable without the vendor ([ledger](docs/HELP_DEPLOYMENT_LEDGER.md)) |
-| Drift and unmanaged-resource detection | Firefly, ControlMonkey, driftctl | Hourly drift check, including resources outside state ([drift](docs/DRIFT_CHECK.md)) |
-| IaC misconfiguration scanning | Snyk IaC (successor of the archived open-source Regula), Prisma Cloud (Checkov) | Trivy scan of every commit for IaC misconfigurations, CVEs and secrets; imports Checkov, KICS and Snyk results; findings decide how many approvers a change needs ([scan](docs/SECURITY_SCAN.md#report-formats)) |
-| Terraform state service | HCP Terraform state, Stategraph | State backend with per-resource transactions and a ledger ([state](docs/TFSTATE_BACKEND.md)) |
-| Ansible approvals | Approval steps in Red Hat Ansible Automation Platform | Approved, signed Ansible runs through Receptor ([Receptor](docs/RECEPTOR_INTEGRATION.md)) |
-| Cost estimation | Infracost Cloud | Cost per plan, an extra approver above a threshold ([cost](docs/TOFU_COST_ESTIMATION.md)) |
-| SOC 2 change-management evidence | The change-management part of Drata or Vanta | CC8.1 evidence produced as you deploy ([frameworks](docs/COMPLIANCE_FRAMEWORKS.md)) |
-
-What it does not replace: ServiceNow or Jira as your ticketing system (no
-integration yet), Drata or Vanta for a whole SOC 2 programme (Diffplane covers change
-management), Ansible Automation Platform's inventories and job templates, or the multi-cloud asset
-inventory and code generation for unmanaged resources of Firefly or ControlMonkey, or AI
-agents that investigate and fix drift, such as CloudThinker (their merge requests
-still need Diffplane's approvals before they deploy), developer self-service
-catalogs and preview environments such as Massdriver's, or cloud security platforms
-such as Wiz that watch the running cloud (Diffplane scans the code before it deploys). Product
-names are their owners' trademarks; the comparison reflects their public
-documentation as of December 2026.
-
----
-
 ## How runners connect: only the approved commit can deploy (OpenTofu and Ansible)
 
 For OpenTofu and Ansible, the only thing that can change infrastructure is a
 **governed runner** that Diffplane starts. GitLab holds no AWS keys and no SSH keys,
-and cannot start a runner: a pipeline can only *ask* Diffplane to deploy. Argo CD and
-Flux pull from Git themselves and are governed through sync instead.
+and cannot start a runner: a pipeline can only *ask* Diffplane to deploy. Argo CD pulls
+from Git itself and is governed through sync instead; Flux is only audited.
 
 ```mermaid
 flowchart LR
@@ -318,11 +241,7 @@ AWS permissions off the GitLab runners, and enable Receptor work signing
 Requires **Docker Engine 20.10+** and **Docker Compose v2**.
 
 ```bash
-# Configure. SESSION_SECRET is required -- the app will not start without it.
-cp .env.example .env
-python3 -c "import secrets; print('SESSION_SECRET=' + secrets.token_urlsafe(48))" >> .env
-
-# Build and start
+# Build and start (docker-compose.yml sets local development secrets itself)
 docker compose up -d --build
 ```
 
@@ -497,7 +416,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 
 ### Start here
 * **[Quick Start](docs/product_manual_and_dev_guide.md#-quick-start)** — first run, verification, common failures
-* **[UI walkthroughs](docs/UI_WALKTHROUGHS.md)** — animated GIFs of every UI workflow: Ansible and OpenTofu executors, Tofu State Viz, the compliance tools
+* **[UI walkthroughs](docs/UI_WALKTHROUGHS.md)** — animated GIFs of the main UI workflows: Ansible and OpenTofu executors, Tofu State Viz, the compliance tools
 * **[Usage](docs/HELP.md)** — task guides: development mode, approvals, deploying, audit verification, tamper-proof Terraform state, secret rotation, Receptor nodes, Helm install
 * **[Product Manual & Developer Guide](docs/product_manual_and_dev_guide.md)** — what the stack contains, feature status, API reference
 * **[Architecture & Feature Matrix](docs/project_architecture_and_feature_matrix.md)** — components, plugins, data model, what is and is not implemented
@@ -514,7 +433,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 ### Integrations
 * **[GitLab CI/CD](docs/GITLAB_CICD_INTEGRATION.md)** · **[CI/CD Summary](docs/CICD_INTEGRATION_SUMMARY.md)** · **[CI/CD Quick Start](docs/CICD_QUICKSTART.md)**
 * **[Ansible Receptor](docs/RECEPTOR_INTEGRATION.md)** — distributed playbook execution
-* **[Governed runners](docs/GOVERNED_RUNNERS.md)** — deployments run only on runners two admins approved: an OpenTofu container Diffplane starts per deployment on ECS Fargate or EKS (image pinned by digest, assumed launcher role per account, no static AWS keys, private job channel, the platform's exit code decides), or a datacenter's Receptor node for Ansible; the IAM policies, EKS RBAC and SOC 2 control mapping
+* **[Governed runners](docs/GOVERNED_RUNNERS.md)** — with `DEPLOY_REQUIRE_GOVERNED_RUNNER=true`, deployments run only on runners two admins approved: an OpenTofu container Diffplane starts per deployment on ECS Fargate or EKS (image pinned by digest, assumed launcher role per account, no static AWS keys, private job channel, the platform's exit code decides), or a datacenter's Receptor node for Ansible; the IAM policies, EKS RBAC and SOC 2 control mapping
 * **[Deploying from GitLab CI](docs/HELP_GITLAB_CI_DEPLOY.md)** — pipelines ask, Diffplane deploys: per-datacenter executors and windows, no credentials in GitLab, the log back in the job ([example with dc1/dc2](examples/gitlab-ci-datacenters/README.md))
 * **[ArgoCD Setup](docs/argocd_setup_guide.md)** · **[ArgoCD Examples](examples/ARGOCD_INTEGRATION.md)**
 * **[Secrets Management](docs/SECRETS_MANAGEMENT.md)** · **[Quick Start](docs/SECRETS_MANAGEMENT_QUICKSTART.md)** · **[Vault (optional)](docs/VAULT_INTEGRATION.md)**
@@ -544,7 +463,7 @@ Full detail: **[Architecture & Feature Matrix](docs/project_architecture_and_fea
 
 ## Security
 
-Deployment-relevant behaviour, all verified by the test suites:
+Deployment-relevant behaviour:
 
 * Session cookies are **HMAC-SHA256 signed**, carry their own expiry, and stop
   working when the user is removed or their role changes.
@@ -552,10 +471,12 @@ Deployment-relevant behaviour, all verified by the test suites:
   that cannot be verified is **rejected** — there is no unverified fallback.
 * Inbound webhooks are verified against a shared secret. A **missing** signature is
   rejected exactly like a wrong one.
-* Policy decisions **fail closed**, including how many approvers a change needs: with
-  OPA unreachable, approvals and deployments answer 503 instead of assuming two.
+* Policy decisions **fail closed** when `OPA_SERVER` is set, including how many
+  approvers a change needs: with OPA unreachable, approvals and deployments answer 503
+  instead of assuming two (`OPA_FAIL_OPEN=true` overrides this, and is audited).
   Policies change through reviewed commits, not an API; OPA requires a token.
-* **What runs is what was approved.** Approvals are bound to the change's subject
+* **What runs is what was approved.** An approval, given in Diffplane or read from a
+  GitLab merge request, counts only for the change's subject as it was recorded
   (repository, targets, commit, source project and declared run); deployment orders
   are signed and re-checked by the worker; OpenTofu, Pulumi and ArgoCD routes cannot
   apply or sync outside an approved change. A state-changing executor run takes its

@@ -1,6 +1,6 @@
 # Signed Release Notes
 
-Release notes (Settings → Templates) are generated from Diffplane's records, in a
+Release notes (**Settings & Compliance → Compliance Release Templates**) are generated from Diffplane's records, in a
 compliance format, and signed with **hardware security keys** (YubiKey or any FIDO2
 key) instead of handwritten signatures. They export to PDF.
 
@@ -30,14 +30,14 @@ copy of the text, so editing or deleting a template never changes a document
 already generated or signed.
 
 **Repository default.** Each monitored repository can have its own default format
-(Settings → Templates → Default format per repository). Picking a change in the
+(**Settings & Compliance → Compliance Release Templates → Default Format per Repository**). Picking a change in the
 generator selects its repository's default; without one, SOX is used. A custom
 template that is a repository's default cannot be deleted until the default is
 changed.
 
 ## Security keys
 
-Each user adds their key under **Settings → 🔑 Security Keys**. The browser asks
+Each user adds their key under **Settings & Compliance → Security Keys**. The browser asks
 them to touch the key (and enter its PIN, if it has one). Diffplane stores only
 the public key; the private key never leaves the device.
 

@@ -6,13 +6,14 @@ A release is a tag `vX.Y.Z` on `main`. Pushing it runs
 | What | Where |
 |---|---|
 | The app image | `ghcr.io/diffplane/diffplane:X.Y.Z`, `:X.Y` and `:latest` (amd64, arm64) |
-| The Trivy scanner sidecar | `ghcr.io/diffplane/trivy-scanner:X.Y.Z`, `:X.Y`, `:latest` |
+| The Trivy scanner sidecar | `ghcr.io/diffplane/trivy-scanner:X.Y.Z`, `:X.Y`, `:latest` (amd64, arm64) |
 | The Receptor controller / node | `ghcr.io/diffplane/receptor:X.Y.Z`, `:X.Y`, `:latest` (amd64) |
 | The Helm chart, pinned to the app image's digest, signed with cosign | `oci://ghcr.io/diffplane/charts/diffplane`, version `X.Y.Z` |
 | A GitHub release | the `CHANGELOG.md` section, then the merged pull requests; the chart `.tgz` attached |
 
 Every image has a build provenance attestation, and the app reports `X.Y.Z` as its
-version (`GET /api/apis`, the OpenAPI documents). A pre-release tag such as
+version (`DIFFPLANE_VERSION`, shown by `GET /api/apis` and the core API's OpenAPI
+document; plugins report their own versions). A pre-release tag such as
 `v1.2.0-rc.1` publishes only `:1.2.0-rc.1`: not `:1.2`, not `:latest`, and the GitHub
 release is marked as a pre-release. Its version is set like any other: `version` and
 `appVersion` `1.2.0-rc.1`, and a `## 1.2.0-rc.1` section in `CHANGELOG.md`.
@@ -24,8 +25,10 @@ Nothing is published until all of this passes, in order:
 1. **CI**, the whole pipeline every pull request runs: unit tests with Postgres, docs,
    Helm chart and dependency audit, secret scan, integration tests.
 2. **The version check.** The tag, `version` and `appVersion` in
-   `deploy/helm/diffplane/Chart.yaml`, and a `## X.Y.Z` section in `CHANGELOG.md` must
-   agree. Otherwise the run stops and names the mismatch.
+   `deploy/helm/diffplane/Chart.yaml` must agree, and `CHANGELOG.md` must have a
+   non-empty `## X.Y.Z` section (`scripts/release_notes.py`). Otherwise the run stops
+   and names the problem. The tag's version must have the form `X.Y.Z` or
+   `X.Y.Z-suffix`.
 3. **The image builds.** The GitHub release is created only after all three images are
    pushed and attested, and the chart only after the release exists, so a chart always
    points at a finished build. A chart version that is already published is never

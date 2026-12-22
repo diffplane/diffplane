@@ -1,9 +1,9 @@
 # Security Scan Plugin
 
-`plugins/security_scan` collects security results for the commits Diffplane governs
-and compares them with what official sources say is being exploited now. The result
-is **advice, not a veto**: a commit above the usual gets a higher risk score and needs
-an extra approver. Once approved, it deploys.
+`plugins/security_scan` collects security results for the commits of Diffplane's
+changes and compares them with public exploitation data (CISA KEV, Exploit-DB, EPSS,
+OSV). The result does not block a deployment: a commit whose level is **elevated**
+gets a higher risk score and needs a third approver. With those approvals it deploys.
 
 ## Where results come from
 
@@ -68,8 +68,8 @@ API tokens, so a CI job's results are read from files it keeps under `artifacts:
 | FIRST EPSS | Probability of exploitation, for CVEs in our results | same |
 | OSV.dev | Vulnerabilities of exact package versions | `SECURITY_OSV_INTERVAL_HOURS` (24) |
 
-In the UI, each change in Infrastructure Changes has a 🛡️ badge (level and counts; click it
-for the change's Security section), the sidebar's **Security** page lists every change's
+In the UI, each change in Infrastructure Changes has a security badge (`not scanned`,
+`ok`, or the counts when elevated; click it for the change's Security section), the sidebar's **Security** page lists every change's
 results, and Settings → Security (also on the Security page) shows each source's state and what was published in the last
 `SECURITY_RECENT_DAYS` (7) days that matches a CVE in our results.
 
@@ -195,8 +195,7 @@ finding and repository exists at a time.
 
 Every step is in the audit log: `security.mitigation.propose`, `.approve`, `.reject`
 (also refused attempts, as `denied`), `.revoke`, and `security.approver.add` /
-`.remove`. Mitigations are a decision to revisit, not a fix: the expiry makes sure
-someone does.
+`.remove`.
 
 ## Grace periods
 
@@ -229,7 +228,8 @@ the Security page counts changes past a fix deadline.
 
 | Variable | Default | |
 |---|---|---|
-| `SECURITY_SCANNER_URL` | `http://trivy-scanner:8080` in docker-compose | Unset: CI results only |
+| `SECURITY_SCANNER_URL` | empty (`http://trivy-scanner:8080` in docker-compose) | Unset: no own scanner, only CI results and uploads |
+| `SECURITY_SCANNER_TIMEOUT_SECONDS` | 900 | Longest a scan by the own scanner may take |
 | `SECURITY_SYNC_INTERVAL_SECONDS` | 900 | 0 disables the poller (`POST /sync` still runs a round) |
 | `SECURITY_FEED_INTERVAL_HOURS` | 6 | |
 | `SECURITY_OSV_INTERVAL_HOURS` | 24 | |

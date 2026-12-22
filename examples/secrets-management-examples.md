@@ -1,18 +1,27 @@
 # Secrets Management - Practical Examples
 
+Worked examples for the `secrets_manager` plugin. Endpoint reference:
+[docs/SECRETS_MANAGEMENT.md](../docs/SECRETS_MANAGEMENT.md).
+
+All requests need a session. The examples assume a cookie from an admin login:
+
+```bash
+DIFFPLANE_URL="http://localhost:8080"
+curl -s -c cookies.txt -X POST "$DIFFPLANE_URL/login" -d 'username=admin&password=adminpass'
+```
+
+With `AUTH_MODE=keycloak` or `hybrid`, send `-H "Authorization: Bearer $TOKEN"` (a
+Keycloak access token for a user with the needed role) instead of `-b cookies.txt`.
+
 ## Scenario 1: Kubernetes Application with Vault
 
-### Setup
-
-**Application:** E-commerce platform on Kubernetes  
-**Secrets:** Database credentials, API keys, OAuth tokens  
-**Secret Manager:** HashiCorp Vault  
-**Deployment:** ArgoCD with Helm charts
+**Secrets:** database, Redis, payment and OAuth secrets in Vault KV v2 (mount `secret`),
+referenced from a Helm chart.
 
 ### Step 1: Register Vault Backend
 
 ```bash
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/backends" \
   -H "Content-Type: application/json" \
   -d '{
     "backend_name": "vault-k8s-production",
@@ -28,264 +37,161 @@ curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
       "cluster": "production-us-east-1"
     }
   }'
-
-# Response:
-{
-  "id": 1,
-  "backend_name": "vault-k8s-production",
-  "backend_type": "vault",
-  "is_active": true,
-  "created_at": "2026-05-28T10:00:00Z"
-}
+# -> {"id": 1, "backend_name": "vault-k8s-production", "backend_type": "vault",
+#     "is_active": true, "backend_metadata": {...}, "created_at": "..."}
 ```
 
 ### Step 2: Helm Chart with Vault Secrets
 
-**File:** `helm/ecommerce/values.yaml`
+`charts/ecommerce/values.yaml`:
 
 ```yaml
-# Database configuration
 database:
   host: postgres.production.svc.cluster.local
-  port: 5432
   username: ecommerce_user
-  # Secret stored in Vault
   password:
     vault: secret/data/ecommerce/database/password
-    
-# Redis cache
+
 redis:
   host: redis.production.svc.cluster.local
   password:
     vault: secret/data/ecommerce/redis/password
 
-# Payment gateway
 payment:
   stripe:
     apiKey:
       vault: secret/data/ecommerce/payment/stripe-key
     webhookSecret:
       vault: secret/data/ecommerce/payment/stripe-webhook
-  
-# OAuth
+
 oauth:
   google:
-    clientId: "123456789.apps.googleusercontent.com"
     clientSecret:
       vault: secret/data/ecommerce/oauth/google-secret
-      
-# External API
+
 external:
   shipping:
     apiKey:
       vault: secret/data/ecommerce/api/shipping-key
 ```
 
-**File:** `helm/ecommerce/templates/secret.yaml`
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ .Release.Name }}-secrets
-  annotations:
-    # Vault Agent Injector annotation
-    vault.hashicorp.com/agent-inject: "true"
-    vault.hashicorp.com/role: "ecommerce"
-    vault.hashicorp.com/agent-inject-secret-database: "secret/data/ecommerce/database/password"
-    vault.hashicorp.com/agent-inject-secret-redis: "secret/data/ecommerce/redis/password"
-type: Opaque
-data: {}
-```
+Vault Agent Injector annotations (`vault.hashicorp.com/agent-inject-secret-*`) in
+templates are not recognised by discovery.
 
 ### Step 3: Discover Secrets from Helm
 
-```bash
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
-  -H "Content-Type: application/json" \
-  -d '{
-    "source_type": "helm",
-    "file_path": "/repos/ecommerce/helm/ecommerce"
-  }'
+`file_path` is a chart directory inside `SECRETS_DISCOVERY_BASE_DIR` (default: the
+server's working directory). Discovery reads every `values*.yaml` below it and every
+`*.yaml` under `templates/`.
 
-# Response:
+```bash
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/discover" \
+  -H "Content-Type: application/json" \
+  -d '{"source_type": "helm", "file_path": "charts/ecommerce"}'
+```
+
+The response has `discovered_count: 6`, one entry per `vault:` key, for example:
+
+```json
 {
-  "discovered_count": 6,
-  "secrets": [
-    {
-      "secret_type": "vault",
-      "secret_path": "secret/data/ecommerce/database/password",
-      "source_file": "values.yaml",
-      "line_number": 8
-    },
-    {
-      "secret_type": "vault",
-      "secret_path": "secret/data/ecommerce/redis/password",
-      "source_file": "values.yaml",
-      "line_number": 14
-    },
-    {
-      "secret_type": "vault",
-      "secret_path": "secret/data/ecommerce/payment/stripe-key",
-      "source_file": "values.yaml",
-      "line_number": 20
-    },
-    # ... 3 more secrets
-  ],
-  "source_type": "helm"
+  "secret_type": "vault",
+  "secret_path": "secret/data/ecommerce/database/password",
+  "key": null,
+  "source_file": "<base dir>/charts/ecommerce/values.yaml",
+  "line_number": null,
+  "context": "database.password.vault"
 }
 ```
 
 ### Step 4: Link Secrets to Backend
 
 ```bash
-# Link discovered secrets to Vault backend
-for secret_id in 1 2 3 4 5 6; do
-  curl -X POST "http://localhost:8080/api/plugins/secrets_manager/discovered/$secret_id/link-backend" \
-    -H "Content-Type: application/json" \
-    -d '{"backend_id": 1}'
+for id in $(curl -s -b cookies.txt "$DIFFPLANE_URL/api/plugins/secrets_manager/discovered?secret_type=vault" | jq -r '.[].id'); do
+  curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/discovered/$id/link-backend" \
+    -H "Content-Type: application/json" -d '{"backend_id": 1}'
 done
 ```
 
 ### Step 5: Rotate Database Password
 
+The Vault path is relative to the mount: `secret/data/ecommerce/database/password`
+becomes `ecommerce/database/password`.
+
 ```bash
-# Rotate database password (auto-generate secure value)
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
   -H "Content-Type: application/json" \
   -d '{
-    "secret_path": "secret/data/ecommerce/database/password",
+    "secret_path": "ecommerce/database/password",
     "backend_id": 1,
-    "metadata": {
-      "reason": "Monthly rotation policy",
-      "ticket": "SEC-2024-05-001",
-      "rotated_by_system": "diffplane"
-    }
+    "metadata": {"reason": "Monthly rotation policy", "ticket": "SEC-2026-05-001"}
   }'
-
-# Response (no secret value exposed):
-{
-  "id": 101,
-  "backend_id": 1,
-  "secret_path": "secret/data/ecommerce/database/password",
-  "rotation_type": "manual",
-  "rotated_by": "alice",
-  "success": true,
-  "rotated_at": "2026-05-28T11:30:00Z"
-}
+# -> {"id": 101, "backend_id": 1, "secret_path": "ecommerce/database/password",
+#     "rotation_type": "manual", "rotated_by": "admin", "success": true,
+#     "error_message": null, "rotated_at": "..."}
 ```
+
+The new Vault version contains only `value`, `rotated_at`, `rotated_by` and
+`metadata`; other keys of the previous version are not copied.
 
 ### Step 6: Update Database Connection
 
-After rotation, update the database user password:
+Diffplane does not change the database user's password. Read the new value with Vault's
+tooling and apply it yourself, for example:
 
 ```bash
-# Option 1: Update PostgreSQL user password manually
-psql -h postgres.production.svc.cluster.local -U postgres -c \
-  "ALTER USER ecommerce_user WITH PASSWORD 'NEW_PASSWORD_FROM_VAULT';"
-
-# Option 2: Use automated script that reads from Vault
-vault kv get -field=value secret/ecommerce/database/password | \
-  psql -h postgres.production.svc.cluster.local -U postgres -c \
-  "ALTER USER ecommerce_user WITH PASSWORD '$(cat)';"
+NEW_PASSWORD=$(vault kv get -field=value secret/ecommerce/database/password)
+echo "ALTER USER ecommerce_user WITH PASSWORD :'pw';" | \
+  psql -h postgres.production.svc.cluster.local -U postgres -v pw="$NEW_PASSWORD"
 ```
 
-### Step 7: Restart Application (Pull New Secrets)
+### Step 7: Roll Out
+
+Restarting workloads so they read the new value is a deployment. In Diffplane that goes
+through an approved change: `POST /api/changes/{id}/deploy`. A direct, non-dry-run
+`POST /api/plugins/argocd/applications/{app}/sync` is refused with `403` unless
+`ARGOCD_ALLOW_DIRECT_SYNC=true` and the caller is an admin.
+
+### Step 8: Verify Rotation
 
 ```bash
-# Trigger ArgoCD sync to restart pods and pull new secrets
-curl -X POST http://localhost:8080/api/plugins/argocd/applications/ecommerce-production/sync \
-  -H "Content-Type: application/json" \
-  -d '{
-    "prune": false,
-    "dry_run": false
-  }'
-```
-
-### Step 8: Verify Rotation Success
-
-```bash
-# Check rotation history
-curl "http://localhost:8080/api/plugins/secrets_manager/rotations?secret_path=secret/data/ecommerce/database/password"
-
-# Response:
-[
-  {
-    "id": 101,
-    "secret_path": "secret/data/ecommerce/database/password",
-    "rotated_by": "alice",
-    "success": true,
-    "rotated_at": "2026-05-28T11:30:00Z"
-  },
-  {
-    "id": 89,
-    "secret_path": "secret/data/ecommerce/database/password",
-    "rotated_by": "automated-job",
-    "success": true,
-    "rotated_at": "2026-04-28T02:00:00Z"
-  }
-]
+curl -b cookies.txt "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?secret_path=ecommerce/database/password"
 ```
 
 ---
 
 ## Scenario 2: Multi-Cloud OpenTofu Infrastructure
 
-### Setup
-
-**Infrastructure:** Multi-cloud deployment  
-**Secrets:** AWS RDS passwords, Azure Storage keys, GCP service account keys  
-**Secret Managers:** AWS Secrets Manager, Azure Key Vault, GCP Secret Manager  
-**IaC:** OpenTofu
+**Secret managers:** AWS Secrets Manager, Azure Key Vault, GCP Secret Manager.
 
 ### Step 1: Register Multiple Backends
 
 ```bash
-# AWS Secrets Manager
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
+# AWS Secrets Manager (credentials from the default chain, e.g. an IAM role)
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/backends" \
   -H "Content-Type: application/json" \
-  -d '{
-    "backend_name": "aws-production",
-    "backend_type": "aws",
-    "config": {
-      "region": "us-east-1",
-      "access_key_id": "AKIAIOSFODNN7EXAMPLE",
-      "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-    }
-  }'
-# Returns: {"id": 2, ...}
+  -d '{"backend_name": "aws-production", "backend_type": "aws", "config": {"region": "us-east-1"}}'
+# -> {"id": 2, ...}
 
-# Azure Key Vault
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
+# Azure Key Vault (DefaultAzureCredential)
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/backends" \
   -H "Content-Type: application/json" \
-  -d '{
-    "backend_name": "azure-production",
-    "backend_type": "azure",
-    "config": {
-      "vault_url": "https://production-keyvault.vault.azure.net/"
-    }
-  }'
-# Returns: {"id": 3, ...}
+  -d '{"backend_name": "azure-production", "backend_type": "azure",
+       "config": {"vault_url": "https://production-keyvault.vault.azure.net/"}}'
+# -> {"id": 3, ...}
 
-# GCP Secret Manager
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/backends \
+# GCP Secret Manager (Application Default Credentials)
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/backends" \
   -H "Content-Type: application/json" \
-  -d '{
-    "backend_name": "gcp-production",
-    "backend_type": "gcp",
-    "config": {
-      "project_id": "my-production-project"
-    }
-  }'
-# Returns: {"id": 4, ...}
+  -d '{"backend_name": "gcp-production", "backend_type": "gcp",
+       "config": {"project_id": "my-production-project"}}'
+# -> {"id": 4, ...}
 ```
 
 ### Step 2: OpenTofu Configuration
 
-**File:** `terraform/main.tf`
+`terraform/main.tf` (excerpt):
 
 ```hcl
-# AWS RDS with Secrets Manager
 data "aws_secretsmanager_secret" "rds_master_password" {
   name = "production/rds/master-password"
 }
@@ -294,149 +200,61 @@ data "aws_secretsmanager_secret_version" "rds_master_password" {
   secret_id = data.aws_secretsmanager_secret.rds_master_password.id
 }
 
-resource "aws_db_instance" "production" {
-  identifier           = "production-database"
-  engine              = "postgres"
-  engine_version      = "14.7"
-  instance_class      = "db.t3.large"
-  allocated_storage   = 100
-  
-  username = "admin"
-  password = jsondecode(data.aws_secretsmanager_secret_version.rds_master_password.secret_string)["password"]
-  
-  # ... other config
-}
-
-# Azure Storage with Key Vault
-data "azurerm_key_vault" "production" {
-  name                = "production-keyvault"
-  resource_group_name = "production-rg"
-}
-
 data "azurerm_key_vault_secret" "storage_key" {
   name         = "storage-account-key"
   key_vault_id = data.azurerm_key_vault.production.id
 }
 
-resource "azurerm_storage_account" "production" {
-  name                     = "prodstorageaccount"
-  resource_group_name      = azurerm_resource_group.production.name
-  location                 = "eastus"
-  account_tier            = "Standard"
-  account_replication_type = "GRS"
-  
-  # Use key from Key Vault in other resources
-}
-
-# GCP Cloud SQL with Secret Manager
 data "google_secret_manager_secret" "db_password" {
   secret_id = "cloudsql-root-password"
-}
-
-resource "google_sql_database_instance" "production" {
-  name             = "production-db-instance"
-  database_version = "POSTGRES_14"
-  region           = "us-central1"
-  
-  settings {
-    tier = "db-f1-micro"
-  }
-}
-
-resource "google_sql_user" "root" {
-  name     = "root"
-  instance = google_sql_database_instance.production.name
-  # Password managed via Secret Manager
-  # (set manually or via separate rotation process)
 }
 ```
 
 ### Step 3: Discover Secrets from OpenTofu
 
 ```bash
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/discover \
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/discover" \
   -H "Content-Type: application/json" \
-  -d '{
-    "source_type": "terraform",
-    "file_path": "/repos/infrastructure/terraform"
-  }'
-
-# Response:
-{
-  "discovered_count": 3,
-  "secrets": [
-    {
-      "secret_type": "aws",
-      "secret_path": "production/rds/master-password",
-      "source_file": "main.tf",
-      "line_number": 2
-    },
-    {
-      "secret_type": "azure",
-      "secret_path": "storage-account-key",
-      "source_file": "main.tf",
-      "line_number": 28
-    },
-    {
-      "secret_type": "gcp",
-      "secret_path": "cloudsql-root-password",
-      "source_file": "main.tf",
-      "line_number": 45
-    }
-  ]
-}
+  -d '{"source_type": "terraform", "file_path": "terraform"}'
 ```
 
-### Step 4: Rotate All Database Passwords
+Discovered paths:
+
+| secret_type | secret_path | Note |
+|---|---|---|
+| aws | `production/rds/master-password` | from the `name` argument |
+| aws | `rds_master_password` | from the reference `data.aws_secretsmanager_secret.rds_master_password`; a Terraform name, not a secret |
+| azure | `storage-account-key` | |
+| gcp | `cloudsql-root-password` | |
+
+### Step 4: Rotate the Secrets
 
 ```bash
-# Rotate AWS RDS password
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "secret_path": "production/rds/master-password",
-    "backend_id": 2,
-    "new_value": "{\"username\": \"admin\", \"password\": \"NewSecurePassword123!@#\"}",
-    "metadata": {
-      "reason": "Quarterly rotation",
-      "database": "AWS RDS production"
-    }
-  }'
-
-# Rotate Azure Storage key (regenerate)
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "secret_path": "storage-account-key",
-    "backend_id": 3,
-    "metadata": {
-      "reason": "Quarterly rotation"
-    }
-  }'
-
-# Rotate GCP Cloud SQL password
-curl -X POST http://localhost:8080/api/plugins/secrets_manager/rotate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "secret_path": "cloudsql-root-password",
-    "backend_id": 4,
-    "metadata": {
-      "reason": "Quarterly rotation"
-    }
-  }'
+for args in "production/rds/master-password 2" "storage-account-key 3" "cloudsql-root-password 4"; do
+  set -- $args
+  curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
+    -H "Content-Type: application/json" \
+    -d "{\"secret_path\": \"$1\", \"backend_id\": $2}"
+done
 ```
+
+Each backend gets a random 43-character string as the new value. On AWS it replaces the
+whole `SecretString`, so a secret that held JSON (`{"username": ..., "password": ...}`)
+holds a plain string afterwards. The AWS and GCP secrets must exist; Azure creates
+missing ones.
 
 ### Step 5: Apply OpenTofu Changes
 
+`apply` through the executor plugin needs an approved change:
+
 ```bash
-# Trigger OpenTofu apply via Diffplane
-curl -X POST http://localhost:8080/api/plugins/terraform_executor/execute \
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/terraform_executor/execute" \
   -H "Content-Type: application/json" \
   -d '{
     "executor_id": "production-executor-1",
     "command": "apply",
     "workspace": "production",
-    "auto_approve": false
+    "change_id": "<approved change id>"
   }'
 ```
 
@@ -444,75 +262,47 @@ curl -X POST http://localhost:8080/api/plugins/terraform_executor/execute \
 
 ## Scenario 3: Automated Secret Rotation Pipeline
 
-### Automated Monthly Rotation
-
-**Goal:** Rotate all production secrets monthly without manual intervention
+The plugin has no scheduler; this script runs from cron. It is written for an AWS
+backend, where listing returns full secret names. (For Vault, listing returns only the
+keys one level below the prefix, folders ending in `/`.)
 
 #### Script: `rotate-monthly-secrets.sh`
 
 ```bash
 #!/bin/bash
-set -e
+set -euo pipefail
 
 DIFFPLANE_URL="https://diffplane.example.com"
-BACKEND_ID=1
-LOG_FILE="/var/log/secret-rotation-$(date +%Y%m).log"
+BACKEND_ID=2
+JAR=$(mktemp)
+trap 'rm -f "$JAR"' EXIT
 
-echo "Starting monthly secret rotation - $(date)" | tee -a $LOG_FILE
+curl -sf -c "$JAR" -X POST "$DIFFPLANE_URL/login" \
+  --data-urlencode "username=$DIFFPLANE_USER" --data-urlencode "password=$DIFFPLANE_PASSWORD" >/dev/null
 
-# Get list of secrets to rotate
-SECRETS=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/backends/$BACKEND_ID/secrets?path_prefix=production/" \
+SECRETS=$(curl -sf -b "$JAR" \
+  "$DIFFPLANE_URL/api/plugins/secrets_manager/backends/$BACKEND_ID/secrets?path_prefix=production/" \
   | jq -r '.secrets[]')
 
-echo "Found $(echo "$SECRETS" | wc -l) secrets to rotate" | tee -a $LOG_FILE
-
-# Rotate each secret
 for SECRET_PATH in $SECRETS; do
-  echo "Rotating: $SECRET_PATH" | tee -a $LOG_FILE
-  
-  RESPONSE=$(curl -s -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
+  RESPONSE=$(curl -s -b "$JAR" -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
     -H "Content-Type: application/json" \
-    -d "{
-      \"secret_path\": \"$SECRET_PATH\",
-      \"backend_id\": $BACKEND_ID,
-      \"metadata\": {
-        \"reason\": \"Monthly automated rotation\",
-        \"script\": \"rotate-monthly-secrets.sh\",
-        \"date\": \"$(date -I)\"
-      }
-    }")
-  
-  SUCCESS=$(echo "$RESPONSE" | jq -r '.success')
-  
-  if [ "$SUCCESS" = "true" ]; then
-    echo "  ✅ Success" | tee -a $LOG_FILE
+    -d "{\"secret_path\": \"$SECRET_PATH\", \"backend_id\": $BACKEND_ID}")
+  if [ "$(echo "$RESPONSE" | jq -r '.success')" = "true" ]; then
+    echo "rotated: $SECRET_PATH"
   else
-    echo "  ❌ Failed: $RESPONSE" | tee -a $LOG_FILE
-    # Send alert
-    curl -X POST "$SLACK_WEBHOOK" \
-      -d "{\"text\": \"⚠️ Secret rotation failed for $SECRET_PATH\"}"
+    echo "FAILED: $SECRET_PATH: $RESPONSE"
   fi
-  
-  # Rate limiting
-  sleep 2
 done
-
-echo "Monthly rotation complete - $(date)" | tee -a $LOG_FILE
-
-# Generate report
-FAILED_COUNT=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?success=false&limit=100" \
-  | jq 'length')
-
-if [ "$FAILED_COUNT" -gt 0 ]; then
-  echo "⚠️ WARNING: $FAILED_COUNT failed rotations detected" | tee -a $LOG_FILE
-fi
 ```
+
+`DIFFPLANE_USER` must be an admin. A failed rotation returns `{"detail": "..."}` and is
+recorded with `success: false` in the rotation history.
 
 #### Cron Schedule
 
 ```bash
-# /etc/cron.d/secret-rotation
-# Run on the 1st of every month at 2 AM
+# /etc/cron.d/secret-rotation: 02:00 on the 1st of every month
 0 2 1 * * root /usr/local/bin/rotate-monthly-secrets.sh
 ```
 
@@ -520,185 +310,71 @@ fi
 
 ## Scenario 4: Incident Response - Emergency Rotation
 
-### Situation
+Diffplane does not record who read a secret, so it cannot tell you which secrets a
+compromised credential could reach; that list comes from the backend's own access logs
+or policies. Once you have it, rotate in bulk.
 
-**Incident:** Developer laptop stolen with cached credentials  
-**Affected:** All production secrets accessed in last 30 days  
-**Action:** Emergency rotation of compromised secrets
-
-#### Step 1: Identify Compromised Secrets
+#### Step 1: Bulk Rotation
 
 ```bash
-# List secrets accessed by compromised developer
-COMPROMISED_SECRETS=$(curl -s "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?rotated_by=john.developer&limit=1000" \
-  | jq -r '.[] | select(.rotated_at > "2026-04-28") | .secret_path' \
-  | sort -u)
+# One path per line in compromised.txt
+SECRET_ARRAY=$(jq -R . compromised.txt | jq -s .)
 
-echo "Compromised secrets:"
-echo "$COMPROMISED_SECRETS"
-```
-
-#### Step 2: Emergency Rotation
-
-```bash
-# Convert to JSON array
-SECRET_ARRAY=$(echo "$COMPROMISED_SECRETS" | jq -R . | jq -s .)
-
-# Bulk rotate
-curl -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate-bulk" \
+curl -b cookies.txt -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate-bulk" \
   -H "Content-Type: application/json" \
-  -d "{
-    \"backend_id\": 1,
-    \"secret_paths\": $SECRET_ARRAY
-  }"
-
-# Response:
-{
-  "message": "Bulk rotation started for 15 secrets",
-  "backend_id": 1,
-  "secret_count": 15
-}
+  -d "{\"backend_id\": 1, \"secret_paths\": $SECRET_ARRAY}"
+# -> {"message": "Bulk rotation started for 15 secrets", "backend_id": 1, "secret_count": 15}
 ```
 
-#### Step 3: Restart Affected Services
+The rotations run in the background after the response.
+
+#### Step 2: Check Results
+
+`/rotations` filters by `backend_id`, `secret_path`, `success` and `limit`; filter the
+rotation type client-side:
 
 ```bash
-# Restart all pods that use rotated secrets
-kubectl rollout restart deployment -n production
-
-# Trigger ArgoCD sync
-curl -X POST "$DIFFPLANE_URL/api/plugins/argocd/applications/all/sync"
-```
-
-#### Step 4: Verify and Document
-
-```bash
-# Check rotation results
-curl "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?rotation_type=bulk" \
-  | jq '.[] | {secret_path, success, rotated_at}'
-
-# Generate incident report
-curl "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?rotation_type=bulk" \
-  | jq -r '.[] | [.secret_path, .success, .rotated_at] | @csv' \
+curl -s -b cookies.txt "$DIFFPLANE_URL/api/plugins/secrets_manager/rotations?backend_id=1&limit=1000" \
+  | jq -r '.[] | select(.rotation_type == "bulk") | [.secret_path, .success, .rotated_at, .error_message] | @csv' \
   > incident-rotation-report.csv
 ```
+
+#### Step 3: Roll Out
+
+Restart or redeploy the affected workloads through approved changes
+(`POST /api/changes/{id}/deploy`).
 
 ---
 
 ## Scenario 5: Integration with CI/CD
 
-### Rotate Secrets Before Deployment
-
-**Pipeline:** GitLab CI/CD  
-**Requirement:** Rotate API keys before each production deployment
+Rotating from a GitLab job. `DIFFPLANE_TOKEN` is a Keycloak access token for a user with
+the admin role (accepted when `AUTH_MODE` is `keycloak` or `hybrid`).
 
 #### `.gitlab-ci.yml`
 
 ```yaml
-stages:
-  - build
-  - test
-  - rotate-secrets
-  - deploy
-
 rotate-production-secrets:
   stage: rotate-secrets
-  only:
-    - main
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
   script:
     - |
-      echo "Rotating production secrets..."
-      
-      # Rotate API keys
-      curl -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
+      curl -sf -X POST "$DIFFPLANE_URL/api/plugins/secrets_manager/rotate" \
         -H "Content-Type: application/json" \
         -H "Authorization: Bearer $DIFFPLANE_TOKEN" \
         -d '{
-          "secret_path": "secret/data/production/api/external-service-key",
-          "backend_id": 1,
-          "metadata": {
-            "trigger": "pre-deployment",
-            "pipeline_id": "'$CI_PIPELINE_ID'",
-            "commit": "'$CI_COMMIT_SHA'"
-          }
+          "secret_path": "production/api/external-service-key",
+          "backend_id": 2,
+          "metadata": {"trigger": "pre-deployment", "pipeline_id": "'$CI_PIPELINE_ID'"}
         }'
-      
-      echo "✅ Secrets rotated successfully"
-  allow_failure: false
-
-deploy-production:
-  stage: deploy
-  only:
-    - main
-  script:
-    - kubectl apply -f k8s/production/
-  needs:
-    - rotate-production-secrets
 ```
+
+`curl -sf` makes the job fail on a non-2xx response.
 
 ---
 
 ## Monitoring Dashboard Queries
 
-### Secrets Health Dashboard
-
-```sql
--- Secrets not rotated in last 90 days
-SELECT 
-    sr.secret_path,
-    MAX(sr.rotated_at) as last_rotation,
-    AGE(NOW(), MAX(sr.rotated_at)) as days_since_rotation,
-    COUNT(*) as rotation_count
-FROM secret_rotations sr
-WHERE sr.success = true
-GROUP BY sr.secret_path
-HAVING AGE(NOW(), MAX(sr.rotated_at)) > INTERVAL '90 days'
-ORDER BY last_rotation ASC;
-
--- Rotation success rate by backend
-SELECT 
-    sb.backend_name,
-    sb.backend_type,
-    COUNT(*) as total_rotations,
-    SUM(CASE WHEN sr.success THEN 1 ELSE 0 END) as successful,
-    ROUND(100.0 * SUM(CASE WHEN sr.success THEN 1 ELSE 0 END) / COUNT(*), 2) as success_rate
-FROM secret_rotations sr
-JOIN secret_backends sb ON sr.backend_id = sb.id
-WHERE sr.rotated_at > NOW() - INTERVAL '30 days'
-GROUP BY sb.backend_name, sb.backend_type;
-
--- Most frequently rotated secrets
-SELECT 
-    secret_path,
-    COUNT(*) as rotation_count,
-    MAX(rotated_at) as last_rotation
-FROM secret_rotations
-WHERE rotated_at > NOW() - INTERVAL '30 days'
-GROUP BY secret_path
-ORDER BY rotation_count DESC
-LIMIT 10;
-
--- Discovered secrets without backends
-SELECT 
-    ds.secret_type,
-    ds.secret_path,
-    ds.source_type,
-    ds.source_file,
-    ds.last_seen_at
-FROM discovered_secrets ds
-WHERE ds.backend_id IS NULL
-ORDER BY ds.last_seen_at DESC;
-```
-
-## Summary
-
-These examples demonstrate:
-
-1. ✅ **Write-only secret management** - Rotate without exposing values
-2. ✅ **Multi-cloud support** - Vault, AWS, Azure, GCP in one platform
-3. ✅ **Automated discovery** - Find secrets in Helm and OpenTofu
-4. ✅ **Integration** - Works with ArgoCD, OpenTofu, CI/CD
-5. ✅ **Audit trail** - Complete history of all secret operations
-6. ✅ **Incident response** - Rapid rotation during security events
-
-The secrets management plugin fills a critical security gap by providing centralized, auditable secret lifecycle management without exposing secret values.
+SQL for rotation success rate, stale secrets and unlinked discovered secrets:
+[docs/SECRETS_MANAGEMENT.md](../docs/SECRETS_MANAGEMENT.md#monitoring--alerts).

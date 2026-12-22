@@ -1,13 +1,16 @@
 # Governed runners
 
-A **governed runner** is the only place a deployment can run. An admin defines it in
-the UI and another admin approves it. It comes in two kinds:
+A **governed runner** is an approved definition of where a deployment runs. An admin
+defines it in the UI and another admin approves it. With
+`DEPLOY_REQUIRE_GOVERNED_RUNNER=true`, OpenTofu, Ansible and Taskfile deployments run
+only on such runners. It comes in two kinds:
 
-* an **OpenTofu container** that Diffplane starts for **one** deployment, on **ECS
-  Fargate** or as a **Kubernetes Job on EKS**, in the AWS account it deploys to. It
-  stops when the deployment ends.
+* an **OpenTofu container** that Diffplane starts for **one** deployment, on **ECS**
+  (Fargate by default, or `launch_type: EC2`) or as a **Kubernetes Job on EKS**, in
+  the AWS account it deploys to. It stops when the deployment ends.
 * an **Ansible Receptor node**: the `ansible-runner` already running in a datacenter.
-  Diffplane sends it the playbooks of the approved commit and waits for the result.
+  Diffplane sends it the repository archive at the approved commit and waits for the
+  result.
 
 This is the same flow for every tool that is not GitOps (OpenTofu, Ansible, Taskfile).
 Argo CD and Flux pull from Git themselves and are governed by sync instead
@@ -16,12 +19,13 @@ Argo CD and Flux pull from Git themselves and are governed by sync instead
 The approach in one paragraph: GitLab holds no AWS credentials and cannot start a
 runner. A pipeline *asks* Diffplane to deploy (docs/HELP_GITLAB_CI_DEPLOY.md).
 Diffplane checks the approvals of that exact commit, the deploy permission and the
-deployment window. It then assumes a narrowly scoped **launcher role** in the target
+deployment window. It then assumes a **launcher role** in the target
 account (one of the prod, stg, dev... environments the Helm chart lists) and starts the approved image, pinned by digest. It hands the container the
 code and the state credentials over a private channel that stays open for that job
 only, and records what ran, where and how it ended in the signed deployment ledger.
-Two people approve the code and two admins approve the runner. Nothing deploys
-outside that path.
+At least two people approve the code and two admins (proposer and approver) agree on
+the runner. With `DEPLOY_REQUIRE_GOVERNED_RUNNER=true`, deploy settings without a
+runner fail.
 
 ## Contents
 
@@ -63,23 +67,30 @@ GitLab job ◀── log ── Diffplane
 ```
 
 1. A GitLab job, or someone in the UI, asks for a deployment of a change. The usual
-   gates apply: two approvals of exactly that commit, neither by its author; deploy
-   permission; the deployment window; one deployment at a time.
+   gates apply: at least two approvals (policy can require more) recorded for exactly
+   that commit, none by an author of the change; deploy permission; the deployment
+   window; one deployment at a time. Approvals are given in Diffplane (UI, or the API
+   with the reviewed `commit_sha`) or, when enabled for the repository, read from the
+   GitLab merge request's approvals and recorded by Diffplane. Either way only
+   approvals recorded for the commit being deployed count (`services/approvals.py`).
 2. The deploy settings of the repository name a runner (`runner_id`). Diffplane looks
    up its **approved version**. If no version is approved, the runner was retired, or
    a decision is unsigned or forged, nothing starts and the deployment fails with the
    reason.
 3. Diffplane assumes the runner's launcher role, with the deployment id as the session
-   name and the requester as the source identity. It registers a revision of the
-   runner's task definition family with the approved image (only the image changes)
-   and runs one task in private subnets, without a public IP. The container gets
+   name and the requester as the source identity. If the family's newest revision
+   does not already run the approved image, it registers a new revision of the
+   runner's task definition family with that image (only the image changes). It runs
+   one task in the definition's subnets and security groups, without a public IP
+   unless the definition sets `assign_public_ip`. The container gets
    three variables from Diffplane (`DIFFPLANE_URL`, `DIFFPLANE_JOB_ID`,
    `DIFFPLANE_JOB_TOKEN`) and the plain variables of the runner definition.
 4. The container fetches its job script, then the repository at the approved commit,
    **from Diffplane**: it needs no Git credentials and cannot fetch any other commit.
    It runs OpenTofu against Diffplane's state backend, if the repository keeps its
-   state there (docs/TFSTATE_BACKEND.md). The state transaction is tied to the
-   approved change, so the run can only write what the change covers.
+   state there (docs/TFSTATE_BACKEND.md). The state transaction is opened for the
+   deployment's change, and its scope is `state.scope` from the deploy settings, so
+   the run can write only managed resources inside that scope.
 5. While the job runs it uploads its log. Diffplane removes the state credentials and
    the job token from the log before storing it. The GitLab job prints the log.
 6. The task stops. **The exit code ECS (or Kubernetes) reports decides the outcome**,
@@ -178,8 +189,10 @@ governedRunner:
 
 The chart renders the list into `GOVERNED_RUNNER_ENVIRONMENTS` (a JSON list with the
 same fields in snake_case, which is also how to set it without Helm). `helm install`
-refuses a list with a repeated name, an account id that is not 12 digits in quotes,
-a region that is not one, or a role in a different account than `accountId`.
+refuses a name that is not 1-32 lowercase letters, digits and `-`, a repeated name,
+an account id that is not 12 digits in quotes, a region that is not one, a role in a
+different account than `accountId`, and `config.GOVERNED_RUNNER_ENVIRONMENTS` set
+directly.
 
 What the list decides:
 
@@ -189,8 +202,8 @@ What the list decides:
   into the definition, so the approving admin sees, and the governance key signs,
   the exact role that will be assumed. Test access and Check image also use the
   chart's role, whatever the request says.
-* **Changes to an environment stop its runners.** Before every launch (and every
-  hourly re-assume during a long run) the approved definition is compared with the
+* **Changes to an environment stop its runners.** Before every launch (and before
+  every re-assume of the launcher role, every 45 minutes during a long run) the approved definition is compared with the
   chart again. If the environment was removed, or its role, account, region or
   external id changed, nothing starts. The Runners page shows the runner as unusable
   with the reason, and the refusal is in the audit log (`runner.launch`, denied).
@@ -447,7 +460,9 @@ A runner can run as a Kubernetes Job in an EKS cluster of the account. Use
 The Job runs the pinned image as one pod: `backoffLimit: 0`, an
 `activeDeadlineSeconds` equal to the runner's timeout, no privilege escalation, and
 all capabilities dropped. It is deleted an hour after it finishes. Secrets come from
-Kubernetes Secrets named in the runner definition (`envFrom`), by name only.
+Kubernetes Secrets named in the runner definition (`envFrom`), by name only. The
+container's CPU and memory requests come from the definition (`cpu`, default `1`;
+`memory`, default `2Gi`, also the memory limit).
 
 ## Ansible through Receptor
 
@@ -460,11 +475,13 @@ controller (docs/RECEPTOR_INTEGRATION.md). A **receptor runner** names the node:
 
 It is approved four-eyes like any other runner. A repository's Ansible or Taskfile
 deploy settings then use `"runner_id": "ansible-dc1"` (or one per datacenter under
-`datacenters`). Diffplane fetches the playbooks of the approved commit and sends them
-with the job as Receptor work, signed with Receptor's work-signing key. It waits for
-the node's result and seals the same deployment record: the runner version, the node,
-the Receptor job, and each host's play recap. The node holds the SSH keys; Diffplane
-never does.
+`datacenters`); `runner_id` takes the place of `target_node_id`. Diffplane fetches the
+repository archive at the approved commit and sends it with the job as Receptor work
+to that node. With `RECEPTOR_SIGN_WORK=true` the work is submitted with
+`--signwork`, so it is signed with the controller's Receptor work-signing key. It
+waits for the node's result and seals the same deployment record: the runner version,
+the node, the Receptor job, and each host's play recap. Diffplane sends no SSH keys
+with the job.
 
 ## The runner image
 
@@ -493,8 +510,10 @@ access.
    account, region, launcher role and external id; they cannot be edited here. Then
    the cluster, and the task definition family and
    container name (ECS) or the namespace and service account (EKS). **Test access**
-   assumes the role and shows what it can see: the cluster, the task definition, its
-   task role, and *how many* secrets it injects (never their names or values).
+   assumes the role and shows what it can see. For ECS: whether it may list tasks in
+   the cluster, the task definition, its container names, its task role, and *how
+   many* secrets it injects (never their names or values). For EKS: whether it may
+   list Jobs in the namespace.
 3. **Container:** the image reference from ECR or any registry. **Check image** pins
    it to its digest: ECR through the launcher role, other registries through their
    anonymous API. For a private registry, enter `image@sha256:…` yourself. Then the
@@ -582,12 +601,13 @@ Diffplane holds **no** long-lived credentials for runners, and the UI shows none
 | AWS credentials of the deploy | The runner's task role (ECS) or service account (EKS) | The container, through the AWS credential chain |
 | Other secrets of the tool | The task definition's `secrets` (Secrets Manager, SSM) or a Kubernetes Secret | The container. Diffplane copies the task definition without reading the values and shows only how many there are. |
 | Launcher role session | Assumed per deployment, for one hour | The Diffplane worker |
-| State backend credentials | Created per state transaction, encrypted in the launch row | The job script, once. Deleted when the job ends and removed from the log. |
+| State backend credentials | Created per state transaction, encrypted in the launch row | The job script (served only to the job's token while the job is active). Deleted from the launch row when the job ends, the transaction is closed, and they are removed from the log. |
 | Job token | Random per job, stored as SHA-256 | The container. Dead when the job ends. |
 
-A runner definition refuses environment variables whose names look like secrets
-(`PASSWORD`, `SECRET`, `TOKEN`, `PRIVATE`, `CREDENTIAL`, `API_KEY`, `ACCESS_KEY`,
-`AUTH`), and the names Diffplane sets itself (`DIFFPLANE_*`, `AWS_*`, `TF_HTTP_*`).
+A runner definition refuses environment variables whose names contain, in any case,
+`PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `PRIVATE`, `CREDENTIAL`, `API_KEY`/`APIKEY`,
+`ACCESS_KEY`/`ACCESSKEY`, `SESSION_KEY`/`SESSIONKEY` or `AUTH`, and the names
+Diffplane sets itself (`DIFFPLANE_*`, `AWS_*`, `TF_HTTP_*`).
 
 ## Evidence: audit log, ledger, CloudTrail
 
@@ -605,8 +625,8 @@ section, which is also in the PDF:
 
 * the runner id and approved version, and the SHA-256 of the definition;
 * who proposed it, who approved it, and whether the decision is signed;
-* the environment, account, region and launcher role, and the assumed-role ARN with
-  its source identity;
+* the account, region and launcher role, and the assumed-role ARN with its session
+  name and source identity;
 * the cluster, the image digest, the task definition revision and the task ARN (or
   Job name);
 * the SHA-256 of the source archive served;
@@ -622,15 +642,16 @@ CloudTrail events and back.
 
 | Criterion | How governed runners meet it |
 |---|---|
-| CC6.1: logical access | No static AWS keys anywhere. Diffplane's pod role can only assume launcher roles; each launcher role admits only Diffplane's role with the external id. Which accounts Diffplane may reach is fixed in the Helm release, under change control, and also limited by Diffplane's IAM policy: an admin in the UI can pick an environment but never name a role. The deploy credentials exist only in the runner, for one deployment. |
+| CC6.1: logical access | Diffplane holds no static AWS keys. Diffplane's pod role can only assume launcher roles; each launcher role admits only Diffplane's role with the external id. Which accounts Diffplane may reach is fixed in the Helm release, under change control, and also limited by Diffplane's IAM policy: an admin in the UI can pick an environment but never name a role. The deploy credentials exist only in the runner, for one deployment. |
 | CC6.2 / CC6.3: least privilege, granted and changed with approval | A launcher role can run one task family in one cluster and pass two roles. A runner definition (account, role, image digest, environment) takes effect only when a second admin approves it, signed. Changes and retirements go through the same four-eyes approval. |
-| CC6.6 / CC6.7: boundaries and transmission | Runners run in private subnets without a public IP and reach Diffplane over Direct Connect, VPN or the VPC. Code comes from Diffplane at the approved commit. The job channel works only with a per-job token over `GOVERNED_RUNNER_URL`. |
+| CC6.6 / CC6.7: boundaries and transmission | Runners run in the subnets of their approved definition, without a public IP unless the definition sets one, and reach Diffplane at `GOVERNED_RUNNER_URL`, which should be a private address (Direct Connect, VPN or the VPC). Code comes from Diffplane at the approved commit. The job channel works only with a per-job token over `GOVERNED_RUNNER_URL`. |
 | CC7.2: monitoring | Every proposal, decision, launch, refused job request and outcome is in the hash-chained audit log. CloudTrail ties each AWS call to a deployment and a person. |
-| CC8.1: change management | Code needs two approvals of the exact commit. Production, staging and development stay apart: an AWS environment admits only the deployments its `deployEnvironments` lists. The runner needs two admins. The image is pinned by digest. The outcome comes from the platform. Each deployment is one signed, chained ledger record, exportable to PDF for the audit period. |
+| CC8.1: change management | Code needs at least two approvals of the exact commit. Production, staging and development stay apart: an AWS environment admits only the deployments its `deployEnvironments` lists. The runner needs two admins. The image is pinned by digest. The outcome comes from the platform. Each deployment is one signed, chained ledger record, exportable to PDF for the audit period. |
 | CC9 / vendor: GitLab | GitLab.com can request and display, but holds no credential that deploys. A compromised pipeline can ask only for approved commits, which Diffplane checks. |
 
-Set `DEPLOY_REQUIRE_GOVERNED_RUNNER=true` so that no deploy setting can run OpenTofu,
-Ansible or Taskfile outside an approved runner.
+Set `DEPLOY_REQUIRE_GOVERNED_RUNNER=true` so that no OpenTofu, Ansible or Taskfile
+deployment runs outside an approved runner: a deployment whose settings name no
+`runner_id` fails.
 
 ## Failure modes
 
@@ -654,7 +675,7 @@ Ansible or Taskfile outside an approved runner.
 | `GOVERNED_RUNNER_ENVIRONMENTS` | empty | The AWS environments runners may start in, as a JSON list; with Helm, set `governedRunner.environments` instead. Empty: only Receptor runners. |
 | `GOVERNED_RUNNER_URL` | empty | How runner containers reach Diffplane. Empty: ECS and EKS runners cannot start (Receptor runners can). |
 | `GOVERNED_RUNNER_SOURCE_IDENTITY` | `true` | Set `sts:SourceIdentity` to the requester. The launcher trust policy must allow `sts:SetSourceIdentity`. |
-| `DEPLOY_REQUIRE_GOVERNED_RUNNER` | `false` | `true`: OpenTofu, Ansible and Taskfile deploy settings without a `runner_id` are refused. |
+| `DEPLOY_REQUIRE_GOVERNED_RUNNER` | `false` | `true`: an OpenTofu, Ansible or Taskfile deployment whose settings have no `runner_id` fails when it runs. |
 
 Diffplane's AWS identity comes from its pod (Helm `serviceAccount.annotations` or a
 Pod Identity association); there are no AWS key settings.

@@ -2,9 +2,10 @@
 
 This example uses the optional `tfstate_backend` plugin
 ([docs/TFSTATE_BACKEND.md](../../docs/TFSTATE_BACKEND.md)). Diffplane keeps the
-state in its own Postgres database. Each apply runs in a **transaction**: it may
-change only what its reviewed plan changes, and it doesn't block applies to other
-resources of the same state.
+state in a Postgres database separate from its own. Each apply runs in a
+**transaction**: it may change only what its reviewed plan changes (and the resources
+that depend on those), and it does not block applies to other resources of the same
+state.
 
 ```
 .gitlab-ci.yml   validate → plan → apply (manual), merge-request plans
@@ -23,6 +24,9 @@ main.tf          stand-in configuration (terraform_data: no provider, no cloud a
    workspace, e.g. pattern `production-*`:
    * a `read` token, used for plans;
    * a `write` token, used to open transactions.
+
+   Transactions opened by `ci/tfstate.sh` expire after `TFSTATE_TX_TTL` seconds
+   (default 7200) unless committed or aborted first.
 3. **GitLab.** Add these under **Settings → CI/CD → Variables**:
 
    | variable | value | flags |
@@ -109,10 +113,9 @@ the transaction is opened from the same plan that is applied, as here, unless
   plain http backend with a lock on the whole state. Add `resource_group:` to the
   apply job to queue pipelines.
 
-## Tested
+## Cases the flow covers
 
-The flow above was run job by job, from this `.gitlab-ci.yml`, in the
-`ghcr.io/opentofu/opentofu:1.11` image against a running Diffplane:
+With this `.gitlab-ci.yml` and the `ghcr.io/opentofu/opentofu:1.11` image:
 - first apply into an empty workspace;
 - a merge-request plan with the read token only;
 - a pipeline with nothing to change;

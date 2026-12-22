@@ -1,58 +1,132 @@
 # Notification Integrations
 
-Send real-time notifications to Slack, Microsoft Teams, Email, and other channels when infrastructure changes occur.
+Diffplane can post notifications to Slack and Microsoft Teams (incoming webhooks)
+and send them by email (SMTP). The code is `notifications.py`; settings are served by
+`api/notifications.py`. There are no other channels.
 
 ## Overview
 
-Diffplane can notify your team about:
-- New infrastructure changes detected
-- High-risk changes requiring attention
-- Change approvals
-- Deployment completions and failures
-- Policy violations
+Notifications Diffplane sends, and where from:
 
-## Supported Channels
+| `notification_type` | Sent when | Code |
+|---|---|---|
+| `deployment_started` | a worker picks up a deployment (before it checks the order and approval) | `services/deployment.py` |
+| `deployment_success` | a deployment succeeded | `services/deployment.py` |
+| `deployment_failed` | a deployment failed, timed out or was refused | `services/deployment.py` |
+| `drift_detected`, `drift_resolved` | a drift check found drift, or found it gone | `plugins/tfdriftcheck/plugin.py` |
+| `flux_alert` | a FluxCD alert webhook was received | `plugins/fluxcd/plugin.py` |
+| `renovate_update` | a Renovate webhook was processed | `plugins/renovate/plugin.py` |
+| `evidence_sign` | a compliance attestation was signed | `api/compliance.py` |
 
-- ✅ **Slack** (via Incoming Webhooks)
-- ✅ **Microsoft Teams** (via Incoming Webhooks)
-- ✅ **Email** (via SMTP)
-- 🔜 **PagerDuty**, **Opsgenie**, **ServiceNow** (extensible)
+Every enabled channel gets every notification; there is no per-type or
+per-environment routing. Change links in deployment notifications are built as
+`http://localhost:8080/#/changes/<change_id>` (`services/deployment.py:173`).
 
-## Quick Start
+## Configuration
 
-### 1. Configure Notification Channels
+Settings come from a JSON file, `NOTIFICATIONS_CONFIG_PATH` (default
+`notifications_config.json` in the working directory), and environment variables.
+`get_notification_manager()` builds one client per channel that has a webhook URL
+(Slack, Teams) or an SMTP host (email); the manager is built at startup and rebuilt
+when the settings are saved through the API.
+
+| File key | Environment variable | Default |
+|---|---|---|
+| `slack_webhook_url` | `SLACK_WEBHOOK_URL` | none (no Slack client) |
+| `slack_channel` | `SLACK_CHANNEL` | webhook's own channel |
+| `slack_enabled` | `SLACK_ENABLED` | `true` |
+| `teams_webhook_url` | `TEAMS_WEBHOOK_URL` | none (no Teams client) |
+| `teams_enabled` | `TEAMS_ENABLED` | `true` |
+| `smtp_host` | `SMTP_HOST` | none (no email client) |
+| `smtp_port` | `SMTP_PORT` | `587` |
+| `smtp_user` | `SMTP_USER` | empty |
+| `smtp_password` | `SMTP_PASSWORD` | empty |
+| `smtp_use_tls` | `SMTP_USE_TLS` | `true` (STARTTLS) |
+| `email_from` | `EMAIL_FROM` | `diffplane@example.com` |
+| `email_to` | `EMAIL_TO` | empty; comma-separated list |
+| `email_enabled` | `EMAIL_ENABLED` | `true` |
+| -- | `SMTP_TIMEOUT_SECONDS` | `15` |
+
+**Precedence.** A value in the file wins. For `slack_webhook_url`, `slack_channel`,
+`teams_webhook_url`, `smtp_host` and `email_from` the environment variable is used
+when the file's value is empty or `null`; for the others only when the key is
+missing or `null`. The repository ships `notifications_config.json` (copied into the
+image) with `null` webhooks and SMTP host but explicit values for the rest, so with
+that file in place only `SLACK_WEBHOOK_URL`, `SLACK_CHANNEL`, `TEAMS_WEBHOOK_URL`
+and `SMTP_HOST` are read from the environment; in particular `EMAIL_TO` is ignored
+and email has no recipients until `email_to` is set in the file or through the API.
+
+### Settings API
+
+| Endpoint | Role |
+|---|---|
+| `GET /api/notifications/config` | admin, or auditor (webhook URLs and SMTP password shown as `********`) |
+| `POST /api/notifications/config` | admin; writes the whole settings file, rebuilds the clients, and is audited (`config.update`) |
+
+Without a settings file, `GET` reports the values from the environment. The web UI's
+notification settings use the same endpoints.
 
 ```bash
-# Slack
-export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
-export SLACK_CHANNEL="#infrastructure"
-export SLACK_ENABLED=true
-
-# Microsoft Teams
-export TEAMS_WEBHOOK_URL="https://your-org.webhook.office.com/webhookb2/YOUR/WEBHOOK/URL"
-export TEAMS_ENABLED=true
-
-# Email
-export SMTP_HOST="smtp.gmail.com"
-export SMTP_PORT=587
-export SMTP_USER="your-email@example.com"
-export SMTP_PASSWORD="your-app-password"
-export EMAIL_FROM="diffplane@example.com"
-export EMAIL_TO="team@example.com,alerts@example.com"
-export EMAIL_ENABLED=true
+curl -X POST http://localhost:8080/api/notifications/config \
+  -b cookies.txt \
+  -H "Content-Type: application/json" \
+  -d '{
+    "slack_webhook_url": "https://hooks.slack.com/services/T000/B000/XXXX",
+    "slack_channel": "#infrastructure",
+    "slack_enabled": true,
+    "teams_enabled": false,
+    "email_enabled": false
+  }'
 ```
 
-### 2. Initialize Notification Manager
+The body replaces the file; fields left out take the model's defaults
+(`api/schemas.py`, `NotificationsConfigModel`: `*_enabled` false, `smtp_port` 587,
+`smtp_use_tls` true).
+
+## Slack Integration
+
+Messages go to the incoming webhook as JSON with `username` `Diffplane`,
+`icon_emoji` `:rocket:`, and `channel` when one is set. A response other than HTTP 200
+counts as a failure and is logged.
+
+`notifications.py` has attachment formats for the types `change_created`,
+`change_approved`, `change_deployed` and `high_risk_alert`. Diffplane itself sends
+none of these types, so the notifications it sends (table above) are posted as plain
+`text`: the notification's message.
+
+## Microsoft Teams Integration
+
+Teams notifications are legacy Office 365 connector `MessageCard`s (not Adaptive
+Cards): title from the notification type (`deployment_failed` -> "Deployment
+Failed"), theme colour from the change's risk level, the change's title and ID, facts
+*Environment*, *Risk Level* and *Author*, and a **View Change** button linking to the
+change's `url`. A response other than HTTP 200 counts as a failure.
+
+## Email Integration
+
+Each notification is one email to all `email_to` addresses, as `multipart/alternative`
+with a plain-text and an HTML part (title, change ID, environment, risk level,
+author, message, a **View Change** link). Values are HTML-escaped, and links other
+than `http(s)://` are replaced with `#`.
+
+**Subject:** `[Diffplane] <Type> - <change_id>`, for example
+`[Diffplane] Deployment Failed - CHG-001`.
+
+Sending: connect to `smtp_host:smtp_port` (timeout `SMTP_TIMEOUT_SECONDS`), `STARTTLS`
+when `smtp_use_tls` is true, then always `LOGIN` with `smtp_user` / `smtp_password`.
+A server that does not offer authentication is therefore not supported. Port 465
+(implicit TLS) is not supported either.
+
+## Using the Clients from Python
 
 ```python
 from notifications import get_notification_manager
 
-# Get configured notification manager
 notifier = get_notification_manager()
 
-# Send notification
-await notifier.send_notification(
-    notification_type="change_created",
+# Returns {client class name: success}
+results = await notifier.send_notification(
+    notification_type="deployment_failed",
     change={
         "change_id": "CHG-001",
         "title": "Update database schema",
@@ -61,123 +135,13 @@ await notifier.send_notification(
         "author": "alice",
         "url": "http://localhost:8080/#/changes/CHG-001"
     },
-    message="High-risk change detected in production"
+    message="Test notification from Diffplane"
 )
+print(results)   # e.g. {"SlackNotificationClient": True, "EmailNotificationClient": False}
 ```
 
-## Slack Integration
-
-### Setup Slack Webhook
-
-1. Go to https://api.slack.com/messaging/webhooks
-2. Create an Incoming Webhook
-3. Select channel
-4. Copy webhook URL
-
-### Configuration
-
-```bash
-export SLACK_WEBHOOK_URL="https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXX"
-export SLACK_CHANNEL="#infrastructure"  # Optional, overrides webhook default
-export SLACK_ENABLED=true
-```
-
-### Notification Types
-
-#### Change Created
-
-```python
-await notifier.send_notification(
-    notification_type="change_created",
-    change={
-        "change_id": "CHG-001",
-        "title": "Add new microservice",
-        "environment": "production",
-        "risk_level": "medium",
-        "author": "alice",
-        "resources_affected_count": 15,
-        "url": "http://localhost:8080/#/changes/CHG-001"
-    },
-    message="New infrastructure change detected"
-)
-```
-
-**Slack Message:**
-
-> **New Change: CHG-001**  
-> Add new microservice
->
-> **Environment:** production | **Risk Level:** MEDIUM  
-> **Author:** alice | **Resources Affected:** 15
-
-#### High Risk Alert
-
-```python
-await notifier.send_notification(
-    notification_type="high_risk_alert",
-    change={
-        "change_id": "CHG-002",
-        "environment": "production",
-        "risk_level": "critical",
-        "risk_factors": [
-            "Destroys 3 resources",
-            "Affects database resources",
-            "Production environment"
-        ],
-        "url": "http://localhost:8080/#/changes/CHG-002"
-    },
-    message="Critical risk change requires immediate review"
-)
-```
-
-**Slack Message:**
-
-> ⚠️ **High Risk Change Detected: CHG-002**  
-> Critical risk infrastructure change requires review
->
-> **Risk Level:** CRITICAL | **Environment:** production  
-> **Risk Factors:**
-> • Destroys 3 resources
-> • Affects database resources
-> • Production environment
-
-#### Change Approved
-
-```python
-await notifier.send_notification(
-    notification_type="change_approved",
-    change={
-        "change_id": "CHG-001",
-        "environment": "production",
-        "url": "http://localhost:8080/#/changes/CHG-001"
-    },
-    approver={
-        "username": "bob"
-    },
-    message="Change approved for deployment"
-)
-```
-
-#### Deployment Completed
-
-```python
-await notifier.send_notification(
-    notification_type="change_deployed",
-    change={
-        "change_id": "CHG-001",
-        "environment": "production",
-        "url": "http://localhost:8080/#/changes/CHG-001"
-    },
-    deployment={
-        "status": "success",
-        "duration_seconds": 245,
-        "url": "http://localhost:8080/#/deployments/DEP-001"
-    },
-    message="Deployment completed successfully"
-)
-```
-
-### Custom Slack Client
+Keyword arguments beyond these are added to the notification dict (the Slack
+formatters read `approver` and `deployment`). A single client:
 
 ```python
 from notifications import SlackNotificationClient
@@ -185,398 +149,29 @@ from notifications import SlackNotificationClient
 slack = SlackNotificationClient(
     webhook_url="https://hooks.slack.com/services/YOUR/WEBHOOK",
     channel="#my-channel",
-    username="Infrastructure Bot",
-    icon_emoji=":robot_face:"
 )
-
-await slack.send({
-    "type": "change_created",
-    "change": {...}
-})
+ok = await slack.send({"type": "deployment_started", "change": {"change_id": "TEST-001"},
+                       "message": "This is a test notification"})
 ```
 
-## Microsoft Teams Integration
-
-### Setup Teams Webhook
-
-1. Open Microsoft Teams
-2. Go to target channel → Connectors
-3. Add "Incoming Webhook"
-4. Configure and copy URL
-
-### Configuration
-
-```bash
-export TEAMS_WEBHOOK_URL="https://your-org.webhook.office.com/webhookb2/YOUR-WEBHOOK-URL"
-export TEAMS_ENABLED=true
-```
-
-### Teams Message Cards
-
-Teams notifications use Adaptive Cards format:
-
-```python
-await notifier.send_notification(
-    notification_type="change_created",
-    change={
-        "change_id": "CHG-001",
-        "title": "Update infrastructure",
-        "environment": "production",
-        "risk_level": "high",
-        "author": "alice",
-        "url": "http://localhost:8080/#/changes/CHG-001"
-    },
-    message="High-risk production change"
-)
-```
-
-**Teams Card:**
-
-```
-┌─────────────────────────────────┐
-│ Change Created                   │
-├─────────────────────────────────┤
-│ Update infrastructure            │
-│ Change ID: CHG-001              │
-│                                 │
-│ Environment: production         │
-│ Risk Level: HIGH                │
-│ Author: alice                   │
-│                                 │
-│ [View Change]                   │
-└─────────────────────────────────┘
-```
-
-## Email Integration
-
-### SMTP Configuration
-
-```bash
-# Gmail example
-export SMTP_HOST="smtp.gmail.com"
-export SMTP_PORT=587
-export SMTP_USER="your-email@gmail.com"
-export SMTP_PASSWORD="your-app-password"  # Use app password, not account password
-export SMTP_USE_TLS=true
-
-# From/To addresses
-export EMAIL_FROM="diffplane@example.com"
-export EMAIL_TO="team@example.com,alerts@example.com,oncall@example.com"
-export EMAIL_ENABLED=true
-```
-
-### Gmail App Password Setup
-
-1. Go to Google Account settings
-2. Security → 2-Step Verification
-3. App passwords → Generate new
-4. Use generated password in `SMTP_PASSWORD`
-
-### Email Templates
-
-Emails are sent in both plain text and HTML formats:
-
-**Subject:** `[Diffplane] Change Created - CHG-001`
-
-**HTML Body:**
-```html
-┌─────────────────────────────┐
-│  Diffplane            │
-│  Change Created             │
-└─────────────────────────────┘
-
-Update database schema
-
-Change ID: CHG-001
-Environment: production
-Risk Level: HIGH
-Author: alice
-
-[View Change Button]
-```
-
-### Custom Email Client
-
-```python
-from notifications import EmailNotificationClient
-
-email = EmailNotificationClient(
-    smtp_host="smtp.example.com",
-    smtp_port=587,
-    smtp_user="alerts@example.com",
-    smtp_password="password",
-    from_address="diffplane@example.com",
-    to_addresses=["team@example.com", "oncall@example.com"]
-)
-
-await email.send({
-    "type": "high_risk_alert",
-    "change": {...},
-    "message": "Critical change requires attention"
-})
-```
-
-## Integration with Diffplane
-
-### Add to Webhook Handlers
-
-```python
-from notifications import get_notification_manager
-
-notifier = get_notification_manager()
-
-# Illustrative. The real handler is POST /api/plugins/gitlab_cicd/webhook,
-# registered by the gitlab_cicd plugin.
-@app.post("/api/webhooks/gitlab")
-async def gitlab_webhook(request: Request):
-    # Process webhook
-    change = create_change_from_webhook(request)
-    
-    # Send notification
-    await notifier.send_notification(
-        notification_type="change_created",
-        change={
-            "change_id": change.change_id,
-            "title": change.title,
-            "environment": change.environment,
-            "risk_level": change.risk_level,
-            "author": change.author,
-            "url": f"http://localhost:8080/#/changes/{change.change_id}"
-        },
-        message=f"New {change.environment} change from {change.author}"
-    )
-    
-    return {"status": "processed"}
-```
-
-### Add to Deployment Workflow
-
-```python
-@app.post("/api/changes/{change_id}/deploy")
-async def deploy_change(change_id: str, background_tasks: BackgroundTasks):
-    change = get_change(change_id)
-    
-    # Start deployment
-    deployment = start_deployment(change)
-    
-    # Background task for notifications
-    async def monitor_and_notify():
-        result = await wait_for_deployment(deployment)
-        
-        await notifier.send_notification(
-            notification_type="change_deployed",
-            change={
-                "change_id": change.change_id,
-                "environment": change.environment,
-                "url": f"http://localhost:8080/#/changes/{change.change_id}"
-            },
-            deployment={
-                "status": result.status,
-                "duration_seconds": result.duration,
-                "url": f"http://localhost:8080/#/deployments/{deployment.id}"
-            },
-            message=f"Deployment {'completed' if result.success else 'failed'}"
-        )
-    
-    background_tasks.add_task(monitor_and_notify)
-    
-    return {"deployment_id": deployment.id}
-```
-
-### Add to Policy Evaluation
-
-```python
-from opa_client import get_opa_client
-
-opa = get_opa_client()
-notifier = get_notification_manager()
-
-# Illustrative. The real endpoint is POST /api/changes/{change_id}/evaluate-policy.
-@app.post("/api/changes/{change_id}/evaluate")
-async def evaluate_change(change_id: str):
-    change = get_change(change_id)
-    
-    # Evaluate risk
-    risk = await opa.assess_risk(change)
-    
-    # Notify if high risk
-    if risk["risk_level"] in ["high", "critical"]:
-        await notifier.send_notification(
-            notification_type="high_risk_alert",
-            change={
-                "change_id": change.change_id,
-                "risk_level": risk["risk_level"],
-                "risk_factors": risk["risk_factors"],
-                "environment": change.environment,
-                "url": f"http://localhost:8080/#/changes/{change.change_id}"
-            },
-            message=f"High risk {change.environment} change detected"
-        )
-    
-    return risk
-```
-
-## Notification Rules
-
-### Risk-Based Routing
-
-```python
-async def send_smart_notification(change, notifier):
-    """Route notifications based on risk level"""
-    
-    if change["risk_level"] == "critical":
-        # Page on-call engineer
-        await send_pagerduty_alert(change)
-        # Also notify Slack and email
-        await notifier.send_notification("high_risk_alert", change)
-    
-    elif change["risk_level"] == "high":
-        # Notify team leads
-        await notifier.send_notification("high_risk_alert", change)
-    
-    elif change["environment"] == "production":
-        # Always notify for production
-        await notifier.send_notification("change_created", change)
-    
-    else:
-        # Low priority: only Slack
-        if slack_enabled:
-            await slack_client.send({"type": "change_created", "change": change})
-```
-
-### Environment-Based Channels
-
-```python
-# Different Slack channels per environment
-SLACK_CHANNELS = {
-    "production": "#production-changes",
-    "staging": "#staging-changes",
-    "development": "#dev-changes"
-}
-
-slack = SlackNotificationClient(
-    webhook_url=os.getenv("SLACK_WEBHOOK_URL"),
-    channel=SLACK_CHANNELS.get(change["environment"], "#infrastructure")
-)
-```
-
-## Testing Notifications
-
-### Test Individual Clients
-
-```python
-# Test Slack
-from notifications import SlackNotificationClient
-
-slack = SlackNotificationClient(
-    webhook_url="YOUR_WEBHOOK_URL"
-)
-
-success = await slack.send({
-    "type": "change_created",
-    "change": {
-        "change_id": "TEST-001",
-        "title": "Test notification",
-        "environment": "development",
-        "risk_level": "low",
-        "author": "test",
-        "url": "http://localhost:8080"
-    },
-    "message": "This is a test notification"
-})
-
-print(f"Notification sent: {success}")
-```
-
-### Test All Channels
-
-```python
-from notifications import get_notification_manager
-
-notifier = get_notification_manager()
-
-test_change = {
-    "change_id": "TEST-001",
-    "title": "Test notification",
-    "environment": "development",
-    "risk_level": "low",
-    "author": "test",
-    "url": "http://localhost:8080"
-}
-
-results = await notifier.send_notification(
-    notification_type="change_created",
-    change=test_change,
-    message="Test notification from Diffplane"
-)
-
-print("Notification results:")
-for client, success in results.items():
-    status = "✅" if success else "❌"
-    print(f"{status} {client}: {success}")
-```
+`TeamsNotificationClient(webhook_url=...)` and `EmailNotificationClient(smtp_host=...,
+smtp_port=..., smtp_user=..., smtp_password=..., from_address=..., to_addresses=[...],
+use_tls=True)` work the same way. `send()` returns `False` when the client is
+disabled or delivery fails; errors are logged, not raised.
 
 ## Troubleshooting
 
-### Slack 404 Error
-
-**Cause**: Invalid webhook URL
-
-**Solution**: Verify webhook URL, regenerate if necessary
-
-### Teams "Bad Request"
-
-**Cause**: Invalid message card format
-
-**Solution**: Check Teams webhook URL is correct and active
-
-### Email Connection Refused
-
-**Cause**: SMTP credentials or TLS settings
-
-**Solution**:
-```bash
-# Test SMTP connection
-telnet smtp.gmail.com 587
-
-# Verify credentials
-# Check app password (not account password) for Gmail
-```
-
-### No Notifications Sent
-
-**Cause**: Clients not enabled
-
-**Solution**:
-```bash
-export SLACK_ENABLED=true
-export TEAMS_ENABLED=true
-export EMAIL_ENABLED=true
-```
-
-## Best Practices
-
-1. **Test in development first**: Verify notifications before production
-2. **Rate limiting**: Avoid notification spam
-3. **Aggregation**: Group similar events
-4. **Escalation**: Route critical alerts to paging systems
-5. **Quiet hours**: Respect team schedules for non-urgent notifications
-6. **Unsubscribe**: Allow users to opt-out of certain notification types
+- **Nothing is sent.** Check the startup log line `Initialized N notification
+  client(s)` / `No notification clients configured`, the `*_enabled` values in the
+  settings file, and that `email_to` is not empty.
+- **Slack or Teams failure.** The log has `Slack notification failed: <status> - <body>`
+  or `Teams notification failed: <status>`; a 404 usually means the webhook URL is
+  wrong or was revoked.
+- **Email failure.** The log has `Error sending email notification: <error>`; check
+  host, port, STARTTLS and credentials (for Gmail, an app password).
 
 ## Security Considerations
 
-- Store webhook URLs and SMTP passwords in environment variables
-- Use app passwords instead of account passwords
-- Rotate webhook URLs periodically
-- Monitor for webhook URL leaks
-- Use TLS for SMTP connections
-
-## Future Enhancements
-
-- [ ] PagerDuty integration
-- [ ] Opsgenie integration
-- [ ] ServiceNow ticket creation
-- [ ] Custom webhook destinations
-- [ ] Notification preferences per user
-- [ ] Digest notifications (daily/weekly summaries)
-- [ ] Notification templates
+- The settings file holds webhook URLs and the SMTP password in plain text; restrict
+  access to it. Auditors see them masked through the API.
+- Use STARTTLS (`smtp_use_tls`) for SMTP.

@@ -5,63 +5,91 @@
 > **Security notes (December 2026).**
 > * The bundled `Dockerfile.receptor` no longer grants passwordless `sudo`. Pass
 >   `--build-arg RECEPTOR_SUDO=true` only for a lab image whose playbooks need
->   `become`; the full `docker-compose.yml` does so for its demo.
-> * Diffplane submits only work that is part of an approved, signed deployment order;
->   the worker re-checks the approval and the order's signature first. That
->   guarantee ends at the mesh unless the mesh is secured: see
+>   `become`; the bundled `docker-compose.yml` does so for its demo.
+> * Diffplane submits only work that is part of a signed deployment order; before
+>   running it the worker verifies the order's signature and, except for rollbacks,
+>   re-checks the approval (`services/deploy_orders.py`, `services/deployment.py`).
+>   That guarantee ends at the mesh unless the mesh is secured: see
 >   [Securing the mesh](#securing-the-mesh) -- mutual TLS, execution nodes that run
 >   only work signed with Diffplane's key, and node certificates Diffplane issues.
 >   The bundled `docker-compose.yml` demo does none of this.
 > * The image is pinned to receptor `v1.6.11` (it tracked the moving `:devel` build)
 >   and runs as the unprivileged `receptor` user.
 
-Diffplane uses Red Hat Receptor for distributed Ansible playbook execution across multiple datacenters and environments. Receptor creates a secure mesh network that allows you to execute automation tasks on remote nodes without direct network connectivity.
+Diffplane runs Ansible playbooks and Taskfile tasks on Receptor nodes
+(`plugins/ansible_receptor`). It does not connect to nodes itself: it runs
+`receptorctl` against one Receptor control service, `RECEPTOR_ADDRESS` (a Unix socket
+path, or `tls://host:port` in the Helm chart), and Receptor routes the work to the
+target node through its mesh.
 
-## What is Receptor?
+| Variable | Default | Used for |
+|---|---|---|
+| `RECEPTOR_ADDRESS` | `localhost:8888` | `receptorctl --socket` value (`plugins/ansible_receptor/plugin.py:272`) |
+| `RECEPTOR_NODE_ID` | `vericontroller` | node that work goes to when no other node is given |
+| `RECEPTOR_SIGN_WORK` | `false` | adds `--signwork` to `work submit` |
+| `RECEPTOR_WORK_TLS_CLIENT` | empty | adds `--tls-client <name>` to `work submit` |
+| `RECEPTOR_CA_DIR` | `/etc/diffplane/receptor-ca` | mesh CA for node install bundles (`pki.py`) |
 
-Receptor is an overlay network system designed to ease the distribution of work across a large mesh of infrastructure. Key features:
-
-- **Mesh Networking**: Nodes communicate through a flexible mesh topology
-- **Work Distribution**: Submit jobs to remote nodes for execution
-- **No Direct Connectivity Required**: Nodes can relay through intermediaries
-- **Secure**: Built-in TLS support for node communication
-- **Ansible Integration**: Native support for ansible-playbook and ansible-runner
+The docker compose stack sets `RECEPTOR_ADDRESS=/tmp/receptor.sock` and
+`RECEPTOR_NODE_ID=receptor-node-01`.
 
 ## Architecture
 
 ```
-Diffplane (Controller)
+Diffplane app / worker
         |
-        | receptorctl work submit
-        |
+        | receptorctl --socket $RECEPTOR_ADDRESS work submit --node <node> ansible-runner -- <params>
         v
-Receptor Node (Worker)
+Receptor control service (RECEPTOR_ADDRESS)
         |
-        | executes
-        |
+        | Receptor mesh (tcp-peer / tcp-listener)
         v
-Ansible Playbook
+Receptor node <node>, work type "ansible-runner"
+        |
+        | python3 /app/ansible/ansible_runner_wrapper.py <params>
+        v
+ansible-runner / ansible-playbook, or task (Taskfile)
 ```
 
-Each receptor node:
-- Has a unique `node_id`
-- Belongs to a `datacenter` (logical grouping)
-- Listens on a TCP port (default: 8888)
-- Exposes a control socket for receptorctl commands
-- Can execute ansible-playbook and ansible-runner work
+Diffplane submits exactly one work type, `ansible-runner`. A node must define it and
+point it at `examples/ansible/ansible_runner_wrapper.py`, as the bundled
+`receptor.conf` does. After submitting, Diffplane polls `receptorctl work list` every
+`DEPLOYMENT_POLL_INTERVAL_SECONDS` until the unit is `Succeeded` or `Failed` or
+`DEPLOYMENT_TIMEOUT_SECONDS` has passed, then reads the output with
+`receptorctl work results`.
+
+There are two submission paths:
+
+* **Repository deploy settings** (executor `ansible` or `task`;
+  `services/executors.py`). Diffplane fetches the repository archive at the approved
+  commit from GitLab and streams it to the node as the work payload; the parameters
+  are `source=archive job_b64=<job>`. The node is the governed runner's node
+  (`runner_id`), else the settings' `target_node_id`, else `RECEPTOR_NODE_ID`.
+* **Manual flow** (the repository has no deploy settings; `services/deployment.py`).
+  The parameters are `playbook=$ANSIBLE_PLAYBOOK_DIR/<playbook>`,
+  `inventory=$ANSIBLE_INVENTORY_DIR/<inventory>` and `extravars=<json>`, with no
+  payload; the wrapper reads the playbook, `roles/` and `inventory/` from
+  `/app/ansible` on the node. The work is always submitted to `RECEPTOR_NODE_ID`: the
+  deployment's `target_node_id` is looked up and logged but not passed to
+  `receptorctl` (`services/deployment.py:271`).
 
 ## Current Implementation
 
 ### Docker Compose Setup
 
-The docker-compose.yml includes a sample receptor node:
+`docker-compose.yml` includes one node:
 
 ```yaml
 receptor-node-01:
-  image: quay.io/ansible/receptor:devel
+  build:
+    context: .
+    dockerfile: Dockerfile.receptor
+    args:
+      # The demo playbook uses `become` on this node. Leave false for real nodes.
+      RECEPTOR_SUDO: "true"
   container_name: receptor-node-01
   hostname: receptor-node-01
-  command: 
+  command:
     - receptor
     - --config
     - /etc/receptor/receptor.conf
@@ -69,7 +97,7 @@ receptor-node-01:
     RECEPTOR_NODE_ID: receptor-node-01
     RECEPTOR_DATACENTER: dc1-local
   ports:
-    - "8888:8888"
+    - "127.0.0.1:8888:8888"
   volumes:
     - ./receptor.conf:/etc/receptor/receptor.conf:ro
     - ./examples/ansible:/app/ansible:ro
@@ -82,59 +110,64 @@ receptor-node-01:
   restart: unless-stopped
 ```
 
+Receptor takes its node ID from `receptor.conf`; neither receptor nor the wrapper
+reads the `RECEPTOR_NODE_ID` / `RECEPTOR_DATACENTER` variables set on this container.
+
+The `app` service shares the `receptor_data` volume (`/tmp`), so it reaches the
+control socket at `/tmp/receptor.sock`, and is added to group `998` (`group_add`),
+the receptor user's group, because the socket is `0660`.
+
 ### Receptor Configuration
 
-The `receptor.conf` file configures the node:
+`receptor.conf` (repository root):
 
 ```yaml
 ---
 - node:
     id: receptor-node-01
 
-- log-level:
-    level: info
+- log-level: debug
+
+- tcp-listener:
+    port: 8888
 
 - control-service:
     service: control
     filename: /tmp/receptor.sock
     permissions: "0660"
 
-- tcp-listener:
-    port: 8888
-    bindaddr: 0.0.0.0
-
 - work-command:
-    workType: ansible-playbook
-    command: ansible-playbook
-    params: "--"
-    allowruntimeparams: true
-
-- work-command:
-    workType: ansible-runner
-    command: ansible-runner
-    params: "run"
+    worktype: ansible-runner
+    command: python3
+    params: /app/ansible/ansible_runner_wrapper.py
     allowruntimeparams: true
 ```
 
 ### Database Registration
 
-Receptor nodes are registered in the `receptor_nodes` table:
+Receptor nodes are registered in the `receptor_nodes` table
+(`alembic/versions/0001_baseline_baseline_schema.py`):
 
 ```sql
 CREATE TABLE receptor_nodes (
     id SERIAL PRIMARY KEY,
-    node_id VARCHAR(255) NOT NULL UNIQUE,
-    node_name VARCHAR(255) NOT NULL,
-    datacenter VARCHAR(100) NOT NULL,
-    address VARCHAR(255) NOT NULL,
-    status VARCHAR(50) DEFAULT 'unknown',
-    capabilities TEXT[],
+    node_id VARCHAR NOT NULL UNIQUE,
+    node_name VARCHAR NOT NULL,
+    datacenter VARCHAR NOT NULL,
+    address VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    capabilities VARCHAR[],
     node_metadata JSONB,
     last_seen_at TIMESTAMP,
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW()
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
 );
 ```
+
+The registry is used to list nodes and datacenters in the UI, to look up a manual
+deployment's target node, and to issue node certificates (the `address` host goes
+into the certificate). Diffplane never connects to `address`, and nothing updates
+`status` or `last_seen_at` after registration.
 
 ## Adding More Receptor Nodes
 
@@ -142,35 +175,30 @@ CREATE TABLE receptor_nodes (
 
 #### Step 1: Create Receptor Configuration
 
-Create `receptor-node-02.conf`:
+Diffplane only talks to `receptor-node-01`'s control socket, so a second node has to
+join its mesh. Create `receptor-node-02.conf`:
 
 ```yaml
 ---
 - node:
     id: receptor-node-02
 
-- log-level:
-    level: info
+- log-level: info
 
 - control-service:
     service: control
     filename: /tmp/receptor.sock
     permissions: "0660"
 
-- tcp-listener:
-    port: 8889
-    bindaddr: 0.0.0.0
+# Join receptor-node-01's mesh (its tcp-listener on 8888).
+- tcp-peer:
+    address: receptor-node-01:8888
+    redial: true
 
 - work-command:
-    workType: ansible-playbook
-    command: ansible-playbook
-    params: "--"
-    allowruntimeparams: true
-
-- work-command:
-    workType: ansible-runner
-    command: ansible-runner
-    params: "run"
+    worktype: ansible-runner
+    command: python3
+    params: /app/ansible/ansible_runner_wrapper.py
     allowruntimeparams: true
 ```
 
@@ -178,18 +206,15 @@ Create `receptor-node-02.conf`:
 
 ```yaml
   receptor-node-02:
-    image: quay.io/ansible/receptor:devel
+    build:
+      context: .
+      dockerfile: Dockerfile.receptor
     container_name: receptor-node-02
     hostname: receptor-node-02
-    command: 
+    command:
       - receptor
       - --config
       - /etc/receptor/receptor.conf
-    environment:
-      RECEPTOR_NODE_ID: receptor-node-02
-      RECEPTOR_DATACENTER: dc2-staging
-    ports:
-      - "8889:8889"
     volumes:
       - ./receptor-node-02.conf:/etc/receptor/receptor.conf:ro
       - ./examples/ansible:/app/ansible:ro
@@ -209,11 +234,13 @@ volumes:
   receptor_node_02_data:
 ```
 
+Then `docker compose up -d receptor-node-02`.
+
 #### Step 3: Register Node via API
 
 Authentication depends on `AUTH_MODE`.
 
-**Default (`AUTH_MODE=basic`)** — sign in and reuse the session cookie:
+**Default (`AUTH_MODE=basic`)** -- sign in and reuse the session cookie:
 
 ```bash
 curl -s -c cookies.txt -X POST http://localhost:8080/login \
@@ -222,9 +249,10 @@ curl -s -c cookies.txt -X POST http://localhost:8080/login \
 # then pass -b cookies.txt on every request below
 ```
 
-**With Keycloak (`AUTH_MODE=keycloak` or `hybrid`)** — the realm must exist first.
-It is not created by `docker compose up`; run `scripts/setup-keycloak.sh`, which also
-creates the `alice` / `bob` / `charlie` users:
+**With a Keycloak token** -- the realm must exist first. It is not created by
+`docker compose up`; run `scripts/setup-keycloak.sh`, which also creates the users
+`admin`, `editor`, `reviewer`, `approver`, `viewer` and `auditor` (see
+[keycloak-auth-examples.md](keycloak-auth-examples.md)):
 
 ```bash
 scripts/setup-keycloak.sh          # prints the client secret
@@ -241,11 +269,12 @@ TOKEN=$(curl -s -X POST 'http://localhost:8180/realms/diffplane/protocol/openid-
 # then pass -H "Authorization: Bearer $TOKEN" instead of -b cookies.txt
 ```
 
-Registering a node (shown with cookie auth; node registration requires the **admin**
-role, and all other node routes require **viewer** or above):
+Registering, updating and deleting a node and issuing its certificate require the
+**admin** role; listing nodes, reading one node, `/datacenters` and `/pki` require
+**viewer** or above. A registered node's `status` is always set to `active`; a
+`status` field in the request is ignored.
 
 ```bash
-# Register receptor node
 curl -X POST http://localhost:8080/api/plugins/ansible_receptor/nodes \
   -b cookies.txt \
   -H "Content-Type: application/json" \
@@ -253,103 +282,36 @@ curl -X POST http://localhost:8080/api/plugins/ansible_receptor/nodes \
     "node_id": "receptor-node-02",
     "node_name": "Staging DC2 Node",
     "datacenter": "dc2-staging",
-    "address": "receptor-node-02:8889",
-    "status": "active",
-    "capabilities": ["ansible-playbook", "ansible-runner"],
+    "address": "receptor-node-02",
+    "capabilities": ["ansible-runner"],
     "node_metadata": {
       "environment": "staging",
-      "location": "docker-compose",
-      "description": "Staging receptor node for DC2",
-      "tags": ["staging", "dc2", "ansible"]
+      "location": "docker-compose"
     }
   }'
 ```
 
-#### Step 4: Restart Stack
-
-```bash
-docker compose up -d
-```
+To run a repository's deployments there, set `target_node_id: receptor-node-02` (or a
+governed runner on that node) in its deploy settings.
 
 ### Option 2: Deploy to Remote Infrastructure (Production)
 
-#### Step 1: Install Receptor
+#### Step 1: Install Receptor and Ansible
 
-On the target server:
-
-```bash
-# RHEL/CentOS/Fedora
-sudo dnf install receptor
-
-# Ubuntu/Debian
-sudo apt-get install receptor
-
-# Or via pip
-pip install receptor
-```
+On the target server install receptor (`Dockerfile.receptor` uses v1.6.11),
+`ansible` and `ansible-runner` (the image pins 15.1.0 and 2.4.3), and copy
+`examples/ansible/ansible_runner_wrapper.py` to `/app/ansible/`. For repositories
+deployed through a Taskfile, also install `task`. Alternatively, run the image built
+from `Dockerfile.receptor`, which contains all of these.
 
 #### Step 2: Create Receptor Configuration
 
-Create `/etc/receptor/receptor.conf`:
+Create `/etc/receptor/receptor.conf`. For production use the mutual-TLS,
+signed-work configuration in [An execution node](#an-execution-node). A plain
+`tcp-listener` without TLS lets anyone who can reach the port submit work to the
+node, bypassing Diffplane's approvals.
 
-```yaml
----
-- node:
-    id: receptor-node-dc1-production
-
-- log-level:
-    level: info
-
-- control-service:
-    service: control
-    filename: /var/run/receptor/receptor.sock
-    permissions: "0660"
-
-- tcp-listener:
-    port: 8888
-    bindaddr: 0.0.0.0
-
-# Optional: Connect to mesh controller
-- tcp-peer:
-    address: controller.example.com:8888
-    redial: true
-
-# TLS for secure communication. Required outside a lab: a plain tcp-listener lets
-# anyone who can reach the port submit ansible-playbook work to this node, bypassing
-# Diffplane's approvals entirely. Require client certificates (tls-server with a ca),
-# and consider Receptor work signing (work-signing / work-verification) so a node
-# runs only work signed by the controller.
-- tls-server:
-    name: receptor-tls
-    cert: /etc/receptor/tls/server.crt
-    key: /etc/receptor/tls/server.key
-    ca: /etc/receptor/tls/ca.crt
-
-- work-command:
-    workType: ansible-playbook
-    command: ansible-playbook
-    params: "--"
-    allowruntimeparams: true
-
-- work-command:
-    workType: ansible-runner
-    command: ansible-runner
-    params: "run"
-    allowruntimeparams: true
-```
-
-#### Step 3: Install Ansible
-
-```bash
-# Install Ansible
-pip install ansible ansible-runner
-
-# Install any required Ansible collections
-ansible-galaxy collection install ansible.posix
-ansible-galaxy collection install community.general
-```
-
-#### Step 4: Create Systemd Service
+#### Step 3: Create Systemd Service
 
 Create `/etc/systemd/system/receptor.service`:
 
@@ -379,192 +341,53 @@ sudo systemctl start receptor
 sudo systemctl status receptor
 ```
 
-#### Step 5: Verify Connectivity
+#### Step 4: Verify
 
 ```bash
-# Check if receptor socket exists
 ls -la /var/run/receptor/receptor.sock
-
-# Test receptorctl
 receptorctl --socket /var/run/receptor/receptor.sock status
-
-# Check logs
 journalctl -u receptor -f
 ```
 
-#### Step 6: Configure Firewall
+#### Step 5: Configure Firewall
+
+Open the node's mesh port (27199 in the example below) to the controller only.
 
 ```bash
-# Allow receptor port
-sudo firewall-cmd --permanent --add-port=8888/tcp
+sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="<controller-ip>" port port="27199" protocol="tcp" accept'
 sudo firewall-cmd --reload
-
-# Or with iptables
-sudo iptables -A INPUT -p tcp --dport 8888 -j ACCEPT
 ```
 
-#### Step 7: Register Node via API
+#### Step 6: Register Node via API
 
 ```bash
-# Register the remote receptor node
-curl -X POST http://diffplane.example.com/api/plugins/ansible_receptor/nodes \
+curl -X POST https://diffplane.example.com/api/plugins/ansible_receptor/nodes \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -d '{
-    "node_id": "receptor-node-dc1-production",
+    "node_id": "exec-01.dc1.example.com",
     "node_name": "Production DC1 Node",
     "datacenter": "dc1-production",
-    "address": "receptor-production-01.dc1.example.com:8888",
-    "status": "active",
-    "capabilities": ["ansible-playbook", "ansible-runner"],
+    "address": "exec-01.dc1.example.com:27199",
+    "capabilities": ["ansible-runner"],
     "node_metadata": {
       "environment": "production",
-      "location": "datacenter-1",
-      "description": "Production receptor node in DC1",
-      "tags": ["production", "dc1", "ansible"],
-      "owner": "platform-team",
-      "support_email": "platform@example.com"
+      "owner": "platform-team"
     }
   }'
 ```
 
-### Option 3: Kubernetes Deployment
+### Kubernetes
 
-#### Step 1: Create ConfigMap
-
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: receptor-config
-  namespace: diffplane
-data:
-  receptor.conf: |
-    ---
-    - node:
-        id: receptor-node-k8s-01
-    - log-level:
-        level: info
-    - control-service:
-        service: control
-        filename: /tmp/receptor.sock
-        permissions: "0660"
-    - tcp-listener:
-        port: 8888
-        bindaddr: 0.0.0.0
-    - work-command:
-        workType: ansible-playbook
-        command: ansible-playbook
-        params: "--"
-        allowruntimeparams: true
-    - work-command:
-        workType: ansible-runner
-        command: ansible-runner
-        params: "run"
-        allowruntimeparams: true
-```
-
-#### Step 2: Create Deployment
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: receptor-node
-  namespace: diffplane
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: receptor-node
-  template:
-    metadata:
-      labels:
-        app: receptor-node
-    spec:
-      containers:
-      - name: receptor
-        image: quay.io/ansible/receptor:devel
-        command:
-          - receptor
-          - --config
-          - /etc/receptor/receptor.conf
-        ports:
-        - containerPort: 8888
-          name: receptor
-        volumeMounts:
-        - name: config
-          mountPath: /etc/receptor
-        - name: ansible-content
-          mountPath: /app/ansible
-        livenessProbe:
-          exec:
-            command:
-            - test
-            - -S
-            - /tmp/receptor.sock
-          initialDelaySeconds: 10
-          periodSeconds: 10
-      volumes:
-      - name: config
-        configMap:
-          name: receptor-config
-      - name: ansible-content
-        persistentVolumeClaim:
-          claimName: ansible-content-pvc
-```
-
-#### Step 3: Create Service
-
-```yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: receptor-node
-  namespace: diffplane
-spec:
-  type: LoadBalancer
-  ports:
-  - port: 8888
-    targetPort: 8888
-    name: receptor
-  selector:
-    app: receptor-node
-```
-
-#### Step 4: Apply and Register
-
-```bash
-kubectl apply -f receptor-configmap.yaml
-kubectl apply -f receptor-deployment.yaml
-kubectl apply -f receptor-service.yaml
-
-# Get the external IP
-kubectl get svc receptor-node -n diffplane
-
-# Register via API (use the external IP)
-curl -X POST http://localhost:8080/api/plugins/ansible_receptor/nodes \
-  -b cookies.txt \
-  -H "Content-Type: application/json" \
-  -d '{
-    "node_id": "receptor-node-k8s-01",
-    "node_name": "Kubernetes Receptor Node",
-    "datacenter": "k8s-cluster-01",
-    "address": "receptor-node.diffplane.svc.cluster.local:8888",
-    "status": "active",
-    "capabilities": ["ansible-playbook", "ansible-runner"],
-    "node_metadata": {
-      "environment": "production",
-      "location": "kubernetes",
-      "description": "Receptor node running in Kubernetes cluster",
-      "tags": ["kubernetes", "production", "ansible"]
-    }
-  }'
-```
+The Helm chart (`deploy/helm/diffplane`, `receptor.enabled=true`) runs the Receptor
+**controller** in the cluster; see [Securing the mesh](#securing-the-mesh). Execution
+nodes are not part of the chart.
 
 ## Managing Receptor Nodes
 
 ### List All Nodes
+
+Optional filters: `?datacenter=` and `?status=`.
 
 ```bash
 curl -b cookies.txt \
@@ -578,18 +401,22 @@ curl -b cookies.txt \
   http://localhost:8080/api/plugins/ansible_receptor/nodes/receptor-node-01 | jq
 ```
 
-### Update Node Status
+### Update Node
+
+`PUT` replaces `node_name`, `datacenter`, `address`, `capabilities` and
+`node_metadata`; `node_id`, `node_name`, `datacenter` and `address` are required.
+`status` cannot be changed through the API.
 
 ```bash
 curl -X PUT http://localhost:8080/api/plugins/ansible_receptor/nodes/receptor-node-01 \
   -b cookies.txt \
   -H "Content-Type: application/json" \
   -d '{
-    "status": "inactive",
-    "node_metadata": {
-      "maintenance_mode": true,
-      "reason": "Scheduled maintenance"
-    }
+    "node_id": "receptor-node-01",
+    "node_name": "Local node",
+    "datacenter": "dc1-local",
+    "address": "receptor-node-01:8888",
+    "node_metadata": {"maintenance_mode": true}
   }'
 ```
 
@@ -597,10 +424,12 @@ curl -X PUT http://localhost:8080/api/plugins/ansible_receptor/nodes/receptor-no
 
 ```bash
 curl -X DELETE http://localhost:8080/api/plugins/ansible_receptor/nodes/receptor-node-01 \
-  -H "Authorization: Bearer $TOKEN"
+  -b cookies.txt
 ```
 
 ### List Datacenters
+
+Returns `{"datacenters": [...]}`, the distinct `datacenter` values of registered nodes.
 
 ```bash
 curl -b cookies.txt \
@@ -623,156 +452,77 @@ docker compose exec receptor-node-01 receptorctl --socket /tmp/receptor.sock sta
 
 ### Test 3: Submit Test Work
 
+The same form Diffplane's manual flow uses:
+
 ```bash
 docker compose exec receptor-node-01 receptorctl --socket /tmp/receptor.sock \
-  work submit \
-  --node receptor-node-01 \
-  --work-type ansible-playbook \
-  --payload "-i localhost, -e ansible_connection=local /app/ansible/test.yml"
+  work submit --node receptor-node-01 --no-payload ansible-runner -- \
+  playbook=/app/ansible/deploy-change.yml \
+  'extravars={"change_id":"CHG-001","deployment_id":"DEP-001"}'
 ```
+
+`work submit` prints the unit ID; read the output with
+`receptorctl --socket /tmp/receptor.sock work results <unit-id>`.
 
 ### Test 4: Deploy via Diffplane
 
-1. Create a change in Diffplane
-2. Click "Deploy Change" button
-3. Select receptor node: `receptor-node-01`
-4. Select datacenter: `dc1-local`
-5. Provide playbook path: `/app/ansible/deploy-change.yml`
-6. Click "Deploy"
+Open an approved change and click **Deploy Change**.
+
+* If the repository has deploy settings, choose the environment (and the datacenter,
+  if the settings define several); everything else comes from the settings.
+* Otherwise the change must have declared its run in `payload.deploy`
+  (`{"playbook": ..., "inventory": ..., "extra_vars": {...}}`) when it was submitted;
+  the dialog shows that run and you choose only the environment. A
+  `POST /api/changes/{change_id}/deploy` request may repeat the declared playbook,
+  inventory, extra vars, datacenter and target node but not differ from them
+  (`api/deployments.py`, `reviewed_manual_run`). Playbook and inventory are paths
+  relative to `ANSIBLE_PLAYBOOK_DIR` / `ANSIBLE_INVENTORY_DIR`; without an inventory,
+  `<environment>.ini` is used.
 
 ## Troubleshooting
 
-### Node Not Reachable
+### Work Is Not Submitted
 
-**Problem**: Diffplane can't connect to receptor node
+**Problem**: the app cannot reach the control service at `RECEPTOR_ADDRESS`.
 
-**Solutions**:
 ```bash
-# Check if receptor is running
 docker compose ps receptor-node-01
-
-# Check receptor logs
 docker compose logs receptor-node-01
 
-# Test network connectivity
-docker compose exec app ping receptor-node-01
-
-# Test port connectivity
-docker compose exec app nc -zv receptor-node-01 8888
+# receptorctl is installed in the app image (requirements.txt)
+docker compose exec app receptorctl --socket /tmp/receptor.sock status
 ```
 
 ### Socket Permission Denied
 
-**Problem**: `receptorctl` can't access socket
+**Problem**: `receptorctl` in the app container cannot open `/tmp/receptor.sock`.
 
-**Solution**:
-```bash
-# Check socket permissions
-ls -la /tmp/receptor.sock
-
-# Update receptor.conf permissions
-- control-service:
-    service: control
-    filename: /tmp/receptor.sock
-    permissions: "0666"  # More permissive
-```
+The socket is created with `permissions: "0660"` and owned by the receptor user
+(uid/gid 998). The app container must be in group 998 (`group_add: ["998"]` in
+`docker-compose.yml`).
 
 ### Work Submission Fails
 
-**Problem**: Work submission returns error
-
-**Solutions**:
 ```bash
-# Check receptor status
+# Node status and the mesh it sees
 receptorctl --socket /tmp/receptor.sock status
 
-# Check work types
+# Work units and their state
 receptorctl --socket /tmp/receptor.sock work list
 
-# Verify Ansible is installed
-which ansible-playbook
-
-# Check Ansible version
+# On the node: the tools the wrapper runs
+which ansible-runner ansible-playbook
 ansible-playbook --version
 ```
 
-### Node Shows as "unknown" Status
+Nodes with `verifysignature: true` refuse unsigned work: set `RECEPTOR_SIGN_WORK=true`
+on the app and a `work-signing` key on the node `RECEPTOR_ADDRESS` points at.
 
-**Problem**: Node status remains "unknown" in database
+### Node Status
 
-**Solution**:
-```bash
-# Update node status via API
-curl -X PUT http://localhost:8080/api/plugins/ansible_receptor/nodes/receptor-node-01 \
-  -b cookies.txt \
-  -H "Content-Type: application/json" \
-  -d '{"status": "active"}'
-
-# Or run health check script (if implemented)
-python check_receptor_health.py
-```
-
-## Best Practices
-
-### 1. Use Descriptive Node IDs
-
-```
-✅ Good: receptor-node-dc1-production-01, receptor-k8s-staging-02
-❌ Bad: node1, receptor-1
-```
-
-### 2. Organize by Datacenter
-
-Group nodes logically by datacenter/region for easier management:
-
-```
-dc1-production:
-  - receptor-node-dc1-production-01
-  - receptor-node-dc1-production-02
-
-dc2-staging:
-  - receptor-node-dc2-staging-01
-```
-
-### 3. Use Meaningful Metadata
-
-Store useful information in node_metadata:
-
-```json
-{
-  "environment": "production",
-  "location": "datacenter-1",
-  "owner": "platform-team",
-  "support_email": "platform@example.com",
-  "maintenance_window": "Sun 02:00-04:00 UTC",
-  "ansible_version": "2.15.0",
-  "capabilities": ["terraform", "ansible", "custom-scripts"]
-}
-```
-
-### 4. Monitor Node Health
-
-Implement regular health checks:
-- Ping receptor socket
-- Check receptorctl status
-- Monitor work queue length
-- Track last_seen_at timestamp
-
-### 5. Secure Production Nodes
-
-- Use TLS for receptor communication
-- Restrict network access with firewalls
-- Use SSH keys for Ansible authentication
-- Rotate credentials regularly
-- Monitor receptor logs for suspicious activity
-
-### 6. Scale Horizontally
-
-Add multiple nodes per datacenter for:
-- Load distribution
-- High availability
-- Fault tolerance
-- Parallel execution
+Diffplane does not check node health: `status` is `active` from registration on, and
+`last_seen_at` stays empty. Use `receptorctl status` to see which nodes the mesh
+reaches.
 
 ## Securing the mesh
 
@@ -862,37 +612,21 @@ cluster, leave `receptor.secrets.ca` empty and issue node certificates offline w
     verifysignature: true                # unsigned work is refused
 ```
 
-Verified end to end with the published image: signed work submitted through the TLS
-front runs and its results come back; unsigned work is refused by the node ("could
-not verify signature: signature is empty"); clients without a certificate, or with
-one from another CA, are refused at the handshake.
+With this configuration, unsigned work is refused by the node ("could not verify
+signature: signature is empty"), and clients without a certificate, or with one from
+another CA, are refused at the handshake.
 
 ### Access Control
 
-Limit who can submit work:
+The control socket's permissions decide who on the host can submit work:
 
 ```yaml
 - control-service:
     service: control
     filename: /var/run/receptor/receptor.sock
     permissions: "0660"
-    # Only receptor group can access
+    # Only the socket's owner and group can access it
 ```
-
-### Ansible Security
-
-- Use Ansible Vault for secrets
-- Limit sudo privileges
-- Use SSH key authentication
-- Enable SSH strict host key checking
-
-## Next Steps
-
-1. **Start with the local node**: Test with `receptor-node-01` in docker-compose
-2. **Deploy to staging**: Add nodes in staging environment
-3. **Scale to production**: Deploy production nodes with TLS
-4. **Implement monitoring**: Add health checks and alerting
-5. **Document runbooks**: Create operational procedures for your team
 
 ## Resources
 

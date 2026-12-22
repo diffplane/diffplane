@@ -24,10 +24,14 @@ cloud credentials of a datacenter live only on that datacenter's executor.
 1. The token is signed by your GitLab (`GITLAB_CI_ISSUER`), is for Diffplane
    (`GITLAB_CI_AUDIENCE`), and has not expired.
 2. The repository and commit are the token's own: a job cannot ask for another
-   project or commit. The commit's ref is protected.
-3. A change for the repository is **approved at exactly that commit** for the
-   environment: two people, neither of them its author.
-4. `gitlab-ci` may deploy the repository to the environment (deploy permissions).
+   project or commit. The commit's ref is protected (unless
+   `GITLAB_CI_REQUIRE_PROTECTED_REF=false`).
+3. A change for the repository at that commit targets the environment, and is
+   **approved at exactly that commit** for it: the required number of approvers,
+   none of them its author ([Approving a change](HELP_APPROVALS.md)).
+4. `gitlab-ci` may deploy the repository to the environment (deploy permissions; it
+   is checked as an `editor`), and the repository has deploy settings for the
+   environment.
 5. The commit is not already what is deployed there, and no deployment of the change
    is pending or running there. This holds for every deployment, from CI or the UI,
    admins included. If one is running for the same commit, the job
@@ -45,8 +49,9 @@ dc2 are deployed and recorded separately.
 
 ![Five GitLab deploy jobs: Ansible in dc2, OpenTofu in dc1, a closed window in dc2, a retried job refused as already deployed, and an unprotected branch refused](https://diffplane.dev/assets/media/gitlab-ci-job.gif)
 
-The job polls `GET /api/ci/gitlab/deployments/{id}` and prints the log in a
-collapsible section, then exits 0 if the deployment succeeded and 1 if not. A
+The example job script (`examples/gitlab-ci-datacenters/ci/diffplane_deploy.py`) polls
+`GET /api/ci/gitlab/deployments/{id}` and prints the log in a collapsible section,
+then exits 0 if the deployment succeeded and 1 if not. A
 cancelled job does not stop the deployment; rerunning it attaches to it.
 
 ## Reviewing CI deployments in Diffplane
@@ -92,9 +97,11 @@ the `.gitlab-ci.yml`, the job's script, the per-datacenter keys, deploy settings
 | 401 `ID token rejected: ...` | Wrong issuer or audience, expired, or not signed by your GitLab |
 | 403 `... is not a protected branch or tag` | Deploy from the protected default branch |
 | 403 `The job runs for ...` / `... not ...` | The request named another repository or commit than the job's |
-| 404 `No change in Diffplane for ... at ...` | Nothing approved at this commit: open the change and get it approved |
+| 404 `No change in Diffplane for ... at ... targeting ...` | No change for this repository at this commit targets the environment. Changes are created from the merge request (GitLab webhook or release sync) |
+| 400 `... has no deploy settings for ...` | Configure the repository's deploy settings for the environment first |
+| 400 `Deployment blocked: Change requires approval ... but is not approved` | Collect the remaining approvals |
 | 409 `... is already deployed to production / dc1` | Done already (for everyone: an admin cannot deploy it twice either). A new commit, or a rollback first |
-| 409 `... is already running for ... there` (another commit) | Wait for it; the same commit attaches instead |
+| 409 `... is already running for ... there; wait for it to finish.` (another commit) | Wait for it; the same commit attaches instead |
 | 400 `name the datacenter to deploy to: one of ...` | The repository is deployed per datacenter; set `DEPLOY_DATACENTER` |
 | 400 `Deployment window block: ...` | Outside the window for this tool in this datacenter; run the job again inside it |
 | 400 `Deployment window block: Code freeze <name> (<reason>) until <time>: ...` | A code freeze covers this deployment; run the job again after it ends |

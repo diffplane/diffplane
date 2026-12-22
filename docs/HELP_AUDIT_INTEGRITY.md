@@ -5,7 +5,9 @@
 Every audit record is chained to the one before it with a keyed hash, and Diffplane
 regularly writes a **signed checkpoint** of the chain's newest record. Verification
 walks the whole chain and checks it against those checkpoints. Changing, inserting
-or deleting any record, even directly in the database, is detected.
+or deleting a record, even directly in the database, is detected; detecting records
+deleted from the end of the log needs the checkpoints exported outside the database
+(see [Checkpoints outside the database](#checkpoints-outside-the-database)).
 
 ## Verify from Diffplane (admins and auditors)
 
@@ -46,7 +48,9 @@ another machine, with a **read-only** database login, the audit chain key
 python scripts/audit_integrity.py verify --anchors /path/to/audit-anchors.jsonl
 ```
 
-Exit status `0` means intact, `1` means it is not. Schedule it, and alert on `1`.
+It prints the result as JSON. Exit status `0` means intact, `1` means it is not.
+Schedule it, and alert on `1`. (`python scripts/audit_integrity.py checkpoint` writes
+and exports a checkpoint.)
 
 ## Checkpoints outside the database
 
@@ -57,7 +61,8 @@ database's administrators cannot rewrite:
 * `AUDIT_ANCHOR_FILE`: append to a file (for example on write-once storage);
 * `AUDIT_ANCHOR_URL` (with `AUDIT_ANCHOR_TOKEN`): send to a log collector.
 
-`AUDIT_CHECKPOINT_INTERVAL_SECONDS` sets how often (default hourly). Give `verify`
+`AUDIT_CHECKPOINT_INTERVAL_SECONDS` sets how often (default `3600`; `0` disables the
+periodic checkpoint). Give `verify`
 the exported file with `--anchors`: that is what detects records deleted from the
 end of the log.
 

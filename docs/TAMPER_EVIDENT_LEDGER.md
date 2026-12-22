@@ -1,18 +1,12 @@
 # Tamper-Evident Ledger
 
-How Diffplane makes the audit log and the compliance attestation ledger trustworthy, what
-that does and does not guarantee, and how to operate it.
+How Diffplane protects the audit log and the compliance attestation ledger against
+undetected changes, what that does and does not guarantee, and how to operate it.
 
-> **Scope.** This page covers the audit log and the attestation ledger. The same
-> approach now protects the records that *grant* authority -- approval decisions and
-> deployment orders -- and the database itself is locked down so the application
-> cannot rewrite any of them. Sections 7 and 8 cover that.
-
-Before this existed, both claimed properties they did not have. The audit log was
-documented as "immutable" while being an ordinary table any database write could
-alter. Attestation "signatures" were unkeyed SHA-256 digests over caller-supplied
-input — reproducible by anyone who could reach the endpoint, and therefore evidence of
-nothing.
+> **Scope.** This page covers the audit log and the attestation ledger. The records
+> that *grant* authority -- approval decisions and deployment orders -- are signed too,
+> and the database roles keep the application from rewriting any of them. Sections 7
+> and 8 cover that; section 12 covers deployment records.
 
 ---
 
@@ -62,11 +56,8 @@ compliance_attestations control_code, attestation_hash, signed_by, signed_at, pa
 `id` is excluded because the database assigns it after hashing; position is already
 fixed by `prev_hash`.
 
-> This scope was a bug once. The first implementation signed only the attestation's
-> `payload` column, so rewriting `signed_by` changed who the API reported as signer
-> while the signature still verified. If you add a column that carries meaning, add it
-> to `audit_record_payload()` or `attestation_record_payload()` — otherwise it is
-> unprotected.
+> If you add a column that carries meaning, add it to `audit_record_payload()` or
+> `attestation_record_payload()`; otherwise it is unprotected.
 
 ### What is *not* covered
 
@@ -74,8 +65,9 @@ fixed by `prev_hash`.
   fingerprints over submitted content. They detect an accidental change to a payload.
   They are not signatures and not attributable. Do not present them as signed
   evidence.
-* Rows written before chaining existed have no hash. They are reported as
-  `records_unchained` rather than counted as verified.
+* Rows written before chaining existed have no hash. They are not counted as
+  verified: the audit log reports them as the difference between `records_total` and
+  `records_chained`, the attestation ledger as `attestations_unchained`.
 
 ---
 
@@ -97,9 +89,10 @@ python scripts/generate_signing_key.py
 prints the private key for `ATTESTATION_SIGNING_KEY` and the matching public key.
 **Publish the public key** — it is what lets an auditor verify independently.
 
-`LEDGER_HMAC_KEY` and a governance signing key (section 7) are **required**: the
-application refuses to start without them, and refuses the published development
-values from `docker-compose*.yml`, in production (`core/startup_checks.py`; see
+`LEDGER_HMAC_KEY` and a governance signing key (section 7) are **required in
+production**: with `DIFFPLANE_ENV=PRODUCTION` the application refuses to start without
+them, or with the published development values from `docker-compose*.yml`
+(`core/startup_checks.py`; see
 [Environments](#10-environments-development-features-and-the-production-lock)). Without
 `ATTESTATION_SIGNING_KEY`, attestations are recorded but unsigned and a warning is
 logged.
@@ -110,7 +103,7 @@ logged.
 |---|---|
 | Store | Outside the database's blast radius — a secret manager, not a column, not the same backup |
 | Rotate | Chains verified under an old key stop verifying under a new one. Treat rotation as starting a new chain segment and record where it happened |
-| Lose | Existing chain records can no longer be verified. Attestations signed with a lost private key still verify, as long as its public key stays listed in `ATTESTATION_TRUSTED_PUBLIC_KEYS` |
+| Lose | Existing chain records can no longer be verified. Attestations signed with a lost private key still verify, as long as its public key stays listed in `ATTESTATION_TRUSTED_PUBLIC_KEYS` or `GOVERNANCE_TRUSTED_PUBLIC_KEYS` |
 | Trust | Signatures are verified only against keys this installation trusts: its current key and those listed as retired. The `public_key` stored on each row is informational -- whoever can write a row can write their own key beside their own signature |
 
 ---
@@ -118,7 +111,7 @@ logged.
 ## 4. Verifying
 
 ```bash
-# Audit log (admin): the whole chain, and every signed checkpoint
+# Audit log (admin or auditor): the whole chain, and every signed checkpoint
 curl -s -b cookies.txt localhost:8080/api/audit-log/verify | python3 -m json.tool
 
 # The same, from outside the application -- a scheduled job or an auditor's machine,
@@ -139,9 +132,8 @@ Intact:
   "forged_checkpoints": [], "checkpoint_problems": [] }
 ```
 
-The whole chain is walked, newest records included. (Until December 2026 the
-endpoint stopped after the *oldest* 5000 records, so recent tampering on a busy
-installation was never examined.)
+The whole chain is walked, newest records included. Without an external checkpoint
+file (`AUDIT_ANCHOR_FILE`) the response carries a `warning`.
 
 Broken:
 
@@ -193,7 +185,7 @@ independent of the chain: a record can break the chain, fail its signature, or b
 
 ## 6. Limits, stated plainly
 
-**The chain is detection; the database role is prevention.** The application now
+**The chain is detection; the database role is prevention.** The application
 connects as a role that may only `SELECT` and `INSERT` on the governance tables, and
 a trigger owned by the schema owner refuses `UPDATE`, `DELETE` and `TRUNCATE` on
 them (section 8). A database superuser can still disable that trigger. What they
@@ -223,11 +215,12 @@ Specific limits:
 
 The audit log records what happened. Some rows *cause* things to happen: an
 approval decision counts toward four-eyes, and a `pending` row in `deployments` is
-work the worker will run. Before, anyone who could write to the database could
+work the worker will run. Unsigned, anyone who could write to the database could
 insert two approvals and a deployment and the system would act on them.
 
-These rows are now signed with the **governance key** (`core/signer.py`) and acted
-on only when the signature verifies against a *trusted* key:
+These rows are signed with the **governance key** (`core/signer.py`). When signatures
+are required (always in production, see section 10) they are acted on only when the
+signature verifies against a *trusted* key:
 
 | Record | Signed fields | Checked by | When it fails |
 |---|---|---|---|
@@ -240,7 +233,8 @@ environment and targets, the commit and source project, and -- for changes witho
 deploy settings -- the declared run (`payload.deploy`). Changing any of them leaves
 earlier approvals behind. The worker also re-checks, for every deployment except a
 rollback, that the change is still approved on the same subject; `changes.status`
-alone is never enough. Rollbacks, too, run only inside their deployment window.
+alone is never enough. Rollbacks skip that re-check but, when `OPA_SERVER` is set,
+still run only inside their deployment window.
 
 Decisions are **append-only**. Changing your mind adds a row; each person's newest
 row per target is the one in force. History is never rewritten.
@@ -386,12 +380,12 @@ Each finished deployment gets one record in `deployment_records`
 deployment, the change and exact commit, every approval decision for that commit with
 its signature check, the signed deployment order, the request's origin, what the tool
 did (for OpenTofu, pointers into the state ledger), and a SHA-256 of the log. It is
-the document an auditor asks for, and it is exported as PDF.
+exported as PDF.
 
 * **Stored as signed.** `body` is canonical JSON kept as text, so verification reads
   the exact bytes that were hashed and signed.
-* **Chained.** `record_hash` = HMAC(`LEDGER_HMAC_KEY`) over the previous record's hash
-  and the body's SHA-256.
+* **Chained.** `record_hash` = HMAC(`LEDGER_HMAC_KEY`) over the previous record's hash,
+  the deployment id and the body's SHA-256.
 * **Signed.** Ed25519 (governance key, kind `deployment_record`) over
   `{"body_sha256", "prev_hash"}`. Covering `prev_hash` means a record cannot be moved
   in the chain even by someone holding the HMAC key, and an auditor can check it with
@@ -403,7 +397,8 @@ the document an auditor asks for, and it is exported as PDF.
 * **Checked against live data.** Verification also compares each record with its row
   in `deployments` (not append-only) and reports edits made there after sealing.
 * **Not sealed unsigned in production.** If the signer is unavailable, the record is
-  sealed by the worker's sweep once it is back, marked `sealed_late`.
+  left unsealed and the worker's sweep seals it once the signer is back. A record
+  sealed more than 10 minutes after its deployment ended is marked `sealed_late`.
 
 See [Deployment records for audits](HELP_DEPLOYMENT_LEDGER.md).
 

@@ -6,37 +6,52 @@ This document describes the design, implementation, and execution of the end-to-
 
 ## 1. Overview & Objective
 
-The integration test suite verifies that every plugin in Diffplane works properly with its real-world backing service inside the Docker Compose stack. Rather than mocking components at the application level, the tests invoke the HTTP API of Diffplane directly, triggers pipelines, webhooks, and playbooks, and validates side-effects in the containers.
+`scripts/smoke_test.py` runs against the Docker Compose stack. It calls Diffplane's HTTP
+API directly (log in, create and approve changes, trigger deployments and plans, send
+webhooks) and checks the responses. Several plugins are exercised against a real or
+emulated backing service; FluxCD, Pulumi, Renovate and the compliance core are not part
+of it (CI runs their own `plugins/<name>/test_*.py` instead).
 
 ---
 
 ## 2. Plugin Integration Strategy
 
-To test each plugin "with the real deal" in a local development environment, the following solutions were implemented:
-
-### A. Secrets Manager Plugin (HashiCorp Vault)
-- **Service**: Runs against a real `hashicorp/vault` container in dev mode.
-- **Action**: Initializes Vault secrets via `scripts/init-vault.sh`, registers the backend in Diffplane, and runs a real secret rotation command.
+### A. Secrets Manager Plugin (AWS Secrets Manager on MiniStack)
+- **Service**: the `ministack` container emulates AWS (`AWS_ENDPOINT_URL=http://ministack:4566`).
+- **Action**: seeds the secrets with `boto3`, registers an AWS backend in Diffplane, rotates a
+  secret, and checks that a caller-supplied value and a missing secret are refused.
 
 ### B. ArgoCD Plugin (Mock Server)
-- **Problem**: The official ArgoCD server container crashes in standalone mode without access to a live Kubernetes API.
-- **Solution**: Replaced the ArgoCD image in `docker-compose.yml` with a lightweight custom Python mock server (`examples/argocd/argocd_mock_server.py`) that implements ArgoCD's REST API (`/healthz`, `/api/v1/session`, and `/api/v1/applications`). This permits testing the plugin's discovery, listing, and synchronization logic end-to-end.
-- **Recipe**: Standardized inside `docker-compose.yml` using `image: python:3.14-slim`.
+- **Problem**: the real ArgoCD components need a Kubernetes cluster; in this stack they
+  are behind the `argocd-real` profile and are not started by default.
+- **Solution**: the `argocd-server` service runs `examples/argocd/argocd_mock_server.py`
+  (`image: python:3.14-slim`), which serves `/healthz`, `POST /api/v1/session` and
+  `/api/v1/applications`.
+- **Action**: checks the plugin's health and that listing applications returns at least one.
 
 ### C. Ansible Receptor Plugin (Receptor Node)
-- **Service**: Uses `receptor-node-01` container running Receptor and Ansible Runner.
-- **Dockerfile**: Created `Dockerfile.receptor` to build a custom Receptor image pre-baked with `ansible` and `ansible-runner` packages.
-- **Socket Sharing**: Shared the control UNIX socket directory `/tmp` between the main `app` and `receptor-node-01` containers using a Docker volume (`receptor_data`).
-- **Wrapper**: Developed `examples/ansible/ansible_runner_wrapper.py` inside `receptor-node-01` to parse `key=value` execution parameters, dynamically translate workspace directory paths, and execute `ansible-runner` with a writable artifacts folder (`/tmp/artifacts`) since the playbook volume is read-only.
-- **Configuration**: Updated `receptor.conf` with `allowruntimeparams: true`.
+- **Service**: the `receptor-node-01` container runs Receptor and Ansible Runner, built from `Dockerfile.receptor`.
+- **Socket Sharing**: the control socket `/tmp/receptor.sock` is shared between `app` and `receptor-node-01` through the `receptor_data` volume.
+- **Wrapper**: `examples/ansible/ansible_runner_wrapper.py` on the node parses `key=value` parameters and runs `ansible-runner`.
+- **Configuration**: `receptor.conf` sets `allowruntimeparams: true` on the `ansible-runner` work type.
+- **Action**: lists nodes, triggers a deployment of the approved change and polls until it succeeds.
 
 ### D. OpenTofu Executor Plugin
-- **Dockerfile**: Created `Dockerfile.terraform` to build a custom OpenTofu image with `python3` installed.
-- **Service**: Developed a lightweight HTTP listener (`examples/terraform/terraform_server.py`) inside the Alpine-based `terraform-executor` container. It listens on port `8080` and runs real `tofu init` and `tofu plan` commands on copied work configurations.
-- **Action**: Registers the executor in Diffplane, verifies its health status, and triggers a real `tofu plan` run.
+- **Dockerfile**: `Dockerfile.terraform` copies the OpenTofu binary into an Alpine image with `python3`.
+- **Service**: `examples/terraform/terraform_server.py` listens on port `8080` in the `terraform-executor` container and runs `tofu init` and then the requested command (`plan`, `apply`, `destroy` or `drift`).
+- **Action**: registers the executor, checks its health, and runs a real `tofu plan`.
 
 ### E. GitLab CI/CD & GitHub Actions Plugins
-- **Action**: Simulates webhook events by sending POST requests to `/api/plugins/gitlab_cicd/webhook` and `/api/plugins/github_actions/webhook` containing GitLab/GitHub-formatted JSON payloads, verifying signature headers and event ingestion.
+- **Action**: posts GitLab/GitHub-formatted payloads to `/api/plugins/gitlab_cicd/webhook` and
+  `/api/plugins/github_actions/webhook`, and checks that a missing or wrong token/signature, or
+  a body that no longer matches its HMAC, is refused.
+
+### F. Core checks
+Change creation, four-eyes enforcement (author cannot approve, one approval is not
+enough, the same person cannot approve twice), approvals counted only for the reviewed commit,
+reject and delete, plan ingestion, OPA evaluation, audit log query, deployment details
+and logs, notification config, and the scenarios in `test_release_authors`,
+`test_repository_deploy_settings`, `test_release_targets` and `test_security_scan`.
 
 ---
 
@@ -76,69 +91,6 @@ Besides the core workflow, it checks with that data:
 
 ## 4. Verification Output
 
-A successful smoke test run yields the following execution summary:
-
-```text
-🚀 Starting Diffplane Integration Smoke Tests...
-
-1️⃣ Initializing Vault secrets...
-Running command: bash scripts/init-vault.sh
-✅ PASS - Vault Initialization
-
-2️⃣ Authenticating with Diffplane...
-✅ PASS - Login Authentication
-
-3️⃣ Creating a Change...
-✅ PASS - Change Creation (Already exists)
-✅ PASS - Change Approval for Deployment
-
-4️⃣ Testing Secrets Manager Plugin...
-✅ PASS - Register Secrets Backend (Already registered ID: 1)
-✅ PASS - Rotate Secret in Vault
-
-5️⃣ Testing ArgoCD Plugin...
-✅ PASS - ArgoCD Health Check
-✅ PASS - ArgoCD List Applications
-
-6️⃣ Testing Ansible Receptor Plugin...
-✅ PASS - Ansible Receptor List Nodes
-✅ PASS - Trigger Ansible Deployment (Deployment ID: dep-463c5ab0c727352f)
-⏳ Polling deployment status (may take up to 20 seconds)...
-✅ PASS - Ansible Deployment Succeeded
-
-7️⃣ Testing OpenTofu Executor Plugin...
-✅ PASS - Register OpenTofu Executor (Already registered)
-✅ PASS - OpenTofu Executor Health Check
-✅ PASS - Execute OpenTofu Plan (completed)
-
-8️⃣ Testing GitLab CI/CD Webhook...
-✅ PASS - GitLab Webhook Trigger
-
-9️⃣ Testing GitHub Actions Webhook...
-✅ PASS - GitHub Webhook Trigger
-
-🔟 Testing Core API Endpoints...
-✅ PASS - Plugin Registry List (17 plugins)
-✅ PASS - Get Single Change
-✅ PASS - Get Individual Deployment
-✅ PASS - Get Deployment Logs
-
-1️⃣1️⃣ Testing Change Governance (Approve / Reject / Plan Ingest / Audit Log)...
-✅ PASS - Change Approve (Already approved)
-✅ PASS - Plan Ingest (Plan ID: 3)
-✅ PASS - List Plans (3 plans)
-✅ PASS - OPA Policy Evaluation
-✅ PASS - Audit Log Query (5 recent entries)
-
-1️⃣2️⃣ Testing Change Reject & Delete...
-✅ PASS - Change Reject
-✅ PASS - Change Delete (admin)
-
-1️⃣3️⃣ Testing Notifications Config & Connection API endpoints...
-✅ PASS - Get Notifications Config
-✅ PASS - Save Notifications Config
-✅ PASS - GitLab Connections List
-✅ PASS - GitHub Connections List
-
-🎉 ALL PLUGINS AND CORE SERVICES PASSED SMOKE TESTS END-TO-END!
-```
+The script prints one `PASS` or `FAIL` line per check and copies its output to
+`scripts/smoke_test.log`. It does not stop at the first failure: at the end it lists
+every failed check and exits with status 1, or exits with 0 when all passed.
