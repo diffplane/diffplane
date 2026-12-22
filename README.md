@@ -181,6 +181,8 @@ not cover:
 
 ## Which paid tools it can replace
 
+Feature by feature, product by product: [Feature comparison with paid products](docs/FEATURE_COMPARISON.md).
+
 | Paid category | Examples | What Diffplane covers |
 |---|---|---|
 | IaC automation platform | Spacelift, env0, Scalr, HCP Terraform, Harness IaCM, Pulumi Cloud, ControlMonkey, Massdriver | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
