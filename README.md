@@ -183,7 +183,7 @@ not cover:
 
 | Paid category | Examples | What Diffplane covers |
 |---|---|---|
-| IaC automation platform | Spacelift, env0, Scalr, HCP Terraform, Harness IaCM, Pulumi Cloud, ControlMonkey | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
+| IaC automation platform | Spacelift, env0, Scalr, HCP Terraform, Harness IaCM, Pulumi Cloud, ControlMonkey, Massdriver | Runners, approval policies, OPA, drift, cost, state ([runners](docs/GOVERNED_RUNNERS.md)) |
 | Deployment evidence | Kosli | Signed deployment ledger, verifiable without the vendor ([ledger](docs/HELP_DEPLOYMENT_LEDGER.md)) |
 | Drift and unmanaged-resource detection | Firefly, ControlMonkey, driftctl | Hourly drift check, including resources outside state ([drift](docs/DRIFT_CHECK.md)) |
 | IaC misconfiguration scanning | Snyk IaC (successor of the archived open-source Regula), Prisma Cloud (Checkov) | Trivy scan of every commit for IaC misconfigurations, CVEs and secrets; imports Checkov, KICS and Snyk results; findings decide how many approvers a change needs ([scan](docs/SECURITY_SCAN.md#report-formats)) |
@@ -197,7 +197,8 @@ integration yet), Drata or Vanta for a whole SOC 2 programme (Diffplane covers c
 management), Ansible Automation Platform's inventories and job templates, or the multi-cloud asset
 inventory and code generation for unmanaged resources of Firefly or ControlMonkey, or AI
 agents that investigate and fix drift, such as CloudThinker (their merge requests
-still need Diffplane's approvals before they deploy), or cloud security platforms
+still need Diffplane's approvals before they deploy), developer self-service
+catalogs and preview environments such as Massdriver's, or cloud security platforms
 such as Wiz that watch the running cloud (Diffplane scans the code before it deploys). Product
 names are their owners' trademarks; the comparison reflects their public
 documentation as of December 2026.
